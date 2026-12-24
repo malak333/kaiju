@@ -60,6 +60,8 @@ void UKaijuCitySubsystem::Tell(ECityNews What, const ADestructibleBuilding& Buil
 	Event.Place = Place;
 	Event.Direction = Direction;
 	Event.Strength = Strength;
+	static const TCHAR* Words[] = { TEXT("is struck"), TEXT("is damaged"), TEXT("groans"), TEXT("topples"), TEXT("knocks another over"), TEXT("is held"), TEXT("breaks"), TEXT("lands"), TEXT("is flattened"), TEXT("feeds Golem") };
+	UE_LOG(LogKaiju, Verbose, TEXT("%s (%d) %s at %.0f, %.0f, lean %.0f"), *Building.GetActorNameOrLabel(), Building.Id, Words[(int32)What], Place.X, Place.Y, FMath::RadiansToDegrees(Building.Fall.Angle));
 	OnNews.Broadcast(Event);
 }
 

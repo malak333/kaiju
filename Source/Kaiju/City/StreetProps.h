@@ -1,0 +1,105 @@
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "StreetProps.generated.h"
+
+class AMonsterCharacter;
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UStaticMesh;
+struct FCityEvent;
+
+UENUM(BlueprintType)
+enum class EStreetPropUse : uint8
+{
+	/** Never moves: markings on the road, the city beyond the map */
+	Fixed,
+	/** Goes over when a giant walks into it */
+	Tips,
+	/** The same, and it steams until then */
+	Steams
+};
+
+/** One kind of thing that stands around many times. */
+USTRUCT(BlueprintType)
+struct KAIJU_API FStreetPropKind
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	TObjectPtr<UStaticMesh> Mesh;
+
+	/** Instead of the mesh's own first one. May stay empty. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	EStreetPropUse Use = EStreetPropUse::Tips;
+
+	/** Metres. Tall things fall slower. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	float Height = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	bool bShadows = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	TArray<FTransform> Places;
+};
+
+/**
+ * The small things of the city: lamps, trees, hydrants, signs. They stand by the hundred, stop nobody, and go over
+ * under a giant. Only to look at: nothing in the fight depends on them.
+ */
+UCLASS()
+class KAIJU_API AStreetProps : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AStreetProps();
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
+	TArray<FStreetPropKind> Kinds;
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+
+private:
+	struct FThing
+	{
+		int32 Kind = 0;
+		int32 Index = 0;
+		FVector2D Place = FVector2D::ZeroVector;
+		bool bStands = true;
+	};
+	struct FTipping
+	{
+		int32 Thing = 0;
+		FVector Axis = FVector::RightVector;
+		double Angle = 0.0;
+		double Speed = 0.6;
+	};
+
+	void Build();
+	/** Everything within a radius, in metres, goes over, away from a point. */
+	void TipAround(const FVector2D& From, double Radius, double Speed);
+	/** Gone under a fallen building */
+	void Bury(const FCityEvent& Event);
+	void Hide(FThing& Thing);
+	void Steam(double Dt);
+
+	static FIntPoint CellOf(const FVector2D& Place);
+	template <typename TDo>
+	void ForNear(const FVector2D& From, double Radius, TDo&& Do);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Parts;
+
+	TArray<FThing> Things;
+	TMap<FIntPoint, TArray<int32>> Cells;
+	TArray<FTipping> Tipping;
+	TArray<TPair<int32, double>> Steaming;
+	FRandomStream Random { 7 };
+};

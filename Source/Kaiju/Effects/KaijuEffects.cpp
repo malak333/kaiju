@@ -1,4 +1,6 @@
 #include "Effects/KaijuEffects.h"
+#include "City/CityData.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Body/BodyMotion.h"
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -106,7 +108,16 @@ void UKaijuEffects::ReactToBody(const AMonsterCharacter& Monster, const FBodyEve
 	for (const FVector& Step : Events.Steps)
 	{
 		const double Strength = FMath::Lerp(0.45, 1.0, Fast);
-		Burst(Body.StepDust, Step, Strength, Velocity * 0.15);
+		const UCityData* Harbour = GetWorld()->GetSubsystem<UKaijuCitySubsystem>() ? &GetWorld()->GetSubsystem<UKaijuCitySubsystem>()->GetData() : nullptr;
+		if (Harbour && Step.Z < Harbour->WaterLevel)
+		{
+			Burst(Harbour->Splash, FVector(Step.X, Step.Y, Harbour->WaterLevel), Strength, Velocity * 0.2);
+		}
+		else
+		{
+			Burst(Body.StepDust, Step, Strength, Velocity * 0.15);
+		}
+		OnStep.Broadcast(Monster, Step, Strength);
 		Play(Body.StepSounds, Step, FMath::Lerp(0.6, 1.0, Fast) * Body.StepVolume);
 		OnShake.Broadcast(Step * Kaiju::Metre, Body.StepShake * Strength, 160.0);
 	}

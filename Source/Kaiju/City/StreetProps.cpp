@@ -1,0 +1,255 @@
+#include "City/StreetProps.h"
+#include "City/BuildingData.h"
+#include "City/CityData.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
+#include "Combat/KaijuCombatSubsystem.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Effects/KaijuEffects.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "KaijuUnits.h"
+#include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterData.h"
+
+namespace
+{
+	constexpr double CellSize = 20.0;
+	constexpr double LiesAt = UE_DOUBLE_HALF_PI * 0.96;
+	/** Only chimneys this near to someone's camera steam. Metres. */
+	constexpr double SteamSeen = 260.0;
+	constexpr double SteamEvery = 0.55;
+}
+
+AStreetProps::AStreetProps()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent->SetMobility(EComponentMobility::Movable);
+}
+
+void AStreetProps::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	Build();
+}
+
+void AStreetProps::Build()
+{
+	for (UInstancedStaticMeshComponent* Part : Parts)
+	{
+		if (Part)
+		{
+			Part->DestroyComponent();
+		}
+	}
+	Parts.Reset();
+	for (const FStreetPropKind& Kind : Kinds)
+	{
+		UInstancedStaticMeshComponent* Part = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetupAttachment(RootComponent);
+		Part->SetStaticMesh(Kind.Mesh);
+		if (Kind.Material)
+		{
+			Part->SetMaterial(0, Kind.Material);
+		}
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCanEverAffectNavigation(false);
+		Part->SetCastShadow(Kind.bShadows);
+		Part->SetReceivesDecals(false);
+		Part->RegisterComponent();
+		Part->AddInstances(Kind.Places, false, true);
+		Parts.Add(Part);
+	}
+}
+
+void AStreetProps::BeginPlay()
+{
+	Super::BeginPlay();
+	for (int32 K = 0; K < Kinds.Num(); ++K)
+	{
+		if (Kinds[K].Use == EStreetPropUse::Fixed)
+		{
+			continue;
+		}
+		for (int32 I = 0; I < Kinds[K].Places.Num(); ++I)
+		{
+			FThing& Thing = Things.AddDefaulted_GetRef();
+			Thing.Kind = K;
+			Thing.Index = I;
+			Thing.Place = FVector2D(Kinds[K].Places[I].GetLocation()) / Kaiju::Metre;
+			Cells.FindOrAdd(CellOf(Thing.Place)).Add(Things.Num() - 1);
+			if (Kinds[K].Use == EStreetPropUse::Steams)
+			{
+				Steaming.Emplace(Things.Num() - 1, Random.FRand() * SteamEvery);
+			}
+		}
+	}
+	SetActorTickEnabled(!Things.IsEmpty());
+	if (Things.IsEmpty())
+	{
+		return;
+	}
+	if (UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>())
+	{
+		City->OnNews.AddUObject(this, &AStreetProps::Bury);
+	}
+	if (UKaijuCombatSubsystem* Combat = GetWorld()->GetSubsystem<UKaijuCombatSubsystem>())
+	{
+		Combat->OnWave.AddWeakLambda(this, [this](const FVector& Origin, double Radius)
+		{
+			TipAround(FVector2D(Origin) / Kaiju::Metre, Radius * 0.55, 1.6);
+		});
+	}
+}
+
+FIntPoint AStreetProps::CellOf(const FVector2D& Place)
+{
+	return FIntPoint(FMath::FloorToInt(Place.X / CellSize), FMath::FloorToInt(Place.Y / CellSize));
+}
+
+template <typename TDo>
+void AStreetProps::ForNear(const FVector2D& From, double Radius, TDo&& Do)
+{
+	const FIntPoint Low = CellOf(From - Radius);
+	const FIntPoint High = CellOf(From + Radius);
+	for (int32 X = Low.X; X <= High.X; ++X)
+	{
+		for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+		{
+			if (const TArray<int32>* Cell = Cells.Find(FIntPoint(X, Y)))
+			{
+				for (const int32 I : *Cell)
+				{
+					if (Things[I].bStands && FVector2D::DistSquared(Things[I].Place, From) < Radius * Radius)
+					{
+						Do(I);
+					}
+				}
+			}
+		}
+	}
+}
+
+void AStreetProps::TipAround(const FVector2D& From, double Radius, double Speed)
+{
+	ForNear(From, Radius, [&](int32 I)
+	{
+		FThing& Thing = Things[I];
+		Thing.bStands = false;
+		FVector2D Out = (Thing.Place - From).GetSafeNormal();
+		Out = Out.IsNearlyZero() ? FVector2D(1.0, 0.0) : Out;
+		FTipping One;
+		One.Thing = I;
+		One.Axis = FVector::UpVector ^ FVector(Out.GetRotated(Random.FRandRange(-25.f, 25.f)), 0.0);
+		One.Speed = Speed * FMath::Sqrt(8.0 / FMath::Max(1.0, (double)Kinds[Thing.Kind].Height));
+		Tipping.Add(One);
+	});
+}
+
+void AStreetProps::Hide(FThing& Thing)
+{
+	Thing.bStands = false;
+	FTransform Where = Kinds[Thing.Kind].Places[Thing.Index];
+	Where.SetScale3D(FVector(0.001));
+	Where.AddToTranslation(FVector(0, 0, -2000.0));
+	Parts[Thing.Kind]->UpdateInstanceTransform(Thing.Index, Where, true, true, true);
+}
+
+void AStreetProps::Bury(const FCityEvent& Event)
+{
+	if (Event.What != ECityNews::Lands && Event.What != ECityNews::Breaks && Event.What != ECityNews::Flattened)
+	{
+		return;
+	}
+	const ADestructibleBuilding* Building = Event.Building.Get();
+	if (!Building)
+	{
+		return;
+	}
+	const FFallingPiece& Piece = Building->GetPiece();
+	const double Reach = Event.What == ECityNews::Flattened ? 0.0 : Piece.Reach();
+	const FVector2D Side(-Piece.Direction.Y, Piece.Direction.X);
+	ForNear(Building->GetFootprint().Center, Reach + 60.0, [&](int32 I)
+	{
+		const FVector2D From = Things[I].Place - Piece.Hinge;
+		const bool bUnder = (From | Piece.Direction) > -2.0 && (From | Piece.Direction) < Reach && FMath::Abs(From | Side) < Piece.HalfWidth + 2.0;
+		if (bUnder || Building->GetFootprint().Distance(Things[I].Place) < 5.0)
+		{
+			Hide(Things[I]);
+		}
+	});
+	Tipping.RemoveAll([&](const FTipping& One) { return !Things[One.Thing].bStands && Building->GetFootprint().Distance(Things[One.Thing].Place) < 5.0; });
+}
+
+void AStreetProps::Steam(double Dt)
+{
+	UKaijuEffects* Effects = GetWorld()->GetSubsystem<UKaijuEffects>();
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	if (!Effects || !City)
+	{
+		return;
+	}
+	for (int32 I = Steaming.Num() - 1; I >= 0; --I)
+	{
+		TPair<int32, double>& One = Steaming[I];
+		One.Value -= Dt;
+		if (!Things[One.Key].bStands)
+		{
+			Steaming.RemoveAtSwap(I);
+			continue;
+		}
+		if (One.Value > 0.0)
+		{
+			continue;
+		}
+		One.Value = SteamEvery * Random.FRandRange(0.8f, 1.2f);
+		const FVector Place(Things[One.Key].Place, Kinds[Things[One.Key].Kind].Height);
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			FVector Eye;
+			FRotator Way;
+			It->Get()->GetPlayerViewPoint(Eye, Way);
+			if (FVector::Dist(Eye / Kaiju::Metre, Place) < SteamSeen)
+			{
+				Effects->Burst(City->GetData().Steam, Place, 1.0, FVector(2.2, 0.8, 0.0));
+				break;
+			}
+		}
+	}
+}
+
+void AStreetProps::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->GetData() && It->GetFeet().Z < 12.0 * Kaiju::Metre)
+		{
+			const FVector2D At = FVector2D(It->GetActorLocation()) / Kaiju::Metre;
+			const FVector2D Ahead = FVector2D(It->GetActorForwardVector());
+			const double Speed = FMath::Clamp(It->GetVelocity().Size2D() / Kaiju::Metre / 20.0, 0.6, 2.5);
+			TipAround(At, It->GetData()->Radius, Speed);
+			TipAround(At + Ahead * It->GetData()->Front * 0.8, It->GetData()->Radius * 0.7, Speed);
+		}
+	}
+	for (int32 I = Tipping.Num() - 1; I >= 0; --I)
+	{
+		FTipping& One = Tipping[I];
+		const FThing& Thing = Things[One.Thing];
+		const double Height = Kinds[Thing.Kind].Height;
+		One.Speed += 1.5 * 9.8 / Height * FMath::Sin(One.Angle + 0.05) * DeltaTime;
+		One.Angle = FMath::Min(LiesAt, One.Angle + One.Speed * DeltaTime);
+		FTransform Where = Kinds[Thing.Kind].Places[Thing.Index];
+		Where.SetRotation(FQuat(One.Axis, One.Angle) * Where.GetRotation());
+		Parts[Thing.Kind]->UpdateInstanceTransform(Thing.Index, Where, true, true, false);
+		if (One.Angle >= LiesAt)
+		{
+			Tipping.RemoveAtSwap(I);
+		}
+	}
+	Steam(DeltaTime);
+}

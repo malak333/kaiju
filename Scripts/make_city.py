@@ -1,7 +1,8 @@
 """Brings the city from Art/Generated/City into Unreal: textures, materials, buildings with their debris, props, sounds and data.
 
-Run the make_city_*.py scripts in Scripts/art first. KAIJU_CITY=Materials,Buildings,Props,Sounds,Data does only those parts;
-KAIJU_CITY_ONLY=Tenement_A,SM_Cab only those models. Files that are missing are skipped and said so.
+Run the make_city_*.py scripts in Scripts/art first. KAIJU_CITY=Materials,Buildings,Props,Docks,Sounds,Data does only those parts;
+KAIJU_CITY_ONLY=Tenement_A,SM_Cab only those models. KAIJU_KEEP_MODELS=1 breaks the
+buildings anew without bringing their models in again. Files that are missing are skipped and said so.
 """
 import glob
 import json
@@ -15,7 +16,8 @@ import kaiju_tools
 from kaiju_tools import *
 
 kaiju_tools.SOURCE = CITY = GENERATED + "/City"
-PARTS = [p for p in os.environ.get("KAIJU_CITY", "Materials,Buildings,Props,Sounds,Data").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_CITY", "Materials,Buildings,Props,Docks,Sounds,Data").split(",") if p]
+KEEP = bool(os.environ.get("KAIJU_KEEP_MODELS"))
 ONLY = [p for p in os.environ.get("KAIJU_CITY_ONLY", "").split(",") if p]
 
 # Metres that one repeat of each texture set covers.
@@ -128,7 +130,7 @@ if (Broken > H.y * 0.98 + 0.01) {
 }
 float Blind = H.w < 0.55 ? 1.0 - H.w * 1.1 : 1.0;
 float Covered = step(Blind, F.y) * (1.0 - Hole) * (1.0 - 0.35 * step(0.7, frac(F.y * 22.0)));
-float3 Lamp = H.y > 0.6 ? float3(0.75, 0.88, 1.0) : H.y > 0.25 ? float3(1.0, 0.70, 0.38) : float3(1.0, 0.55, 0.24);
+float3 Lamp = H.y > 0.6 ? float3(0.95, 0.90, 0.80) : H.y > 0.25 ? float3(1.0, 0.70, 0.38) : float3(1.0, 0.55, 0.24);
 float3 Room = Paint * Bright * (Lit > 0 ? Lamp * Glow * (0.6 + 0.8 * H.z) : float3(0.012, 0.014, 0.017) * Glow * 0.25);
 Room = lerp(Room, Lit > 0 ? Lamp * 0.22 * Glow : 0.0, Covered);
 """
@@ -143,7 +145,7 @@ def glass_material():
     g.join(g.node("CameraVectorWS"), "", look, "")
     own = g.code("return float3(R, G, B);", 3, **{c: number(g, "Own" + c, 1.0, use_custom_primitive_data=True, primitive_data_index=2 + i) for i, c in enumerate("RGB")})
     slots = dict(UV=uv, Look=look, Own=own, Broken=number(g, "Broken", 0.0, use_custom_primitive_data=True, primitive_data_index=1),
-                 LitShare=number(g, "LitShare", 0.34), Glow=number(g, "Glow", 3.0))
+                 LitShare=number(g, "LitShare", 0.26), Glow=number(g, "Glow", 1.1))
     light = g.code(ROOM + "return Room;", 3, **slots)
     rough = g.code(ROOM + "return lerp(lerp(0.07, 0.16, H.z), 0.95, Hole);", 1, **slots)
     base = g.code(ROOM + "return lerp(float3(0.018, 0.022, 0.024), float3(0.36, 0.33, 0.28) * (0.6 + 0.5 * H.z), Covered) * (1.0 - Hole * 0.8);", 3, **slots)
@@ -200,6 +202,22 @@ def shadow_material():
     g.finish(dark, "", P.MP_OPACITY)
     g.finish(color, "", P.MP_BASE_COLOR)
     g.finish(g.node("Constant", r=0.95), "", P.MP_ROUGHNESS)
+    return g.save()
+
+
+def rain_material():
+    """Falling streaks on a cylinder round the camera, seen from inside."""
+    g = Graph("/Game/City/Materials/M_Rain", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True)
+    world, time = g.node("WorldPosition"), g.node("Time")
+    drops = g.code(
+        "float3 D = World - LWCToFloat(ResolvedView.WorldCameraOrigin); float R = Radius * 100.0; float A = atan2(D.y, D.x);\n"
+        "float Cells = 620.0; float U = A / 6.2831853 * Cells + D.z / R * 5.0; float Row = floor(U); float H = frac(sin(Row * 91.7 + Radius) * 4375.5);\n"
+        "float V = D.z / R * 4.5 + Time * (7800.0 / R) * (0.8 + 0.4 * H) + H * 17.0 + U * 0.03; float Drop = frac(sin(floor(V) * 13.1 + Row * 7.7) * 915.3);\n"
+        "float Line = smoothstep(0.5, 0.42, abs(frac(U) - 0.5) * 6.0) * smoothstep(0.0, 0.5, frac(V)) * step(frac(V), 0.62) * step(0.55, Drop);\n"
+        "return Line * Strength * 0.13 * (0.5 + H * 0.5) * saturate(1.4 - abs(D.z) / R);",
+        1, World=world, Time=time, Radius=number(g, "Radius", 9.0), Strength=number(g, "Strength", 1.0))
+    g.finish(drops, "", P.MP_OPACITY)
+    g.finish(g.node("Constant3Vector", constant=unreal.LinearColor(0.34, 0.37, 0.42, 1)), "", P.MP_EMISSIVE_COLOR)
     return g.save()
 
 
@@ -261,12 +279,14 @@ def materials():
     grime = texture("T_Grime.png", "/Game/City/Textures", "ORM")
     sets = {name: {kind: texture(f"T_{name}_{kind}.png", "/Game/City/Textures", kind) for kind in ("Color", "Normal", "ORM")} for name in TILES}
     city = city_material(grime, sets["Concrete"])
-    glass, _, water, _ = glass_material(), light_material(), water_material(), shadow_material()
+    glass, water = glass_material(), water_material()
+    light_material(), shadow_material(), rain_material()
     for name, images in sets.items():
         numbers = {"Tile": TILES[name], "Grime": GRIME.get(name, 1.0), "TintByBuilding": 1.0 if name in WALLS else 0.0}
         instance(name, city, numbers, pictures=images)
         if name in ("Asphalt", "Sidewalk", "Cobble", "Dirt", "Grass", "Concrete"):
             instance(f"Ground_{name}", city, {**numbers, "IsGround": 1.0, "TintByBuilding": 0.0}, pictures=images, flat=True, twin=False)
+    instance("Ground_Dock", city, {"Tile": 6, "Grime": 1.3, "IsGround": 1.0, "Wet": 0.9}, {"Tint": unreal.LinearColor(0.42, 0.41, 0.40, 1)}, sets["Concrete"], flat=True, twin=False)
     instance("Ground_Paint", city, {"Tile": 6, "Grime": 1.0, "IsGround": 1.0}, {"Tint": unreal.LinearColor(1.5, 1.45, 1.3, 1)}, sets["Asphalt"], flat=True, twin=False)
     lib.set_material_instance_vector_parameter_value(assets.load_asset("/Game/City/Materials/MI_Ground_Paint"), "Tint", unreal.LinearColor(5.5, 5.2, 4.6, 1))
     instance("Ground_PaintYellow", city, {"Tile": 6, "Grime": 1.0, "IsGround": 1.0}, {"Tint": unreal.LinearColor(5.5, 3.4, 0.7, 1)}, sets["Asphalt"], flat=True, twin=False)
@@ -286,13 +306,18 @@ def model(file, folder, nanite=True):
         data.set_editor_property(key, value)
     mesh = bring(file, folder, options, unreal.FbxFactory())
     slots = mesh.get_editor_property("static_materials")
-    for index, slot in enumerate(slots):
-        mesh.set_material(index, material_for(str(slot.get_editor_property("imported_material_slot_name"))))
+    unreal.KaijuContentTools.set_materials(mesh, [material_for(str(slot.get_editor_property("imported_material_slot_name"))) for slot in slots])
     return mesh
 
 
 def wanted(name):
     return not ONLY or name in ONLY or any(name.startswith(one) for one in ONLY)
+
+
+def new_data(name, folder, kind):
+    factory = unreal.DataAssetFactory()
+    factory.set_editor_property("data_asset_class", kind)
+    return tools.create_asset(name, folder, kind, factory)
 
 
 def buildings():
@@ -308,17 +333,16 @@ def buildings():
                 unreal.log_warning(f"KAIJU skipped {name}: models missing")
                 continue
             folder = f"/Game/City/Buildings/{name}"
-            parts = {part: model(file, folder) for part, file in files.items()}
-            for mesh in parts.values():
-                save(mesh)
+            if KEEP:
+                parts = {part: assets.load_asset(f"{folder}/{file[:-4]}") for part, file in files.items()}
+            else:
+                parts = {part: save(model(file, folder)) for part, file in files.items()}
             path = f"/Game/City/Buildings/{name}/DA_{name}"
             data = assets.load_asset(path) if assets.does_asset_exist(path) else None
             if data is None:
-                factory = unreal.DataAssetFactory()
-                factory.set_editor_property("data_asset_class", unreal.BuildingData)
-                data = tools.create_asset(f"DA_{name}", folder, unreal.BuildingData, factory)
+                data = new_data(f"DA_{name}", folder, unreal.BuildingData)
             kind = {"Weak": unreal.BuildingClass.WEAK, "Medium": unreal.BuildingClass.MEDIUM, "Strong": unreal.BuildingClass.STRONG}[one["class"]]
-            pieces = {"Weak": 34, "Medium": 48, "Strong": 64}[one["class"]]
+            pieces = {"Weak": 44, "Medium": 72, "Strong": 100}[one["class"]]
             debris = unreal.KaijuContentTools.make_debris(parts["top"], inside, f"{folder}/GC_{name}", pieces, 100 + found)
             if debris is None:
                 raise RuntimeError(f"no debris for {name}")
@@ -337,6 +361,27 @@ def buildings():
             save(data)
             found += 1
     unreal.log(f"KAIJU {found} buildings")
+
+
+def dockside():
+    """Cranes and sheds fall over like buildings. They have no broken versions: they go down whole."""
+    inside = material_for("Inside")
+    for name, height, size, tiers in (("Crane", 60, (30, 21), [(30, 21, 0, 43), (12, 9, 43, 60)]), ("Shed", 13, (41, 19), [(41, 19, 0, 13)])):
+        mesh = assets.load_asset(f"/Game/City/Props/SM_{name}")
+        folder = f"/Game/City/Buildings/{name}"
+        path = f"{folder}/DA_{name}"
+        data = assets.load_asset(path) if assets.does_asset_exist(path) else new_data(f"DA_{name}", folder, unreal.BuildingData)
+        debris = save(unreal.KaijuContentTools.make_debris(mesh, inside, f"{folder}/GC_{name}", 26, 7))
+        boxes = []
+        for width, depth, low, high in tiers:
+            tier = unreal.BuildingTier()
+            for key, value in dict(size=unreal.Vector2D(width, depth), bottom=low, top=high).items():
+                tier.set_editor_property(key, value)
+            boxes.append(tier)
+        for key, value in {"class": unreal.BuildingClass.WEAK, "height": height, "size": unreal.Vector2D(*size), "cut": 0.8, "tiers": boxes,
+                           "intact": mesh, "damaged": mesh, "top": mesh, "stump": None, "debris": debris}.items():
+            data.set_editor_property(key, value)
+        save(data)
 
 
 def props():
@@ -377,17 +422,15 @@ def data():
     if assets.does_asset_exist(path):
         city = assets.load_asset(path)
     else:
-        factory = unreal.DataAssetFactory()
-        factory.set_editor_property("data_asset_class", unreal.CityData)
-        city = tools.create_asset("DA_City", "/Game/City", unreal.CityData, factory)
+        city = new_data("DA_City", "/Game/City", unreal.CityData)
     city.set_editor_property("rubble_meshes", [m for m in (assets.load_asset(f"/Game/City/Props/SM_Rubble_{i}") for i in range(1, 6) if assets.does_asset_exist(f"/Game/City/Props/SM_Rubble_{i}")) if m])
     city.set_editor_property("shadow_material", assets.load_asset("/Game/City/Materials/M_FallShadow"))
     for key, pattern in dict(light_wall="Wall_Light_\\d", heavy_wall="Wall_Heavy_\\d", glass="Glass_\\d", groan="Groan_\\d", fall="Fall_\\d",
-                             small_collapse="Collapse_Small_\\d", medium_collapse="Collapse_Medium_\\d", large_collapse="Collapse_Large_\\d", rebuild="Rebuild").items():
+                             small_collapse="Collapse_Small_\\d", medium_collapse="Collapse_Medium_\\d", large_collapse="Collapse_Large_\\d", rebuild="Rebuild", car="Car_\\d").items():
         city.set_editor_property(key + "_sounds", sound_set(pattern))
     save(city)
 
 
 for part in PARTS:
-    {"Materials": materials, "Buildings": buildings, "Props": props, "Sounds": sounds, "Data": data}[part]()
+    {"Materials": materials, "Buildings": buildings, "Props": props, "Docks": dockside, "Sounds": sounds, "Data": data}[part]()
 unreal.log("KAIJU city ready")

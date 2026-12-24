@@ -7,6 +7,6 @@ public class KaijuEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AssetRegistry", "Chaos", "GeometryCollectionEngine", "PlanarCut", "FractureEngine", "DataflowCore", "MeshDescription" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AssetRegistry", "Chaos", "GeometryCollectionEngine", "PlanarCut", "FractureEngine", "DataflowCore", "MeshDescription", "StaticMeshDescription", "MeshReductionInterface", "RawMesh" });
 	}
 }

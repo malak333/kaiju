@@ -146,7 +146,7 @@ def dust():
     g.finish(normal, "", P.MP_NORMAL)
 
     color = g.node("VectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.40, 0.35, 0.29, 1))
-    tint = g.code("return lerp(Color.rgb, float3(0.035, 0.033, 0.032), Shade) * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"), Shade=shade)
+    tint = g.code("return lerp(Color.rgb, Shade > 0 ? float3(0.035, 0.033, 0.032) : float3(0.80, 0.80, 0.79), abs(Shade)) * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"), Shade=shade)
     g.finish(tint, "", P.MP_BASE_COLOR)
     rough = g.node("Constant", r=1.0)
     g.finish(rough, "", P.MP_ROUGHNESS)

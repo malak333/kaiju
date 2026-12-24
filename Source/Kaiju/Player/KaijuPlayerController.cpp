@@ -6,6 +6,10 @@
 #include "GameInputBaseIncludes.h"
 #include "GameInputBaseModule.h"
 #endif
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -16,6 +20,7 @@
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Sky/KaijuSky.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -244,5 +249,48 @@ void AKaijuPlayerController::OnSwap()
 			Possess(*It);
 			return;
 		}
+	}
+}
+
+void AKaijuPlayerController::KaijuEye(float X, float Y, float Z, float Pitch, float Yaw, float FieldOfView)
+{
+	ACameraActor* Eye = GetWorld()->SpawnActor<ACameraActor>(FVector(X, Y, Z) * Kaiju::Metre, FRotator(Pitch, Yaw, 0.0));
+	Eye->GetCameraComponent()->SetFieldOfView(FieldOfView);
+	Eye->GetCameraComponent()->SetConstraintAspectRatio(false);
+	SetViewTarget(Eye);
+}
+
+void AKaijuPlayerController::KaijuStorm(float Share)
+{
+	if (UKaijuSky* Sky = GetWorld()->GetSubsystem<UKaijuSky>())
+	{
+		Sky->SetStorm(Share);
+	}
+}
+
+void AKaijuPlayerController::KaijuWreck(float Damage, float Push)
+{
+	UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	if (!City || !GetPawn())
+	{
+		return;
+	}
+	const FVector2D From = FVector2D(GetPawn()->GetActorLocation()) / Kaiju::Metre;
+	ADestructibleBuilding* Nearest = nullptr;
+	for (ADestructibleBuilding* Building : City->GetBuildings())
+	{
+		if (Building && Building->IsStanding() && (!Nearest || Building->GetFootprint().Distance(From) < Nearest->GetFootprint().Distance(From)))
+		{
+			Nearest = Building;
+		}
+	}
+	if (Nearest)
+	{
+		FBuildingHit Blow;
+		Blow.Direction = FVector2D(GetPawn()->GetActorForwardVector());
+		Blow.Damage = Damage;
+		Blow.Push = Push;
+		Blow.Height = 25.0;
+		City->Hit(*Nearest, Blow);
 	}
 }

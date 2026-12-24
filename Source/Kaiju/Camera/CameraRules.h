@@ -3,6 +3,45 @@
 #include "CoreMinimal.h"
 #include "CameraRules.generated.h"
 
+/** Turns the camera so that the rival stays in the picture, a little beside the own monster. Metres, degrees and seconds. */
+USTRUCT(BlueprintType)
+struct KAIJU_API FLockOnStats
+{
+	GENERATED_BODY()
+
+	/** Where the rival is seen, from the middle of the picture */
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float Aside = 11.f;
+
+	/** The most the view turns past the line to the rival, for when it is close */
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float MostAside = 38.f;
+
+	/** Closer than Near it leaves the view alone, and from Far on it has its full strength. */
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float Near = 16.f;
+
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float Far = 45.f;
+
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float Rate = 3.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float FastestTurn = 120.f;
+
+	/** Share of its strength while one of the two is flying */
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float InFlight = 0.45f;
+
+	/** After the player last moved the view it waits, and then comes back softly. */
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float Waits = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float ComesBack = 1.2f;
+};
+
 /** The low camera behind a monster. Metres, degrees and seconds. */
 USTRUCT(BlueprintType)
 struct KAIJU_API FMonsterCameraStats
@@ -54,6 +93,9 @@ struct KAIJU_API FMonsterCameraStats
 	/** How much the camera closes in as the view widens: 1 keeps the monster as big on screen, 0 lets it shrink. */
 	UPROPERTY(EditAnywhere, Category = "Speed")
 	float KeepSize = 0.7f;
+
+	UPROPERTY(EditAnywhere, Category = "Lock-on", meta = (ShowOnlyInnerProperties))
+	FLockOnStats LockOn;
 };
 
 namespace KaijuCamera
@@ -63,6 +105,15 @@ namespace KaijuCamera
 
 	/** Where the view heads for at a speed in m/s. */
 	KAIJU_API double WantedFieldOfView(const FMonsterCameraStats& Stats, double Speed);
+
+	/** The same picture for a part of the screen: a narrower one shows less to the sides and more above and below. */
+	KAIJU_API double FitFieldOfView(double FieldOfView, double Aspect);
+
+	/**
+	 * The view's new yaw. ToRival goes from the own monster to the other one. Untouched is how long ago the player last turned
+	 * the view. Behind is how far the camera stands behind its monster.
+	 */
+	KAIJU_API double LockOn(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Behind, double Untouched, bool bFlying, double Dt);
 
 	/** Camera position relative to the monster's feet, in metres. */
 	KAIJU_API FVector Offset(const FMonsterCameraStats& Stats, double Yaw, double Pitch, double FieldOfView);

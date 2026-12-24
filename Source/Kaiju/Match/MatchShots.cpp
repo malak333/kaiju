@@ -1,0 +1,220 @@
+#include "Match/MatchShots.h"
+#include "Camera/CameraTypes.h"
+#include "Engine/World.h"
+#include "KaijuUnits.h"
+#include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterData.h"
+
+namespace
+{
+	constexpr int32 Ways = 24;
+	constexpr double FlightTime = 16.0;
+	constexpr double VisitTime = 9.0;
+	constexpr double FadeTime = 0.7;
+	/** One round of the flight takes this long. */
+	constexpr double RoundTime = 150.0;
+	/** Seconds the intro stays with each monster */
+	constexpr double IntroShot = 1.5;
+
+	bool InTheWay(const UWorld& World, const FVector& From, const FVector& To, double Wide, FHitResult& Hit)
+	{
+		FCollisionObjectQueryParams Types(ECC_WorldStatic);
+		Types.AddObjectTypesToQuery(ECC_Building);
+		Types.AddObjectTypesToQuery(ECC_Rubble);
+		return World.SweepSingleByObjectType(Hit, From * Kaiju::Metre, To * Kaiju::Metre, FQuat::Identity, Types, FCollisionShape::MakeSphere(Wide * Kaiju::Metre));
+	}
+}
+
+void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCharacter* const (&Monsters)[2], int32 Winner)
+{
+	View = InView;
+	Time = 0.0;
+	if (View == EMatchView::Own || !Monsters[0] || !Monsters[1])
+	{
+		View = EMatchView::Own;
+		return;
+	}
+	if (View == EMatchView::Title)
+	{
+		FindFlight(World, Monsters);
+	}
+	if (View == EMatchView::Knockout || View == EMatchView::Result)
+	{
+		// Falling: from the side, so that both are in the picture. Afterwards: whoever stands.
+		const int32 Who = View == EMatchView::Knockout ? (Winner == 0 ? 1 : 0) : FMath::Max(0, Winner);
+		const FVector Between = Monsters[1 - Who]->GetFeet() - Monsters[Who]->GetFeet();
+		const double Wanted = View == EMatchView::Knockout ? Between.Rotation().Yaw + 65.0 : Monsters[Who]->GetActorRotation().Yaw + 25.0;
+		Last = FindArc(World, Monsters[Who], View == EMatchView::Knockout ? 2.6 : 2.1, Wanted);
+		return;
+	}
+	for (int32 I = 0; I < 2; ++I)
+	{
+		Arcs[I] = FindArc(World, Monsters[I], 2.1, Monsters[I]->GetActorRotation().Yaw + 30.0);
+	}
+}
+
+FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw) const
+{
+	FArc Arc;
+	Arc.Who = Who;
+	// A wolf is longer than she is high.
+	const double Size = FMath::Max<double>(Who->GetData()->Height, Who->GetData()->Front * 2.0 + 6.0);
+	const FVector Feet = Who->GetFeet() / Kaiju::Metre;
+	Arc.Distance = Size * Far;
+	Arc.Height = FMath::Max(6.0, Size * 0.16);
+	Arc.AimHeight = Who->GetData()->Height * 0.52;
+
+	double Room[Ways];
+	for (int32 I = 0; I < Ways; ++I)
+	{
+		const FVector Way = FRotator(0.0, 360.0 * I / Ways, 0.0).Vector();
+		const FVector From = Feet + FVector(0, 0, Arc.AimHeight);
+		const FVector To = Feet + Way * Arc.Distance + FVector(0, 0, Arc.Height);
+		FHitResult Hit;
+		Room[I] = InTheWay(World, From, To, 5.0, Hit) ? Hit.Time : 1.0;
+	}
+	double Best = -1e9;
+	for (int32 I = 0; I < Ways; ++I)
+	{
+		const double Least = FMath::Min3(Room[I], Room[(I + 1) % Ways], Room[(I + Ways - 1) % Ways]);
+		const double Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(WantedYaw, 360.0 * I / Ways));
+		const double Value = Least * 3.0 - Turned / 90.0;
+		if (Value > Best)
+		{
+			Best = Value;
+			Arc.Yaw = 360.0 * I / Ways;
+			Arc.Swing = Least > 0.99 ? 14.0 : 6.0;
+			Arc.Distance = Size * Far * FMath::Clamp(Least, 0.45, 1.0);
+		}
+	}
+	return Arc;
+}
+
+void FMatchShots::FindFlight(const UWorld& World, const AMonsterCharacter* const (&Monsters)[2])
+{
+	const FVector A = Monsters[0]->GetFeet() / Kaiju::Metre, B = Monsters[1]->GetFeet() / Kaiju::Metre;
+	Center = FVector2D(A + B) * 0.5;
+	Ground = FMath::Min(A.Z, B.Z);
+	double Roofs[FlightPoints];
+	for (int32 I = 0; I < FlightPoints; ++I)
+	{
+		const FVector2D At = Center + FVector2D(Radius, 0.0).GetRotated(360.0 * I / FlightPoints);
+		FHitResult Hit;
+		const bool bHit = InTheWay(World, FVector(At, Ground + 420.0), FVector(At, Ground), 20.0, Hit);
+		Roofs[I] = FMath::Max(75.0, (bHit ? Hit.ImpactPoint.Z / Kaiju::Metre - Ground : 0.0) + 28.0);
+	}
+	// It starts to climb early enough, and never jerks.
+	for (int32 I = 0; I < FlightPoints; ++I)
+	{
+		double Highest = 0.0;
+		for (int32 J = -3; J <= 3; ++J)
+		{
+			Highest = FMath::Max(Highest, Roofs[(I + J + FlightPoints) % FlightPoints]);
+		}
+		Heights[I] = Highest;
+	}
+	for (int32 Pass = 0; Pass < 3; ++Pass)
+	{
+		double Smooth[FlightPoints];
+		for (int32 I = 0; I < FlightPoints; ++I)
+		{
+			Smooth[I] = (Heights[(I + FlightPoints - 1) % FlightPoints] + Heights[I] * 2.0 + Heights[(I + 1) % FlightPoints]) * 0.25;
+		}
+		FMemory::Memcpy(Heights, Smooth, sizeof(Heights));
+	}
+}
+
+void FMatchShots::LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const
+{
+	const AMonsterCharacter* Who = Arc.Who.Get();
+	if (!Who)
+	{
+		return;
+	}
+	const FVector Feet = Who->GetFeet() / Kaiju::Metre;
+	const double Yaw = Arc.Yaw + Arc.Swing * (Share * 2.0 - 1.0);
+	const FVector Camera = Feet + FRotator(0.0, Yaw, 0.0).Vector() * Arc.Distance * Closer + FVector(0, 0, Arc.Height);
+	FRotator Look = (Feet + FVector(0, 0, Arc.AimHeight) - Camera).Rotation();
+	Look.Yaw += Aside;
+	Out.Location = Camera * Kaiju::Metre;
+	Out.Rotation = Look;
+	Out.FOV = 52.f;
+}
+
+void FMatchShots::LookFromAbove(double Turn, FMinimalViewInfo& Out) const
+{
+	const double At = FMath::Frac(Turn) * FlightPoints;
+	const int32 I = FMath::FloorToInt(At);
+	const double Height = FMath::CubicInterp(Heights[I % FlightPoints], 0.0, Heights[(I + 1) % FlightPoints], 0.0, At - I);
+	const FVector Camera(Center + FVector2D(Radius, 0.0).GetRotated(360.0 * Turn), Ground + Height);
+	Out.Location = Camera * Kaiju::Metre;
+	// Past the middle, not at it: a flight goes somewhere.
+	const FVector Aim(Center + FVector2D(Radius * 0.35, 0.0).GetRotated(360.0 * Turn + 120.0), Ground + 15.0);
+	Out.Rotation = (Aim - Camera).Rotation();
+	Out.FOV = 62.f;
+}
+
+bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
+{
+	Fade = 0.0;
+	Out.AspectRatio = 16.f / 9.f;
+	Out.PerspectiveNearClipPlane = 50.f;
+	const double Arrives = 1.0 - FMath::Exp(-Time * 1.4);
+	switch (View)
+	{
+	case EMatchView::Title:
+	{
+		const double Whole = FlightTime + VisitTime * 2.0;
+		const double Now = FMath::Fmod(Time, Whole);
+		const int32 Shot = Now < FlightTime ? 0 : Now < FlightTime + VisitTime ? 1 : 2;
+		const double In = Shot == 0 ? Now : Now - FlightTime - (Shot - 1) * VisitTime;
+		const double Long = Shot == 0 ? FlightTime : VisitTime;
+		Fade = FMath::Clamp(1.0 - FMath::Min(In, Long - In) / FadeTime, 0.0, 1.0);
+		if (Shot == 0)
+		{
+			LookFromAbove((FMath::FloorToDouble(Time / Whole) * 0.37 * RoundTime + Now) / RoundTime + 0.1, Out);
+		}
+		else
+		{
+			LookAlong(Arcs[Shot - 1], In / Long, 1.0, -9.0, Out);
+		}
+		return true;
+	}
+	case EMatchView::Golem:
+	case EMatchView::Fenrir:
+	{
+		const FArc& Arc = Arcs[View == EMatchView::Golem ? 0 : 1];
+		LookAlong(Arc, 0.5 + 0.5 * FMath::Sin(Time * 0.16), 1.12 - 0.12 * Arrives, -10.0, Out);
+		return true;
+	}
+	case EMatchView::Intro:
+	{
+		const int32 Who = Time < IntroShot ? 0 : 1;
+		const double In = Time - Who * IntroShot;
+		if (In >= IntroShot)
+		{
+			return false;
+		}
+		LookAlong(Arcs[Who], In / IntroShot * 0.5, 0.95 - In * 0.06, 0.0, Out);
+		return true;
+	}
+	case EMatchView::Knockout:
+		LookAlong(Last, FMath::Min(1.0, Time / 6.0), 1.05 - 0.15 * Arrives, 0.0, Out);
+		return true;
+	case EMatchView::Result:
+		LookAlong(Last, 0.5 + 0.5 * FMath::Sin(Time * 0.14), 1.1 - 0.1 * Arrives, -10.0, Out);
+		return true;
+	default:
+		return false;
+	}
+}
+
+int32 FMatchShots::IntroMonster() const
+{
+	return Time < IntroShot ? 0 : 1;
+}
+
+double FMatchShots::IntroShare() const
+{
+	return FMath::Clamp((Time - IntroMonster() * IntroShot) / IntroShot, 0.0, 1.0);
+}

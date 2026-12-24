@@ -1,8 +1,10 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "Rules/FightRules.h"
 #include "KaijuPlayerController.generated.h"
 
+class AMonsterCharacter;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -19,15 +21,52 @@ public:
 	/** Looks the way the monster faces, up from knee height. */
 	void LookAhead();
 
+	/** Lets go of every button, for when a menu takes over. */
+	void LetGo();
+
+	/** Seconds since the player last turned the view */
+	double GetUntouched() const { return Untouched; }
+	bool IsLockedOn() const;
+	/** 0 for the first player, 1 for the second */
+	int32 GetIndex() const;
+
+	virtual void PlayerTick(float DeltaTime) override;
+
 	/** For the console and for taking pictures: metres and degrees. */
 	UFUNCTION(Exec)
 	void KaijuPlace(float X, float Y, float Yaw);
 	UFUNCTION(Exec)
-	void KaijuLight() { OnLight(); }
+	void KaijuLight() { OnPress(EMonsterMove::Light); }
 	UFUNCTION(Exec)
-	void KaijuHeavy() { OnHeavy(); }
+	void KaijuHeavy() { OnPress(EMonsterMove::Heavy); }
 	UFUNCTION(Exec)
 	void KaijuSwap() { OnSwap(); }
+	/** Speed, state, gears and the last blow in plain text. */
+	UFUNCTION(Exec)
+	void KaijuDebug();
+	/** Jumps to a time on the match clock, in seconds. */
+	UFUNCTION(Exec)
+	void KaijuClock(float Seconds);
+	/** Takes health from Golem or Fenrir, and fills an ultimate. */
+	UFUNCTION(Exec)
+	void KaijuHurt(const FString& Kind, float Damage);
+	UFUNCTION(Exec)
+	void KaijuUltimate(const FString& Kind, float Share);
+	/** The computer takes over the monster nobody plays: Easy, Normal or Hard. */
+	UFUNCTION(Exec)
+	void KaijuBot(const FString& Level);
+	/** Presses a key and lets it go again. */
+	UFUNCTION(Exec)
+	void KaijuTap(FName Key);
+	UFUNCTION(Exec)
+	void KaijuRelease(FName Key);
+	/** The same for controllers that don't exist, numbered from 0. A stick is held until it gets a 0. */
+	UFUNCTION(Exec)
+	void KaijuPadTap(int32 Pad, FName Key);
+	UFUNCTION(Exec)
+	void KaijuPadHold(int32 Pad, FName Key);
+	UFUNCTION(Exec)
+	void KaijuPadStick(int32 Pad, FName Key, float Value);
 	/** Presses a key and keeps it down, through the same path as a real one. */
 	UFUNCTION(Exec)
 	void KaijuHold(FName Key);
@@ -60,12 +99,21 @@ private:
 	void OnLookStick(const FInputActionValue& Value);
 	void OnLookMouse(const FInputActionValue& Value);
 	void OnSprint(const FInputActionValue& Value);
-	void OnLight();
-	void OnHeavy();
-	/** Starts the level again. */
+	void OnPress(EMonsterMove Move);
+	void OnRelease(EMonsterMove Move);
+	void OnLockOn();
+	void OnPause();
+	/** Starts the level again. Only without a match, as is the next one. */
 	void OnReset();
 	/** Takes over the other monster, to compare the two weights. */
 	void OnSwap();
+	void Turn(double Yaw, double Pitch);
+	bool IsInMatch() const;
+	/** The monster this player plays, or watches */
+	AMonsterCharacter* GetWatched() const;
+	void OnShake(const FVector& Origin, double Strength, double Reach);
+	/** Later, even over a level change. */
+	void Later(float Seconds, TUniqueFunction<void()> What);
 
 	UPROPERTY()
 	TObjectPtr<UInputMappingContext> Mapping;
@@ -77,12 +125,21 @@ private:
 	TObjectPtr<UInputAction> LookMouse;
 	UPROPERTY()
 	TObjectPtr<UInputAction> Sprint;
+	/** By EMonsterMove */
 	UPROPERTY()
-	TObjectPtr<UInputAction> Light;
+	TArray<TObjectPtr<UInputAction>> Moves;
 	UPROPERTY()
-	TObjectPtr<UInputAction> Heavy;
+	TObjectPtr<UInputAction> LockOn;
+	UPROPERTY()
+	TObjectPtr<UInputAction> Pausing;
 	UPROPERTY()
 	TObjectPtr<UInputAction> Reset;
 	UPROPERTY()
 	TObjectPtr<UInputAction> Swap;
+
+	/** One bit for each move whose button is down */
+	uint8 Held = 0;
+	double Untouched = 100.0;
+	/** What the player chose with the button. Until then it is on for controllers and off for the mouse. */
+	TOptional<bool> bWantsLock;
 };

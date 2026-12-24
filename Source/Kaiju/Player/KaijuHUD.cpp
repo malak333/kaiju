@@ -1,13 +1,51 @@
 #include "Player/KaijuHUD.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "KaijuUnits.h"
+#include "Match/FallDanger.h"
+#include "Match/KaijuMatchSubsystem.h"
+#include "Match/KaijuSession.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Player/KaijuInk.h"
+#include "Player/KaijuPlayerController.h"
+#include "Player/KaijuViewport.h"
+
+using namespace KaijuPaint;
+
+namespace
+{
+	/** The part that was just lost waits this long, and then runs out. */
+	constexpr float RecentWaits = 0.55f;
+	constexpr float RecentRuns = 0.45f;
+	constexpr float LowHealth = 0.25f;
+	constexpr double RubbleWithin = 25.0;
+	constexpr float ReminderFor = 20.f;
+	constexpr int32 ReminderFights = 3;
+	constexpr float Edge = 64.f;
+
+	FInkText Text(EInkFace Face, float Size, const FLinearColor& Color, EInkAlign Align = EInkAlign::Left, int32 Spacing = 0)
+	{
+		FInkText Style;
+		Style.Face = Face;
+		Style.Size = Size;
+		Style.Color = Color;
+		Style.Align = Align;
+		Style.Spacing = Spacing;
+		Style.Shadow = 0.85f;
+		return Style;
+	}
+
+	bool IsGolem(const AMonsterCharacter& Monster) { return Monster.GetMonsterMovement()->GetMoveStats().TopGear() == 0; }
+	const TCHAR* NameOf(const AMonsterCharacter& Monster) { return IsGolem(Monster) ? TEXT("GOLEM") : TEXT("FENRIR"); }
+}
 
 void AKaijuHUD::BeginPlay()
 {
@@ -17,7 +55,7 @@ void AKaijuHUD::BeginPlay()
 		Combat->OnHit.AddWeakLambda(this, [this](const FKaijuHitEvent& Event)
 		{
 			const AMonsterCharacter* Victim = Event.Victim.Get();
-			if (!Victim)
+			if (!Victim || !bShowNumbers)
 			{
 				return;
 			}
@@ -35,39 +73,358 @@ void AKaijuHUD::BeginPlay()
 	}
 }
 
-void AKaijuHUD::Write(const FString& Text, float X, float Y)
+EKaijuDevice AKaijuHUD::GetDevice() const
 {
-	const float Scale = Canvas->ClipY / 1080.f;
-	const float Size = 1.6f * Scale;
-	DrawText(Text, FLinearColor::Black, (X + 2.f) * Scale, (Y + 2.f) * Scale, GEngine->GetMediumFont(), Size);
-	DrawText(Text, FLinearColor::White, X * Scale, Y * Scale, GEngine->GetMediumFont(), Size);
+	UKaijuViewport* Screen = UKaijuViewport::Of(this);
+	const AKaijuPlayerController* Player = Cast<AKaijuPlayerController>(PlayerOwner);
+	return Screen && Player ? Screen->GetPads().DeviceOf(Player->GetIndex()) : EKaijuDevice::Keyboard;
+}
+
+bool AKaijuHUD::ToScreen(const FKaijuInk& Ink, const FVector& Place, FVector2f& Out) const
+{
+	const FVector At = Canvas->Project(Place, false);
+	Out = FVector2f(At.X, At.Y) / Ink.GetScale();
+	return At.Z > 0.0;
 }
 
 void AKaijuHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	const AMonsterCharacter* Mine = Cast<AMonsterCharacter>(GetOwningPawn());
-	if (!Mine || !Mine->GetData() || !Canvas)
+	if (!Mine)
+	{
+		Mine = PlayerOwner ? Cast<AMonsterCharacter>(PlayerOwner->GetViewTarget()) : nullptr;
+	}
+	if (!Mine || !Mine->GetData() || !Canvas || !Canvas->Canvas)
 	{
 		return;
 	}
+	if (bShowNumbers)
+	{
+		DrawNumbers(*Mine);
+	}
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	UKaijuViewport* Screen = UKaijuViewport::Of(this);
+	if (!Match || !Match->IsFighting() || !Match->IsOwnView() || (Screen && Screen->GetMenu().IsOpen()))
+	{
+		return;
+	}
+	const AMonsterCharacter* Rival = Match->RivalOf(Mine);
+	if (!Rival || !Rival->GetData())
+	{
+		return;
+	}
+	FKaijuInk Ink(*Canvas->Canvas, Canvas->SizeX, Canvas->SizeY);
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	DrawDanger(Ink, *Mine);
+	DrawWhereRival(Ink, *Mine, *Rival);
+	DrawMine(Ink, *Mine, Dt);
+	DrawRival(Ink, *Rival, Dt);
+	DrawHint(Ink, *Mine, Dt);
+	DrawReminder(Ink, *Mine, *Match);
+}
 
-	const UMonsterMovementComponent& Movement = *Mine->GetMonsterMovement();
+void AKaijuHUD::Follow(FHealth& Health, float Share, float Dt) const
+{
+	if (Share < Health.Shown - 0.0005f)
+	{
+		Health.SinceHit = 0.f;
+		Health.Flash = 1.f;
+	}
+	Health.SinceHit += Dt;
+	Health.Flash = FMath::Max(0.f, Health.Flash - Dt * 4.f);
+	// Losing is at once. Healing fills up visibly.
+	Health.Shown = Share < Health.Shown ? Share : FMath::FInterpTo(Health.Shown, Share, Dt, 5.f);
+	if (Health.SinceHit > RecentWaits)
+	{
+		Health.Recent = FMath::Max(Health.Shown, Health.Recent - RecentRuns * Dt);
+	}
+	Health.Recent = FMath::Max(Health.Recent, Health.Shown);
+}
+
+void AKaijuHUD::DrawHealth(FKaijuInk& Ink, const FHealth& Health, float X, float Y, float Wide, float Tall) const
+{
+	const float Pulse = Health.Shown < LowHealth ? 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f) : 0.f;
+	Ink.Box(X - 3.f, Y - 3.f, Wide + 6.f, Tall + 6.f, Fade(Night, 0.72f));
+	Ink.Box(X, Y, Wide, Tall, Fade(Slate, 0.85f));
+	Ink.Box(X, Y, Wide * Health.Recent, Tall, FMath::Lerp(Ember, Paper, Health.Flash));
+	const FLinearColor Full = FMath::Lerp(Fog, Paper, 0.6f);
+	const FLinearColor Color = Health.Shown < LowHealth ? FMath::Lerp(Ember, Flame, Pulse) : Full;
+	Ink.Fade(X, Y, Wide * Health.Shown, Tall, Color, Color * FLinearColor(0.72f, 0.74f, 0.77f, 1.f), true);
+	for (int32 I = 1; I < 4; ++I)
+	{
+		Ink.Box(X + Wide * I * 0.25f - 1.f, Y, 2.f, Tall, Fade(Night, 0.55f));
+	}
+	Ink.Frame(X - 4.f, Y - 4.f, Wide + 8.f, Tall + 8.f, 1.f, Fade(Fog, 0.35f + 0.5f * Health.Flash));
+}
+
+void AKaijuHUD::DrawMine(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt)
+{
+	const float Wide = 470.f;
+	const float X = Edge, Y = Ink.GetHigh() - 118.f;
+	Follow(MyHealth, Mine.GetHealthShare(), Dt);
+	const float Name = Ink.Write(NameOf(Mine), X - 2.f, Y - 20.f, Text(EInkFace::Bold, 30.f, Paper, EInkAlign::Left, 110));
+	if (Mine.IsEnraged())
+	{
+		Ink.Write(TEXT("ENRAGED"), X + Name + 22.f, Y - 21.f, Text(EInkFace::Bold, 19.f, Ember, EInkAlign::Left, 160));
+	}
+	DrawHealth(Ink, MyHealth, X, Y, Wide, 16.f);
+	DrawUltimate(Ink, Mine, X, Y + 38.f, Wide, Dt);
+	if (!IsGolem(Mine))
+	{
+		DrawGears(Ink, Mine, X + Wide, Y - 34.f);
+	}
+}
+
+void AKaijuHUD::DrawUltimate(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y, float Wide, float Dt)
+{
+	const float Share = Mine.GetUltimate();
+	UltimateShown = FMath::FInterpTo(UltimateShown, Share, Dt, 8.f);
+	const bool bReady = Share >= 1.f;
+	ReadyFor = bReady ? ReadyFor + Dt : 0.f;
+	if (bReady && !bReadyTold)
+	{
+		const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+		Match->Play(Match->GetData().UltimateReady);
+	}
+	bReadyTold = bReady;
+
+	Ink.Box(X - 3.f, Y - 3.f, Wide + 6.f, 13.f, Fade(Night, 0.72f));
+	if (!bReady)
+	{
+		Ink.Box(X, Y, Wide, 7.f, Fade(Slate, 0.85f));
+		Ink.Fade(X, Y, Wide * UltimateShown, 7.f, Fade(Ember, 0.55f), Ember);
+		return;
+	}
+	const float Beat = 0.5f + 0.5f * FMath::Sin(ReadyFor * 5.f);
+	const float Burst = FMath::Max(0.f, 1.f - ReadyFor * 1.6f);
+	// Light runs out from it once, and it keeps glowing.
+	Ink.Fade(X, Y - 16.f, Wide, 16.f, Fade(Ember, 0.f), Fade(Ember, 0.25f + 0.2f * Beat + 0.5f * Burst), true);
+	Ink.Fade(X, Y + 7.f, Wide, 18.f, Fade(Ember, 0.25f + 0.2f * Beat + 0.5f * Burst), Fade(Ember, 0.f), true);
+	Ink.Box(X, Y, Wide, 7.f, FMath::Lerp(FMath::Lerp(Ember, Flame, 0.35f + 0.65f * Beat), Paper, Burst));
+	const float Size = 42.f;
+	const float At = X + Wide + 26.f;
+	const float Button = Ink.Button(EKaijuControl::Ultimate, GetDevice(), At, Y + 2.f, Size);
+	Ink.Write(IsGolem(Mine) ? TEXT("LANDSLIDE") : TEXT("UNCHAINED"), At + Button + 14.f, Y + 11.f, Text(EInkFace::Bold, 25.f, FMath::Lerp(Flame, Paper, Beat * 0.6f), EInkAlign::Left, 110));
+}
+
+void AKaijuHUD::DrawGears(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y) const
+{
+	const UMonsterMovementComponent& Movement = *Mine.GetMonsterMovement();
+	const FMonsterMoveState& State = Movement.GetMoveState();
+	const int32 Top = Movement.GetMoveStats().TopGear();
+	const float Wide = 40.f, Tall = 16.f, Lean = 9.f;
+	X -= Top * (Wide + 7.f) - 7.f + Lean;
+	for (int32 I = 0; I < Top; ++I, X += Wide + 7.f)
+	{
+		const auto Slanted = [&](float From, float To, const FLinearColor& Color)
+		{
+			const FVector2f Corners[] = { { X + From + Lean, Y }, { X + To + Lean, Y }, { X + To, Y + Tall }, { X + From, Y + Tall } };
+			Ink.Shape(Corners, Color);
+		};
+		Slanted(-2.f, Wide + 2.f, Fade(Night, 0.7f));
+		if (I < State.Gear)
+		{
+			Slanted(0.f, Wide, State.Gear == Top ? Flame : Ice);
+		}
+		else if (I == State.Gear && State.GearFill > 0.02)
+		{
+			Slanted(0.f, Wide * State.GearFill, Fade(Ice, 0.5f));
+		}
+	}
+}
+
+void AKaijuHUD::DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float Dt)
+{
+	const float Wide = FMath::Min(620.f, Ink.GetWide() - 2.f * Edge - 260.f);
+	const float X = (Ink.GetWide() - Wide) * 0.5f, Y = 128.f;
+	Follow(RivalHealth, Rival.GetHealthShare(), Dt);
+	Ink.Write(NameOf(Rival), X - 1.f, Y - 14.f, Text(EInkFace::Bold, 23.f, Fog, EInkAlign::Left, 130));
+	if (Rival.IsEnraged())
+	{
+		Ink.Write(TEXT("ENRAGED"), X + Wide, Y - 14.f, Text(EInkFace::Bold, 17.f, Ember, EInkAlign::Right, 160));
+	}
+	DrawHealth(Ink, RivalHealth, X, Y, Wide, 10.f);
+	const float Ultimate = Rival.GetUltimate();
+	// Only when it matters: a full one is a reason to be careful.
+	if (Ultimate >= 1.f)
+	{
+		const float Beat = 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.f);
+		Ink.Box(X, Y + 18.f, Wide, 3.f, Fade(Ember, Beat));
+	}
+}
+
+void AKaijuHUD::DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival) const
+{
+	const float W = Ink.GetWide(), H = Ink.GetHigh();
+	FVector2f At;
+	const bool bAhead = ToScreen(Ink, Rival.GetActorLocation(), At);
+	if (bAhead && At.X > 20.f && At.X < W - 20.f && At.Y > -60.f && At.Y < H + 60.f)
+	{
+		return;
+	}
+	// Beside or behind: an arrow on the edge of the screen, at the height that says how far round it is.
+	const FRotator View = PlayerOwner->PlayerCameraManager->GetCameraRotation();
+	const FVector To = Rival.GetActorLocation() - PlayerOwner->PlayerCameraManager->GetCameraLocation();
+	const double Turn = FMath::FindDeltaAngleDegrees(View.Yaw, To.Rotation().Yaw);
+	const float Side = Turn >= 0.0 ? 1.f : -1.f;
+	const float Round = FMath::Clamp((float)(FMath::Abs(Turn) - 35.0) / 145.f, 0.f, 1.f);
+	const FVector2f Tip(Side > 0.f ? W - 44.f : 44.f, H * FMath::Lerp(0.44f, 0.68f, Round));
+	const FVector2f Back(-Side * 26.f, 0.f), Up(0.f, 20.f);
+	const FVector2f Shade[] = { Tip + FVector2f(Side * 7.f, 0.f), Tip + Back * 1.25f - Up * 1.4f, Tip + Back * 1.25f + Up * 1.4f };
+	Ink.Shape(Shade, Fade(Night, 0.6f));
+	const FVector2f Arrow[] = { Tip, Tip + Back - Up, Tip + Back + Up };
+	Ink.Shape(Arrow, Ember);
+	const int32 Far = FMath::RoundToInt(FVector::Dist2D(Mine.GetActorLocation(), Rival.GetActorLocation()) / Kaiju::Metre / 5.0) * 5;
+	TCHAR Number[16];
+	FCString::Snprintf(Number, UE_ARRAY_COUNT(Number), TEXT("%d m"), Far);
+	Ink.Write(Number, Tip.X - Side * 40.f, Tip.Y + 9.f, Text(EInkFace::Bold, 25.f, Paper, Side > 0.f ? EInkAlign::Right : EInkAlign::Left));
+}
+
+void AKaijuHUD::DrawDanger(FKaijuInk& Ink, const AMonsterCharacter& Mine)
+{
+	const FFallDanger Danger = KaijuFalls::DangerAt(*GetWorld(), FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, Mine.GetData()->Radius, Mine.GetData()->Height);
+	if (!Danger)
+	{
+		return;
+	}
+	const float W = Ink.GetWide(), H = Ink.GetHigh();
+	const float Urgent = FMath::Clamp(1.f - (float)Danger.TimeLeft / 3.5f, 0.2f, 1.f);
+	const float Beat = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * FMath::Lerp(8.f, 20.f, Urgent));
+
+	// The edge of the screen it comes from glows.
+	const FVector2D From = -Danger.Building->GetPiece().Direction;
+	const FVector Camera = PlayerOwner->PlayerCameraManager->GetCameraRotation().Vector();
+	const double Turn = FMath::FindDeltaAngleDegrees(FMath::RadiansToDegrees(FMath::Atan2(Camera.Y, Camera.X)), FMath::RadiansToDegrees(FMath::Atan2(From.Y, From.X)));
+	const FLinearColor Glow = Fade(Ember, (0.35f + 0.35f * Beat) * Urgent), None = Fade(Ember, 0.f);
+	if (FMath::Abs(Turn) < 45.0)
+	{
+		Ink.Fade(0, 0, W, 190.f, Glow, None, true);
+	}
+	else if (FMath::Abs(Turn) > 135.0)
+	{
+		Ink.Fade(0, H - 190.f, W, 190.f, None, Glow, true);
+	}
+	else if (Turn > 0.0)
+	{
+		Ink.Fade(W - 210.f, 0, 210.f, H, None, Glow);
+	}
+	else
+	{
+		Ink.Fade(0, 0, 210.f, H, Glow, None);
+	}
+
+	// On the street, the shortest way out.
+	const FVector Feet = Mine.GetFeet();
+	const FVector Out(Danger.WayOut, 0.0), Aside(-Danger.WayOut.Y, Danger.WayOut.X, 0.0);
+	const double First = Mine.GetData()->Radius + 6.0;
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const double Far = First + I * 9.0;
+		const auto Spot = [&](double Along, double Side) { return Feet + (Out * Along + Aside * Side + FVector(0, 0, 0.5)) * Kaiju::Metre; };
+		const FVector Points[] = { Spot(Far + 6.0, 0.0), Spot(Far + 2.0, 0.0), Spot(Far - 2.5, 8.0), Spot(Far + 1.5, 8.0), Spot(Far - 2.5, -8.0), Spot(Far + 1.5, -8.0) };
+		FVector2f Seen[6];
+		bool bAll = true;
+		for (int32 P = 0; P < 6; ++P)
+		{
+			bAll &= ToScreen(Ink, Points[P], Seen[P]);
+		}
+		if (bAll)
+		{
+			const float Runs = FMath::Frac(GetWorld()->GetTimeSeconds() * 2.f - I * 0.28f);
+			const FLinearColor Color = Fade(Flame, 0.45f + 0.55f * (1.f - Runs));
+			const FVector2f Left[] = { Seen[0], Seen[3], Seen[2], Seen[1] };
+			const FVector2f Right[] = { Seen[0], Seen[1], Seen[4], Seen[5] };
+			Ink.Shape(Left, Color);
+			Ink.Shape(Right, Color);
+		}
+	}
+
+	const float X = W * 0.5f, Y = H * 0.27f;
+	FInkText Words = Text(EInkFace::Black, 44.f, FMath::Lerp(Ember, Flame, Beat), EInkAlign::Center, 90);
+	Ink.Write(TEXT("GET CLEAR"), X, Y, Words);
+	const float Left = FMath::Clamp((float)Danger.TimeLeft / 4.f, 0.f, 1.f);
+	Ink.Box(X - 130.f * Left, Y + 16.f, 260.f * Left, 4.f, Flame);
+}
+
+void AKaijuHUD::DrawHint(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt)
+{
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	const EMonsterState State = Mine.GetMonsterMovement()->GetFight().State;
+	const bool bPinned = State == EMonsterState::Pinned;
+	const bool bRubble = !bPinned && IsGolem(Mine) && Mine.GetHealthShare() < 0.85 && State != EMonsterState::Fallen && City
+		&& City->NearestPile(FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, RubbleWithin);
+	const bool bShow = bPinned || bRubble;
+	HintSeen = FMath::FInterpConstantTo(HintSeen, bShow ? 1.f : 0.f, Dt, 5.f);
+	if (!bShow)
+	{
+		return;
+	}
+	const TCHAR* Words = bPinned ? TEXT("Press again and again to break free") : TEXT("Rebuild from this rubble");
+	const EKaijuControl Control = bPinned ? EKaijuControl::Light : EKaijuControl::Signature;
+	const FInkText Style = Text(EInkFace::Regular, 27.f, Fade(Paper, HintSeen));
+	const float Size = 46.f * (bPinned ? 1.f + 0.12f * FMath::Sin(GetWorld()->GetTimeSeconds() * 22.f) : 1.f);
+	const float Button = Ink.ButtonWidth(Control, GetDevice(), 46.f);
+	const float Wide = Button + 16.f + Ink.Measure(Words, Style);
+	const float X = (Ink.GetWide() - Wide) * 0.5f, Y = Ink.GetHigh() * 0.79f;
+	Ink.Fade(X - 90.f, Y - 32.f, 90.f, 64.f, Fade(Night, 0.f), Fade(Night, 0.5f * HintSeen));
+	Ink.Box(X, Y - 32.f, Wide, 64.f, Fade(Night, 0.5f * HintSeen));
+	Ink.Fade(X + Wide, Y - 32.f, 90.f, 64.f, Fade(Night, 0.5f * HintSeen), Fade(Night, 0.f));
+	Ink.Button(Control, GetDevice(), X + (46.f - Size) * 0.5f, Y, Size, HintSeen);
+	Ink.Write(Words, X + Button + 16.f, Y + 10.f, Style);
+}
+
+void AKaijuHUD::DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const
+{
+	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
+	const float Time = Match.GetClock();
+	if (!Session || Session->AreBots() || Session->GetSave().Fights >= ReminderFights || Time > ReminderFor)
+	{
+		return;
+	}
+	const float Seen = FMath::Min(FMath::Clamp(Time * 2.f, 0.f, 1.f), FMath::Clamp((ReminderFor - Time) * 1.5f, 0.f, 1.f));
+	const float Right = Ink.GetWide() - Edge;
+	const float Step = 46.f;
+	float Y = Ink.GetHigh() - 78.f - Step * 7.f;
+	Ink.Fade(Right - 330.f, Y - 36.f, 330.f + Edge, Step * 8.f + 18.f, Fade(Night, 0.f), Fade(Night, 0.6f * Seen));
+	const EMonsterKind Kind = IsGolem(Mine) ? EMonsterKind::Golem : EMonsterKind::Fenrir;
+	for (int32 I = 0; I < 8; ++I, Y += Step)
+	{
+		// The seven moves, and running, which matters as much.
+		const EKaijuControl Control = I == 0 ? EKaijuControl::Sprint : (EKaijuControl)(I - 1);
+		const TCHAR* Name = I == 0 ? TEXT("Run") : KaijuControls::TextOf(Kind, (EMonsterMove)(I - 1)).Name;
+		const float Wide = Ink.ButtonWidth(Control, GetDevice(), 36.f);
+		Ink.Button(Control, GetDevice(), Right - 36.f - (Wide - 36.f) * 0.5f, Y, 36.f, Seen);
+		Ink.Write(Name, Right - 72.f, Y + 7.f, Text(EInkFace::Regular, 22.f, Fade(I == 7 ? Flame : Paper, Seen), EInkAlign::Right));
+	}
+}
+
+void AKaijuHUD::Write(const FString& Words, float X, float Y)
+{
+	const float Scale = Canvas->ClipY / 1080.f;
+	const float Size = 1.6f * Scale;
+	DrawText(Words, FLinearColor::Black, (X + 2.f) * Scale, (Y + 2.f) * Scale, GEngine->GetMediumFont(), Size);
+	DrawText(Words, FLinearColor::White, X * Scale, Y * Scale, GEngine->GetMediumFont(), Size);
+}
+
+void AKaijuHUD::DrawNumbers(const AMonsterCharacter& Mine)
+{
+	const UMonsterMovementComponent& Movement = *Mine.GetMonsterMovement();
 	const FMonsterMoveState& State = Movement.GetMoveState();
 	const FMonsterMoveStats& Stats = Movement.GetMoveStats();
-	FString Text = FString::Printf(TEXT("%s   mass %.0f   %s\n%.0f m/s"), *Mine->GetData()->DisplayName.ToString(), Mine->GetData()->Mass,
-		*StaticEnum<EMonsterState>()->GetDisplayNameTextByValue((int64)Movement.GetFight().State).ToString(), Mine->GetVelocity().Size2D() / Kaiju::Metre);
+	FString Numbers = FString::Printf(TEXT("%s   mass %.0f   %s\n%.0f m/s"), *Mine.GetData()->DisplayName.ToString(), Mine.GetData()->Mass,
+		*StaticEnum<EMonsterState>()->GetDisplayNameTextByValue((int64)Movement.GetFight().State).ToString(), Mine.GetVelocity().Size2D() / Kaiju::Metre);
 	if (Stats.TopGear() > 0)
 	{
-		Text += FString::Printf(TEXT("   gear %d of %d   next %.0f%%"), State.Gear, Stats.TopGear(), State.GearFill * 100.0);
+		Numbers += FString::Printf(TEXT("   gear %d of %d   next %.0f%%"), State.Gear, Stats.TopGear(), State.GearFill * 100.0);
 	}
 	if (Movement.IsOnRubble())
 	{
-		Text += TEXT("   rubble");
+		Numbers += TEXT("   rubble");
 	}
-	Write(Text, 40.f, 40.f);
+	Write(Numbers, 40.f, 200.f);
 
-	float Y = 130.f;
+	float Y = 290.f;
 	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->GetData())

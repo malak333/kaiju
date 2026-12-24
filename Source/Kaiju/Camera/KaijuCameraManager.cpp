@@ -1,8 +1,11 @@
 #include "Camera/KaijuCameraManager.h"
 #include "Effects/KaijuEffects.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "KaijuUnits.h"
+#include "Match/KaijuMatchSubsystem.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 
@@ -38,7 +41,7 @@ void AKaijuCameraManager::BeginPlay()
 
 void AKaijuCameraManager::Shake(double Strength)
 {
-	Strength = FMath::Clamp(Strength, 0.0, 1.0);
+	Strength = FMath::Clamp(Strength, 0.0, 1.0) * ShakeShare;
 	Shaking = FMath::Max(Shaking, Strength);
 	Jolt.Speed = FMath::Min(Jolt.Speed, -JoltSpeed * Strength);
 }
@@ -51,6 +54,20 @@ void AKaijuCameraManager::EndPlay(const EEndPlayReason::Type Reason)
 
 void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
 {
+	// Before and after a fight everyone sees the same scene.
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	double Black = 0.0;
+	if (Match && Match->GetShots().Look(OutVT.POV, Black))
+	{
+		if (Following.IsValid() || Scene != Match->GetShots().GetView())
+		{
+			Fade.Clear();
+			Following = nullptr;
+			Scene = Match->GetShots().GetView();
+			SetGameCameraCutThisFrame();
+		}
+		return;
+	}
 	const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(OutVT.Target);
 	if (!Monster || !Monster->GetData() || !PCOwner)
 	{
@@ -106,10 +123,22 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 
 	OutVT.POV.Location = Camera;
 	OutVT.POV.Rotation = FRotator(Pitch + Noise(4) * Now * ShakeTurn + Jolt.At * JoltTurn, Control.Yaw + Noise(5) * Now * ShakeTurn, Noise(6) * Now * ShakeTurn);
-	OutVT.POV.FOV = Fov;
+	OutVT.POV.FOV = KaijuCamera::FitFieldOfView(Fov, Aspect());
 	// The field of view above is meant for 16:9. The engine assumes 4:3 unless told.
 	OutVT.POV.AspectRatio = 16.f / 9.f;
 	OutVT.POV.PerspectiveNearClipPlane = 50.f;
+}
+
+double AKaijuCameraManager::Aspect() const
+{
+	const ULocalPlayer* Player = PCOwner ? PCOwner->GetLocalPlayer() : nullptr;
+	FVector2D Screen(16.0, 9.0);
+	if (Player && Player->ViewportClient)
+	{
+		Player->ViewportClient->GetViewportSize(Screen);
+	}
+	const FVector2D Part = Player ? Screen * Player->Size : Screen;
+	return Part.X > 1.0 && Part.Y > 1.0 ? Part.X / Part.Y : 16.0 / 9.0;
 }
 
 double AKaijuCameraManager::GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const

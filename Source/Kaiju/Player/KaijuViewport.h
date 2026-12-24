@@ -1,0 +1,65 @@
+#pragma once
+
+#include "Engine/GameViewportClient.h"
+#include "Player/KaijuMenu.h"
+#include "Player/KaijuPads.h"
+#include "Player/MatchOverlay.h"
+#include "KaijuViewport.generated.h"
+
+class AKaijuPlayerController;
+
+/**
+ * The window of the game. It sends every device to the player who holds it, and draws what belongs to the whole screen and not
+ * to one player: menus, the clock, announcements and the line of a split screen.
+ */
+UCLASS()
+class KAIJU_API UKaijuViewport : public UGameViewportClient
+{
+	GENERATED_BODY()
+
+public:
+	UKaijuViewport();
+
+	virtual void Init(FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice = true) override;
+	virtual void BeginDestroy() override;
+	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
+	virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void PostRender(UCanvas* Canvas) override;
+
+	/** Null in anything that isn't the game itself */
+	static UKaijuViewport* Of(const UObject* Context);
+
+	FKaijuMenu& GetMenu() { return Menu; }
+	FKaijuPads& GetPads() { return Pads; }
+	AKaijuPlayerController* GetPlayer(int32 Index) const;
+	bool IsSplit() const;
+
+	/** Stops the world and lets go of every button, or lets it go on. */
+	void SetInMenu(bool bInMenu, bool bPause);
+	/** Shows the volume, shake and so on that the player set. */
+	void ApplySettings();
+
+	/** Runs something later, on the clock of the game loop: it goes on in menus and over a level change. */
+	void After(float Seconds, TUniqueFunction<void()> What);
+	/** Presses or releases a key as if a device had. Controllers that don't exist are numbered from 0. */
+	void Simulate(const FKey& Key, EInputEvent Event, int32 Pad = 0);
+	/** Holds a stick in one direction. 0 lets go. */
+	void SimulateAxis(const FKey& Key, float Value, int32 Pad = 0);
+
+private:
+	struct FLater
+	{
+		float Seconds;
+		TUniqueFunction<void()> What;
+	};
+
+	FInputDeviceId SimulatedPad(int32 Pad) const { return FInputDeviceId::CreateFromInternalId(900 + Pad); }
+
+	FKaijuMenu Menu { *this };
+	FKaijuPads Pads;
+	FMatchOverlay Overlay;
+	TArray<FLater> Laters;
+	TArray<TTuple<FKey, float, FInputDeviceId>> HeldSticks;
+	double LastDraw = 0.0;
+};

@@ -3,6 +3,7 @@
 #include "Body/BodyMotion.h"
 #include "Camera/CameraFade.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Match/MatchShots.h"
 #include "KaijuCameraManager.generated.h"
 
 class AMonsterCharacter;
@@ -17,6 +18,9 @@ public:
 	/** 0 to 1. Shakes die down by themselves, and a stronger one replaces a weaker one. */
 	void Shake(double Strength);
 
+	/** The player's own setting, 0 to 1 */
+	double ShakeShare = 1.0;
+
 	/** For pictures: looks from another side and distance without changing how the player steers. */
 	double TestYaw = 0.0;
 	double TestDistance = 1.0;
@@ -27,9 +31,12 @@ protected:
 	virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
 
 private:
+	/** The part of the screen this player has: width over height */
+	double Aspect() const;
 	double GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const;
 
 	FCameraFade Fade;
+	EMatchView Scene = EMatchView::Own;
 	TWeakObjectPtr<const AMonsterCharacter> Following;
 	/** Centimetres, in the world */
 	FVector Pivot = FVector::ZeroVector;

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "Rules/FightRules.h"
 #include "KaijuPlayerController.generated.h"
 
+class AMonsterCharacter;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -28,6 +30,30 @@ public:
 	void KaijuHeavy() { OnHeavy(); }
 	UFUNCTION(Exec)
 	void KaijuSwap() { OnSwap(); }
+	/** The button of any move goes down, and comes up again: Light, Heavy, Guard, Grab, Travel, Signature, Ultimate. */
+	UFUNCTION(Exec)
+	void KaijuPress(EMonsterMove Button);
+	UFUNCTION(Exec)
+	void KaijuRelease(EMonsterMove Button);
+	/** The same for the monster nobody plays, which can also be put somewhere and told to walk that way. */
+	UFUNCTION(Exec)
+	void KaijuRivalPress(EMonsterMove Button);
+	UFUNCTION(Exec)
+	void KaijuRivalRelease(EMonsterMove Button);
+	UFUNCTION(Exec)
+	void KaijuRivalPlace(float X, float Y, float Yaw);
+	/** Both get this much of their ultimate, 0 to 1. */
+	UFUNCTION(Exec)
+	void KaijuMeter(float Share);
+	/** The played monster loses this much health, and with it nothing else. */
+	UFUNCTION(Exec)
+	void KaijuHurt(float Damage);
+	/** The played monster gets up from a fall, enraged. */
+	UFUNCTION(Exec)
+	void KaijuEnrage();
+	/** A building to try things on: 0 weak, 1 medium, 2 strong. bDown leaves only its rubble. */
+	UFUNCTION(Exec)
+	void KaijuHouse(float X, float Y, int32 Class, bool bDown);
 	/** Presses a key and keeps it down, through the same path as a real one. */
 	UFUNCTION(Exec)
 	void KaijuHold(FName Key);
@@ -55,6 +81,8 @@ protected:
 	virtual void OnPossess(APawn* InPawn) override;
 
 private:
+	/** The first monster nobody plays, for the commands above */
+	AMonsterCharacter* FindRival() const;
 	void BuildInput();
 	void OnMove(const FInputActionValue& Value);
 	void OnLookStick(const FInputActionValue& Value);

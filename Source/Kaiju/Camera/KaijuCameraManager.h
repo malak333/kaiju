@@ -31,6 +31,11 @@ private:
 
 	FCameraFade Fade;
 	TWeakObjectPtr<const AMonsterCharacter> Following;
+	/** What the camera follows: the monster's feet, but calmer while a rival swings it about. Centimetres, in the world. */
+	FVector FeetToFollow(const AMonsterCharacter& Monster, float DeltaTime);
+	/** 0 to 1: in a rival's grip */
+	double Gripped = 0.0;
+	FVector LastHolder = FVector::ZeroVector;
 	/** Centimetres, in the world */
 	FVector Pivot = FVector::ZeroVector;
 	FVector LastFeet = FVector::ZeroVector;

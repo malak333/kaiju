@@ -5,6 +5,7 @@
 #include "KaijuUnits.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
+#include "Monster/MonsterMovementComponent.h"
 
 namespace
 {
@@ -22,6 +23,11 @@ namespace
 	/** m/s down for the strongest jolt, and degrees for each metre. */
 	constexpr double JoltSpeed = 14.0;
 	constexpr double JoltTurn = 0.8;
+	/** In a rival's grip the camera stays mostly with whoever holds it, and comes and goes at this rate per second. */
+	constexpr double HolderShare = 0.7;
+	constexpr double GripRate = 7.0;
+	/** Two bodies need more room than one: the share it steps back by while gripped. */
+	constexpr double GripRoom = 0.4;
 }
 
 void AKaijuCameraManager::BeginPlay()
@@ -59,7 +65,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	}
 
 	const FMonsterCameraStats& Stats = Monster->GetData()->Camera;
-	const FVector Feet = Monster->GetFeet();
+	const FVector Feet = FeetToFollow(*Monster, DeltaTime);
 	if (Following != Monster || FVector::Dist(Feet, LastFeet) > SnapDistance * Kaiju::Metre)
 	{
 		Fade.Clear();
@@ -79,13 +85,13 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	Pivot = Feet + (Pivot - Feet).GetClampedToMaxSize(Stats.LagMax * Kaiju::Metre);
 	LastFeet = Feet;
 
-	const double WantedFov = KaijuCamera::WantedFieldOfView(Stats, Monster->GetVelocity().Size2D() / Kaiju::Metre);
+	const double WantedFov = KaijuCamera::WantedFieldOfView(Stats, Monster->GetMonsterMovement()->GetHolder() ? 0.0 : Monster->GetVelocity().Size2D() / Kaiju::Metre);
 	Fov = FMath::Lerp(WantedFov, Fov, FMath::Exp(-Stats.WidenRate * DeltaTime));
 
 	FRotator Control = PCOwner->GetControlRotation();
 	Control.Yaw += TestYaw;
 	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
-	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * TestDistance * Kaiju::Metre;
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * (TestDistance * (1.0 + GripRoom * Gripped)) * Kaiju::Metre;
 
 	const double Ground = GroundBelow(*Monster, Camera);
 	const double WantedLift = FMath::Max(0.0, Ground + SoftClearance * Kaiju::Metre - Camera.Z);
@@ -110,6 +116,15 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	// The field of view above is meant for 16:9. The engine assumes 4:3 unless told.
 	OutVT.POV.AspectRatio = 16.f / 9.f;
 	OutVT.POV.PerspectiveNearClipPlane = 50.f;
+}
+
+FVector AKaijuCameraManager::FeetToFollow(const AMonsterCharacter& Monster, float DeltaTime)
+{
+	const AMonsterCharacter* Holder = Monster.GetMonsterMovement()->GetHolder();
+	const double Wanted = Holder ? HolderShare : 0.0;
+	Gripped = Following == &Monster ? FMath::Lerp(Wanted, Gripped, FMath::Exp(-GripRate * DeltaTime)) : Wanted;
+	LastHolder = Holder ? Holder->GetFeet() : LastHolder;
+	return Gripped > 0.001 ? FMath::Lerp(Monster.GetFeet(), LastHolder, Gripped) : Monster.GetFeet();
 }
 
 double AKaijuCameraManager::GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const

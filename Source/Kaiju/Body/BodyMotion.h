@@ -104,6 +104,7 @@ private:
 	double Curl = 0.0;
 	bool bCurled = false;
 	FBodySpring Pitch;
+	FBodySpring Bank;
 	double Anger = 0.0;
 	double LandingShare = 0.0;
 	bool bWasHolding = false;

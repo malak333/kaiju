@@ -28,7 +28,7 @@ namespace
 	constexpr double RollStart = 0.4;
 	/** Shares of a Hurl: up by then, and coming down into the throw from then. */
 	constexpr double LiftedBy = 0.45;
-	constexpr double ThrowsFrom = 0.66;
+	constexpr double ThrowsFrom = 0.62;
 	/** Seconds until a rival trails beside whoever drags it, at least and at most */
 	constexpr double FastestRound = 0.35;
 	constexpr double SlowestRound = 0.65;
@@ -414,8 +414,8 @@ FVector UMonsterMovementComponent::HeldAt() const
 	else if (const FMonsterStrike* Strike = Hands.Fight.Strike(Hands.FightStats))
 	{
 		const double Share = Hands.Fight.HoldTime / FMath::Max(Strike->Hold, 0.01f);
-		const FVector Above(1.0, 0.0, It.Height * 1.12 - Me.Height * 0.5);
-		const FVector Ahead(It.Radius + Me.Radius + 8.0, 0.0, It.Height * 0.3);
+		const FVector Above(1.0, 0.0, It.Height * 1.12);
+		const FVector Ahead(It.Radius + Me.Radius + 8.0, 0.0, It.Height * 0.34);
 		Place = FMath::Lerp(HeldFrom, Above, Ease(Share / LiftedBy));
 		Place = FMath::Lerp(Place, Ahead, Ease((Share - ThrowsFrom) / (1.0 - ThrowsFrom)));
 	}

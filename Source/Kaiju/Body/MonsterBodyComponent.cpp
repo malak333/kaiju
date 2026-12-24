@@ -37,6 +37,12 @@ FBodyInput UMonsterBodyComponent::Look() const
 	Input.Velocity = Movement.Velocity / Kaiju::Metre;
 	Input.Height = Data->Height;
 	Input.bOnGround = Movement.IsMovingOnGround();
+	Input.bLeaps = Movement.IsLeaping();
+	Input.bDragged = Movement.IsDragged();
+	Input.bLifted = Movement.GetFight().State == EMonsterState::Held && !Input.bDragged;
+	Input.DragWay = Input.bDragged ? Movement.GetHolder()->GetActorForwardVector() : FVector::ForwardVector;
+	Input.GripSide = Movement.GetRival() ? Movement.GetRival()->GetMonsterMovement()->GetHeldSide() : 1.0;
+	Input.Anger = Movement.GetUnchained() > 0.0 ? 1.0 : Monster.IsEnraged() ? 0.8 : 0.0;
 	return Input;
 }
 

@@ -57,6 +57,22 @@ namespace
 	}
 }
 
+FMonsterPose KaijuRules::Mirror(const FMonsterPose& Pose)
+{
+	FMonsterPose Out;
+	Out.Shift = Pose.Shift * FVector(1, -1, 1);
+	for (const TPair<FName, FRotator>& Bone : Pose.Bones)
+	{
+		FString Name = Bone.Key.ToString();
+		if (Name.EndsWith(TEXT("_l")) || Name.EndsWith(TEXT("_r")))
+		{
+			Name = Name.LeftChop(1) + (Name.EndsWith(TEXT("_l")) ? TEXT("r") : TEXT("l"));
+		}
+		Out.Bones.Add(*Name, FRotator(Bone.Value.Pitch, -Bone.Value.Yaw, -Bone.Value.Roll));
+	}
+	return Out;
+}
+
 FPoseLayer KaijuRules::ToLayer(const FMonsterRig& Rig, const FMonsterPose& Pose)
 {
 	FPoseLayer Layer;

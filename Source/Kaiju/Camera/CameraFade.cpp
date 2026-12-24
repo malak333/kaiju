@@ -1,4 +1,5 @@
 #include "Camera/CameraFade.h"
+#include "City/DestructibleBuilding.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
 #include "KaijuUnits.h"
@@ -16,8 +17,13 @@ namespace
 	/** M_Building reads the fade from here. */
 	constexpr int32 FadeSlot = 0;
 
-	void Show(const AActor& Building, double Fade)
+	void Show(const void* Viewer, AActor& Building, double Fade)
 	{
+		if (ADestructibleBuilding* Real = Cast<ADestructibleBuilding>(&Building))
+		{
+			Real->SetFade(Viewer, Fade);
+			return;
+		}
 		Building.ForEachComponent<UPrimitiveComponent>(false, [Fade](UPrimitiveComponent* Part) { Part->SetCustomPrimitiveDataFloat(FadeSlot, Fade); });
 	}
 }
@@ -72,7 +78,7 @@ void FCameraFade::Update(const AMonsterCharacter& Monster, const FVector& Camera
 			: One.Clear > Hold ? FMath::Max(0.0, One.Fade - Dt * MostFade / FadeInTime) : One.Fade;
 		if (One.Fade != Before)
 		{
-			Show(*Building, One.Fade);
+			Show(this, *Building, One.Fade);
 		}
 		if (One.Fade <= 0.0 && One.Clear > 0.0)
 		{
@@ -85,9 +91,9 @@ void FCameraFade::Clear()
 {
 	for (const FFaded& One : Faded)
 	{
-		if (const AActor* Building = One.Building.Get())
+		if (AActor* Building = One.Building.Get())
 		{
-			Show(*Building, 0.0);
+			Show(this, *Building, 0.0);
 		}
 	}
 	Faded.Reset();

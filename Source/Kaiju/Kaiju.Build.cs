@@ -5,8 +5,10 @@ public class Kaiju : ModuleRules
 	public Kaiju(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		// Each file keeps its private names to itself.
+		bUseUnity = false;
 		PublicIncludePaths.Add(ModuleDirectory);
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "GeometryCollectionEngine" });
 
 		// Only for a test command that records what the game sounds like.
 		PrivateDependencyModuleNames.Add("AudioMixer");

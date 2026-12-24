@@ -25,6 +25,9 @@ public:
 	/** Centimetres */
 	FVector GetFeet() const;
 
+	/** Puts it on top of something that appeared under it. */
+	void StandOn(const AActor& Thing);
+
 	double GetHealth() const { return Health; }
 	void Hurt(double Damage) { Health = FMath::Max(0.0, Health - Damage); }
 

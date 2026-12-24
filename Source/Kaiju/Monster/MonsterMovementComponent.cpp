@@ -1,9 +1,14 @@
 #include "Monster/MonsterMovementComponent.h"
+#include "City/CityData.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "KaijuUnits.h"
+#include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
+#include "Rules/HitRules.h"
 
 UMonsterMovementComponent::UMonsterMovementComponent()
 {
@@ -114,8 +119,101 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 	{
 		Fight.bTouchedDown |= Fight.State == EMonsterState::Launched && IsMovingOnGround();
 		Fight.Advance(FightStats, Velocity.Size2D() / Kaiju::Metre, State.Gear, IsMovingOnGround(), Step / Parts);
+		BreakThrough(Step / Parts);
 		Super::PerformMovement(Step / Parts);
+		if (bStoppedDead)
+		{
+			Velocity.X = Velocity.Y = 0.0;
+			bStoppedDead = false;
+		}
 	}
+	StopIgnoringLeftBuildings();
+}
+
+void UMonsterMovementComponent::BreakThrough(double Dt)
+{
+	const bool bThrown = IsThrown();
+	const bool bOwnFeet = Fight.State == EMonsterState::Free || Fight.State == EMonsterState::Attacking;
+	const FVector Way = Velocity.GetSafeNormal2D();
+	UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	if (!City || (!bThrown && !bOwnFeet) || Way.IsZero())
+	{
+		return;
+	}
+	const UCapsuleComponent& Capsule = *CharacterOwner->GetCapsuleComponent();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(MonsterBreakThrough), false, CharacterOwner);
+	Params.AddIgnoredActors(Capsule.GetMoveIgnoreActors());
+	const FVector From = UpdatedComponent->GetComponentLocation();
+	const FVector To = From + FVector(Velocity.X, Velocity.Y, FMath::Max(0.0, Velocity.Z)) * Dt + Way * 0.2 * Kaiju::Metre;
+	TArray<FHitResult> Hits;
+	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_Building), Capsule.GetCollisionShape(), Params);
+	for (const FHitResult& Hit : Hits)
+	{
+		ADestructibleBuilding* Building = Cast<ADestructibleBuilding>(Hit.GetActor());
+		if (!Building || Inside.Contains(Building))
+		{
+			continue;
+		}
+		const FBuildingToughness& Toughness = City->ToughnessOf(*Building);
+		FMonsterCrash Crash;
+		Crash.Building = Building;
+		Crash.Speed = Velocity.Size2D() / Kaiju::Metre * FMath::Clamp(-(Way | Hit.ImpactNormal.GetSafeNormal2D()), 0.0, 1.0);
+		Crash.Direction = FVector2D(Way);
+		Crash.bThrown = bThrown;
+		Crash.bThrough = true;
+		double Loss = Toughness.SpeedLoss;
+		if (bThrown)
+		{
+			Crash.bThrough = KaijuRules::GoesThrough(Toughness, Crash.Speed);
+		}
+		else
+		{
+			// Nothing small stops them.
+			Crash.bThrough = Building->GetClassOf() == EBuildingClass::Weak && Crash.Speed >= City->GetData().WadeSpeed;
+			Loss *= City->GetData().WadeLoss / FMath::Sqrt(CastChecked<AMonsterCharacter>(CharacterOwner)->GetData()->Mass);
+		}
+		if (!Crash.bThrough)
+		{
+			// The engine stops it at the wall, and HandleImpact tells everyone.
+			continue;
+		}
+		Inside.Add(Building);
+		UpdatedPrimitive->IgnoreActorWhenMoving(Building, true);
+		OnCrash.Broadcast(Crash);
+		const double Left = FMath::Max(0.0, Velocity.Size2D() - Loss * Kaiju::Metre);
+		Velocity.X = Way.X * Left;
+		Velocity.Y = Way.Y * Left;
+	}
+}
+
+void UMonsterMovementComponent::StopIgnoringLeftBuildings()
+{
+	for (int32 I = Inside.Num() - 1; I >= 0; --I)
+	{
+		ADestructibleBuilding* Building = Inside[I].Get();
+		const UCapsuleComponent* Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr;
+		if (Building && Capsule && Building->GetFootprint().Distance(FVector2D(UpdatedComponent->GetComponentLocation()) / Kaiju::Metre) < Capsule->GetScaledCapsuleRadius() / Kaiju::Metre + 1.0)
+		{
+			continue;
+		}
+		if (Building && UpdatedPrimitive)
+		{
+			UpdatedPrimitive->IgnoreActorWhenMoving(Building, false);
+		}
+		Inside.RemoveAtSwap(I);
+	}
+}
+
+bool UMonsterMovementComponent::Pin(const FVector2D& Way)
+{
+	if (!Fight.Pin(FightStats))
+	{
+		return false;
+	}
+	State.Gear = 0;
+	State.GearFill = 0.0;
+	Velocity = FVector(Way * 2.0, FMath::Min(0.0, Velocity.Z / Kaiju::Metre)) * Kaiju::Metre;
+	return true;
 }
 
 void UMonsterMovementComponent::StopMovementImmediately()
@@ -148,10 +246,18 @@ void UMonsterMovementComponent::ProcessLanded(const FHitResult& Hit, float Remai
 void UMonsterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta)
 {
 	// Called while Velocity is still what it was before the wall.
-	if (Fight.State == EMonsterState::Launched && !IsWalkable(Hit) && Hit.GetComponent() && !Crashed.Contains(Hit.GetComponent()))
+	ADestructibleBuilding* Building = Cast<ADestructibleBuilding>(Hit.GetActor());
+	UObject* Thing = Building ? (UObject*)Building : Hit.GetComponent();
+	if (Fight.State == EMonsterState::Launched && !IsWalkable(Hit) && Thing && !Crashed.Contains(Thing))
 	{
-		Crashed.Add(Hit.GetComponent());
-		OnCrash.Broadcast(Hit.GetComponent(), FMath::Max(0.0, -(Velocity | Hit.ImpactNormal)) / Kaiju::Metre);
+		Crashed.Add(Thing);
+		FMonsterCrash Crash;
+		Crash.Building = Building;
+		Crash.Speed = FMath::Max(0.0, -(Velocity | Hit.ImpactNormal)) / Kaiju::Metre;
+		Crash.Direction = FVector2D(Velocity.GetSafeNormal2D());
+		Crash.bThrown = true;
+		bStoppedDead = Building && Crash.Speed > KaijuRules::SafeImpactSpeed;
+		OnCrash.Broadcast(Crash);
 	}
 	Super::HandleImpact(Hit, TimeSlice, MoveDelta);
 }

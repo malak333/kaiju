@@ -7,8 +7,22 @@
 
 class UMonsterData;
 
-/** m/s, straight into what it hit */
-DECLARE_MULTICAST_DELEGATE_TwoParams(FMonsterCrash, UPrimitiveComponent* /*Into*/, double /*Speed*/);
+class ADestructibleBuilding;
+
+/** A monster ran or was thrown into something solid. */
+struct FMonsterCrash
+{
+	/** Null for anything that can't break */
+	ADestructibleBuilding* Building = nullptr;
+	/** m/s, straight into what it hit, and which way it was going */
+	double Speed = 0.0;
+	FVector2D Direction = FVector2D(1.0, 0.0);
+	/** Not on its own feet, so it hurts */
+	bool bThrown = false;
+	/** It comes out on the other side. */
+	bool bThrough = false;
+};
+DECLARE_MULTICAST_DELEGATE_OneParam(FMonsterCrashed, const FMonsterCrash&);
 
 /**
  * Unreal's character movement, with KaijuRules::StepMove deciding speed and heading on the ground and FMonsterFight deciding
@@ -51,7 +65,10 @@ public:
 	/** Remembers a victim. False if this strike already hit it. */
 	bool MarkStruck(uint32 Id);
 
-	FMonsterCrash OnCrash;
+	/** A building fell on it. False if it is still protected from the last one. */
+	bool Pin(const FVector2D& Way);
+
+	FMonsterCrashed OnCrash;
 
 	virtual float GetMaxSpeed() const override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
@@ -74,6 +91,14 @@ private:
 	FMonsterFight Fight;
 	bool bSprint = false;
 	double Lived = 0.0;
+	/** Looks where this step leads and breaks through whatever gives way, before the engine stops the monster at the wall. */
+	void BreakThrough(double Dt);
+	void StopIgnoringLeftBuildings();
+
 	/** What this launch already crashed into */
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> Crashed;
+	TArray<TWeakObjectPtr<UObject>> Crashed;
+	/** Buildings it is inside of, or on its way through */
+	TArray<TWeakObjectPtr<ADestructibleBuilding>> Inside;
+	/** A strong wall ended this step. */
+	bool bStoppedDead = false;
 };

@@ -14,6 +14,8 @@ struct FKaijuHitEvent
 	FStrikeOutcome Outcome;
 	/** A crash into something solid has no attacker. */
 	bool bCrash = false;
+	/** Neither has a building that fell on it. */
+	bool bCrushed = false;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FKaijuHit, const FKaijuHitEvent&);
@@ -34,6 +36,9 @@ public:
 
 	/** Watches a monster for crashes. Called when it spawns. */
 	void Join(AMonsterCharacter& Monster);
+
+	/** A building came down on a monster. Direction is where the building fell. */
+	void Crush(AMonsterCharacter& Monster, double Damage, const FVector2D& Direction);
 
 	FKaijuHit OnHit;
 	FKaijuWave OnWave;

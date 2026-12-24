@@ -61,6 +61,21 @@ FVector AMonsterCharacter::GetFeet() const
 	return GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 }
 
+void AMonsterCharacter::StandOn(const AActor& Thing)
+{
+	FVector Middle, Extent;
+	Thing.GetActorBounds(true, Middle, Extent);
+	const double Top = Middle.Z + Extent.Z;
+	const FCollisionShape Shape = GetCapsuleComponent()->GetCollisionShape();
+	const FVector At = GetActorLocation();
+	const FVector Above(At.X, At.Y, Top + Shape.GetCapsuleHalfHeight() + 10.0);
+	FHitResult Hit;
+	if (At.Z < Above.Z && GetWorld()->SweepSingleByObjectType(Hit, Above, At, FQuat::Identity, FCollisionObjectQueryParams(ECC_Rubble), Shape))
+	{
+		SetActorLocation(Hit.Location + FVector(0, 0, 2.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
 void AMonsterCharacter::UnPossessed()
 {
 	Super::UnPossessed();

@@ -1,4 +1,6 @@
 #include "Combat/KaijuCombatSubsystem.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
@@ -55,22 +57,52 @@ TStatId UKaijuCombatSubsystem::GetStatId() const
 
 void UKaijuCombatSubsystem::Join(AMonsterCharacter& Monster)
 {
-	Monster.GetMonsterMovement()->OnCrash.AddWeakLambda(this, [this, Who = TWeakObjectPtr<AMonsterCharacter>(&Monster)](UPrimitiveComponent*, double Speed)
+	Monster.GetMonsterMovement()->OnCrash.AddWeakLambda(this, [this, Who = TWeakObjectPtr<AMonsterCharacter>(&Monster)](const FMonsterCrash& Crash)
 	{
 		if (!Who.IsValid())
+		{
+			return;
+		}
+		if (UKaijuCitySubsystem* City = Crash.Building ? GetWorld()->GetSubsystem<UKaijuCitySubsystem>() : nullptr)
+		{
+			const double Mass = Who->GetData()->Mass;
+			FBuildingHit Blow;
+			Blow.Direction = Crash.Direction;
+			Blow.Damage = KaijuRules::DamageToBuilding(Crash.Speed, Mass);
+			Blow.Push = KaijuRules::LaunchSpeed(Crash.Speed, Mass, 1.0);
+			Blow.Height = FMath::Max(0.0, Who->GetActorLocation().Z / Kaiju::Metre - Crash.Building->GetGround());
+			// Nothing weak still stands after a giant went through it.
+			// Whoever wades through one on purpose carries it on their shoulders; whoever is thrown through it may still get it on the head.
+			City->Hit(*Crash.Building, Blow, Crash.bThrough && Crash.Building->GetClassOf() == EBuildingClass::Weak, Crash.bThrown ? nullptr : Who.Get());
+		}
+		if (!Crash.bThrown)
 		{
 			return;
 		}
 		FKaijuHitEvent Event;
 		Event.Victim = Who;
 		Event.bCrash = true;
-		Event.Outcome.Damage = KaijuRules::CrashDamage(Speed);
+		Event.Outcome.Damage = KaijuRules::CrashDamage(Crash.Speed);
 		if (Event.Outcome.Damage > 0.0)
 		{
 			Who->Hurt(Event.Outcome.Damage);
 			OnHit.Broadcast(Event);
 		}
 	});
+}
+
+void UKaijuCombatSubsystem::Crush(AMonsterCharacter& Monster, double Damage, const FVector2D& Direction)
+{
+	if (!Monster.GetMonsterMovement()->Pin(Direction))
+	{
+		return;
+	}
+	Monster.Hurt(Damage);
+	FKaijuHitEvent Event;
+	Event.Victim = &Monster;
+	Event.bCrushed = true;
+	Event.Outcome.Damage = Damage;
+	OnHit.Broadcast(Event);
 }
 
 void UKaijuCombatSubsystem::Tick(float DeltaTime)
@@ -90,6 +122,7 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 
 	// Look at everyone before touching anyone.
 	TArray<FContact> Contacts;
+	TArray<TPair<AMonsterCharacter*, const FMonsterStrike*>> Striking;
 	for (AMonsterCharacter* Attacker : Monsters)
 	{
 		UMonsterMovementComponent& Movement = *Attacker->GetMonsterMovement();
@@ -103,6 +136,7 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 		{
 			StartWave(*Attacker, *Strike);
 		}
+		Striking.Emplace(Attacker, Strike);
 		for (AMonsterCharacter* Victim : Monsters)
 		{
 			const FVector2D ToVictim = FVector2D(Victim->GetActorLocation() - Attacker->GetActorLocation()) / Kaiju::Metre;
@@ -140,6 +174,17 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 		Event.Victim = Contact.Victim;
 		Event.Outcome = Contact.Outcome;
 		OnHit.Broadcast(Event);
+	}
+
+	// What a blow reaches besides the rival, hit or miss.
+	if (UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>())
+	{
+		for (const TPair<AMonsterCharacter*, const FMonsterStrike*>& One : Striking)
+		{
+			const UMonsterMovementComponent& Movement = *One.Key->GetMonsterMovement();
+			const double Run = FMath::Max3(Movement.GetFight().RunSpeed, Movement.GetForwardSpeed(), (double)One.Value->LungeSpeed);
+			City->StrikeBuildings(*One.Key, *One.Value, One.Value->Speed + One.Value->RunningShare * Run);
+		}
 	}
 
 	RunWaves(DeltaTime);

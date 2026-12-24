@@ -43,6 +43,11 @@ void FMonsterFight::Press(EStrikeClass Class, double Speed, int32 Gear)
 		Begin(Class, 0, 0.0, Speed, Gear);
 		return;
 	}
+	if (State == EMonsterState::Pinned)
+	{
+		++Mashed;
+		return;
+	}
 	Waiting = Class;
 	WaitingFor = 0.0;
 }
@@ -75,6 +80,7 @@ void FMonsterFight::BeFree()
 void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32 Gear, bool bOnGround, double Dt)
 {
 	SafeTime = FMath::Max(0.0, SafeTime - Dt);
+	CrushSafeTime = FMath::Max(0.0, CrushSafeTime - Dt);
 	WaitingFor += Dt;
 	if (WaitingFor > PressMemory && !ChainWaits(Stats))
 	{
@@ -154,12 +160,38 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 			SafeTime = Stats.SafeTime;
 		}
 		break;
+
+	case EMonsterState::Pinned:
+		StateTime -= Dt + Mashed * Stats.MashGain;
+		Mashed = 0;
+		if (StateTime <= 0.0)
+		{
+			State = EMonsterState::GettingUp;
+			StateTime = Stats.GetUpTime;
+			CrushSafeTime = Stats.GetUpTime + Stats.CrushSafeTime;
+		}
+		break;
 	}
 
 	if (State == EMonsterState::Free && Waiting.IsSet())
 	{
 		Begin(Waiting.GetValue(), 0, 0.0, Speed, Gear);
 	}
+}
+
+bool FMonsterFight::Pin(const FMonsterFightStats& Stats)
+{
+	if (CrushSafeTime > 0.0 || State == EMonsterState::Pinned)
+	{
+		return false;
+	}
+	State = EMonsterState::Pinned;
+	StateTime = Stats.PinTime;
+	Mashed = 0;
+	bStriking = false;
+	bWave = false;
+	Waiting.Reset();
+	return true;
 }
 
 bool FMonsterFight::ChainWaits(const FMonsterFightStats& Stats) const
@@ -216,7 +248,7 @@ namespace KaijuRules
 		Outcome.bDropsGears = bHeavy;
 
 		// Someone already flying or getting up is hurt, but never juggled.
-		if (Victim.State == EMonsterState::Launched || Victim.State == EMonsterState::GettingUp)
+		if (Victim.State == EMonsterState::Launched || Victim.State == EMonsterState::GettingUp || Victim.State == EMonsterState::Pinned)
 		{
 			return Outcome;
 		}

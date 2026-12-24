@@ -11,7 +11,7 @@ UENUM(BlueprintType)
 enum class EHitReaction : uint8 { None, Flinch, Shove, Launch };
 
 UENUM(BlueprintType)
-enum class EMonsterState : uint8 { Free, Attacking, Flinching, Shoved, Launched, GettingUp };
+enum class EMonsterState : uint8 { Free, Attacking, Flinching, Shoved, Launched, GettingUp, Pinned };
 
 /** One blow. A light attack is several in a row, a heavy is one. Metres, m/s, seconds and degrees. */
 USTRUCT(BlueprintType)
@@ -125,6 +125,17 @@ struct KAIJU_API FMonsterFightStats
 	UPROPERTY(EditAnywhere, Category = "Launched")
 	float SafeTime = 0.5f;
 
+	/** Under a fallen building, and how much every press of a button takes off that. */
+	UPROPERTY(EditAnywhere, Category = "Crushed")
+	float PinTime = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Crushed")
+	float MashGain = 0.12f;
+
+	/** No second building can crush it this long after getting out. */
+	UPROPERTY(EditAnywhere, Category = "Crushed")
+	float CrushSafeTime = 3.f;
+
 	const TArray<FMonsterStrike>& Strikes(EStrikeClass Class) const { return Class == EStrikeClass::Light ? Light : Heavy; }
 };
 
@@ -176,6 +187,9 @@ struct KAIJU_API FMonsterFight
 
 	double StateTime = 0.0;
 	double SafeTime = 0.0;
+	double CrushSafeTime = 0.0;
+	/** Presses while pinned, not counted off yet */
+	int32 Mashed = 0;
 	bool bTouchedDown = false;
 
 	TOptional<EStrikeClass> Waiting;
@@ -192,6 +206,10 @@ struct KAIJU_API FMonsterFight
 
 	void Advance(const FMonsterFightStats& Stats, double Speed, int32 Gear, bool bOnGround, double Dt);
 	void TakeHit(const FMonsterFightStats& Stats, const FStrikeOutcome& Outcome);
+	/** A building came down on it. False if it is still protected from the last one. */
+	bool Pin(const FMonsterFightStats& Stats);
+	/** On the ground and unable to do anything */
+	bool IsDown() const { return State == EMonsterState::Launched || State == EMonsterState::GettingUp || State == EMonsterState::Pinned; }
 
 private:
 	bool ChainWaits(const FMonsterFightStats& Stats) const;

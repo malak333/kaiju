@@ -13,7 +13,7 @@
 namespace
 {
 	/** m/s, for a body in someone's hands or jaws */
-	constexpr double FastestSwing = 130.0;
+	constexpr double FastestSwing = 170.0;
 	/** Degrees per second that a body comes round in a grip, and in its own leap */
 	constexpr double SwingTurn = 300.0;
 	constexpr double LeapTurn = 900.0;
@@ -353,6 +353,7 @@ double UMonsterMovementComponent::GetForwardSpeed() const
 void UMonsterMovementComponent::Fall()
 {
 	Fight.Fall();
+	DropFromGrip();
 	LoseGears();
 	Velocity = FVector(0.0, 0.0, Velocity.Z);
 }
@@ -393,6 +394,7 @@ void UMonsterMovementComponent::SetHalted(bool bInHalted)
 	{
 		const bool bInAir = IsLeaping();
 		Fight.Halt();
+		DropFromGrip();
 		if (bInAir)
 		{
 			Velocity.X = Velocity.Y = 0.0;

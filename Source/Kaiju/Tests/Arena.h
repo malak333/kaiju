@@ -17,10 +17,11 @@
 
 namespace KaijuTest
 {
-	/** A bare world with a floor, stepped by hand at 60 frames per second. */
+	/** A bare world with a floor, stepped by hand, at 60 frames per second unless a test asks for something else. */
 	struct FArena
 	{
 		static constexpr float Step = 1.f / 60.f;
+		float Frame = Step;
 		FTestWorldWrapper Wrapper;
 
 		bool Start(FAutomationTestBase& Test)
@@ -62,10 +63,10 @@ namespace KaijuTest
 
 		void Run(double Seconds, TFunctionRef<void()> EachStep = [] {})
 		{
-			for (int32 I = FMath::RoundToInt(Seconds / Step); I > 0; --I)
+			for (int32 I = FMath::RoundToInt(Seconds / Frame); I > 0; --I)
 			{
 				EachStep();
-				Wrapper.TickTestWorld(Step);
+				Wrapper.TickTestWorld(Frame);
 			}
 		}
 
@@ -74,8 +75,8 @@ namespace KaijuTest
 			double Time = 0.0;
 			while (!Done() && Time < 20.0)
 			{
-				Run(Step, EachStep);
-				Time += Step;
+				Run(Frame, EachStep);
+				Time += Frame;
 			}
 			return Time;
 		}

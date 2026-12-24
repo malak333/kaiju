@@ -27,10 +27,13 @@ namespace
 	/** A monster in a roll starts with at least this much of its top speed. */
 	constexpr double RollStart = 0.4;
 	/** Shares of a Hurl: up by then, and coming down into the throw from then. */
-	constexpr double LiftedBy = 0.5;
-	constexpr double ThrowsFrom = 0.78;
-	/** Seconds until a rival trails beside whoever drags it */
-	constexpr double SwingsRound = 0.35;
+	constexpr double LiftedBy = 0.45;
+	constexpr double ThrowsFrom = 0.66;
+	/** Seconds until a rival trails beside whoever drags it, at least and at most */
+	constexpr double FastestRound = 0.35;
+	constexpr double SlowestRound = 0.65;
+	/** Hopping aside with the stick doesn't count as a sharp turn until this long after it, in seconds. */
+	constexpr double HopGrace = 0.6;
 
 	double Ease(double Share) { return FMath::SmoothStep(0.0, 1.0, Share); }
 	FVector2D WayTo(double Yaw) { return FVector2D(FRotator(0.0, Yaw, 0.0).Vector()); }
@@ -117,6 +120,13 @@ void UMonsterMovementComponent::LimitInput(FMonsterMoveInput& Input) const
 		Input.SpeedShare = 0.0;
 		Input.TurnShare = 0.3;
 		break;
+	case EMoveKind::Sidestep:
+	case EMoveKind::WallKick:
+		// On the ground before and after it she simply runs on.
+		Input.Stick = RunIn > Stats.WalkSpeed ? WayTo(State.Yaw) : FVector2D::ZeroVector;
+		Input.bSprint = true;
+		Input.TurnShare = 0.0;
+		break;
 	case EMoveKind::Hurl:
 		Input.SpeedShare = 0.0;
 		Input.TurnShare = Fight.bHolding ? Special->Turn / Stats.TurnRateStanding : 0.0;
@@ -137,11 +147,7 @@ void UMonsterMovementComponent::LimitInput(FMonsterMoveInput& Input) const
 
 void UMonsterMovementComponent::ActOnFight(double Dt)
 {
-	if (IsFlying() && Fight.State != EMonsterState::Held)
-	{
-		// Whatever ended the grip, nobody stays hanging in the air.
-		SetMovementMode(MOVE_Falling);
-	}
+	DropFromGrip();
 	if (Fight.State == EMonsterState::Staggered)
 	{
 		LoseGears();
@@ -217,6 +223,8 @@ void UMonsterMovementComponent::Hop(const FMonsterSpecial& Special)
 	const FVector2D Stick(Acceleration);
 	const FVector2D Way = Stick.Size() > 0.1 * GetMaxAcceleration() && !bHalted ? Stick.GetSafeNormal() : -Ahead;
 	const double Seconds = 2.0 * Special.Push * Kaiju::Metre / FMath::Max(1.0, -GetGravityZ());
+	State.SharpTurnFor = 0.0;
+	State.SharpTurnRest = FMath::Max(State.SharpTurnRest, Seconds + HopGrace);
 	// Hopping back takes the run away; to the side or ahead it carries on.
 	RunOn = RunIn * FMath::Clamp(1.0 + (Way | Ahead), 0.0, 1.0);
 	Leap(FVector(Ahead * RunOn + Way * FMonsterSpecial::ByGear(Special.Distance, State.Gear) / Seconds, Special.Push));
@@ -375,8 +383,14 @@ void UMonsterMovementComponent::BeLetGo()
 	}
 	Holder.Reset();
 	Fight.BeLetGo(FightStats);
-	if (IsFlying())
+	DropFromGrip();
+}
+
+void UMonsterMovementComponent::DropFromGrip()
+{
+	if (IsFlying() && Fight.State != EMonsterState::Held)
 	{
+		// Whatever ended the grip, nobody stays hanging in the air, or flies on with the swing of it.
 		SetMovementMode(MOVE_Falling);
 		Velocity = FVector::ZeroVector;
 	}
@@ -391,15 +405,17 @@ FVector UMonsterMovementComponent::HeldAt() const
 	FVector Place = HeldFrom;
 	if (Hands.Fight.Doing(Hands.FightStats, EMoveKind::Drag))
 	{
-		// Its head stays at her jaws and the rest trails along her side.
-		const FVector Beside(It.Front - Me.Height * 0.5 + 2.0, HeldSide * (It.Radius * 0.6 + Me.Radius), 0.0);
-		Place = FMath::Lerp(HeldFrom, Beside, Ease(Hands.Fight.HoldTime / SwingsRound));
+		// Her jaws are in its shoulder, and the rest trails along her side.
+		const FVector Beside(It.Front - Me.Height * 0.25, HeldSide * (It.Radius * 0.6 + Me.Radius), 0.0);
+		// She runs past it while it falls, instead of pulling it towards her.
+		const double Round = FMath::Clamp((HeldFrom.X - Beside.X) / FMath::Max(Hands.GetForwardSpeed(), 25.0), FastestRound, SlowestRound);
+		Place = FMath::Lerp(HeldFrom, Beside, Ease(Hands.Fight.HoldTime / Round));
 	}
 	else if (const FMonsterStrike* Strike = Hands.Fight.Strike(Hands.FightStats))
 	{
 		const double Share = Hands.Fight.HoldTime / FMath::Max(Strike->Hold, 0.01f);
 		const FVector Above(1.0, 0.0, It.Height * 1.12 - Me.Height * 0.5);
-		const FVector Ahead(It.Radius + Me.Radius + 8.0, 0.0, It.Height * 0.2);
+		const FVector Ahead(It.Radius + Me.Radius + 8.0, 0.0, It.Height * 0.3);
 		Place = FMath::Lerp(HeldFrom, Above, Ease(Share / LiftedBy));
 		Place = FMath::Lerp(Place, Ahead, Ease((Share - ThrowsFrom) / (1.0 - ThrowsFrom)));
 	}

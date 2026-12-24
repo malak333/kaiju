@@ -164,6 +164,7 @@ private:
 	void Rebuild(const FMonsterSpecial& Special);
 	/** What a move leaves of its speed and turning */
 	void LimitInput(FMonsterMoveInput& Input) const;
+	void DropFromGrip();
 	/** Where its holder wants it, in metres */
 	FVector HeldAt() const;
 	double HeldYaw() const;

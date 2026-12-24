@@ -316,7 +316,7 @@ namespace KaijuRoster
 		Move.Kind = EMoveKind::Drag;
 		Move.Cooldown = 0.8f;
 		Move.Grip = 2.f;
-		Move.Drag = 0.4f;
+		Move.Drag = 0.33f;
 		FMonsterStrike& Strike = Move.Strike;
 		Strike.WindUp = 0.3f;
 		Strike.Active = 0.12f;

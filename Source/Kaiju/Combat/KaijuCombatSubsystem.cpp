@@ -98,8 +98,8 @@ void UKaijuCombatSubsystem::Join(AMonsterCharacter& Monster)
 			Blow.Push = KaijuRules::LaunchSpeed(Crash.Speed, Mass, 1.0);
 			Blow.Height = FMath::Max(0.0, Who->GetActorLocation().Z / Kaiju::Metre - Crash.Building->GetGround());
 			// Nothing weak still stands after a giant went through it.
-			// Whoever wades through one on purpose carries it on their shoulders; whoever is thrown through it may still get it on the head.
-			City->Hit(*Crash.Building, Blow, Crash.bThrough && Crash.Building->GetClassOf() == EBuildingClass::Weak, Crash.bThrown ? nullptr : Who.Get());
+			// Whoever goes through one is out on the other side before it comes down; whoever it stopped may still get it on the head.
+			City->Hit(*Crash.Building, Blow, Crash.bThrough && Crash.Building->GetClassOf() == EBuildingClass::Weak, Crash.bThrown && !Crash.bThrough ? nullptr : Who.Get());
 		}
 		if (!Crash.bThrown)
 		{

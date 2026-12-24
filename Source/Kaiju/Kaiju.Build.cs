@@ -7,5 +7,15 @@ public class Kaiju : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicIncludePaths.Add(ModuleDirectory);
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
+
+		// Only for a test command. The controllers themselves are read by the GameInput plugin.
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PrivateDependencyModuleNames.Add("GameInputBase");
+		}
+		else
+		{
+			PrivateDefinitions.Add("GAME_INPUT_SUPPORT=0");
+		}
 	}
 }

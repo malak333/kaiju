@@ -29,6 +29,9 @@ public:
 	/** Presses a key and keeps it down, through the same path as a real one. */
 	UFUNCTION(Exec)
 	void KaijuHold(FName Key);
+	/** Listens to PlayStation controllers without a window in front too, for testing. */
+	UFUNCTION(Exec)
+	void KaijuPadInBackground();
 	/** Lets the game run for some seconds, saves a picture in Saved/Pictures and quits. */
 	UFUNCTION(Exec)
 	void KaijuShot(float After, const FString& Name);

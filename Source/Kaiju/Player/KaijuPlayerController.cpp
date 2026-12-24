@@ -1,6 +1,10 @@
 #include "Player/KaijuPlayerController.h"
 #include "Camera/KaijuCameraManager.h"
 #include "EngineUtils.h"
+#if GAME_INPUT_SUPPORT
+#include "GameInputBaseIncludes.h"
+#include "GameInputBaseModule.h"
+#endif
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -170,6 +174,16 @@ void AKaijuPlayerController::KaijuPlace(float X, float Y, float Yaw)
 void AKaijuPlayerController::KaijuHold(FName Key)
 {
 	InputKey(FInputKeyEventArgs::CreateSimulated(FKey(Key), IE_Pressed, 1));
+}
+
+void AKaijuPlayerController::KaijuPadInBackground()
+{
+#if GAME_INPUT_SUPPORT
+	if (IGameInput* GameInput = FGameInputBaseModule::GetGameInput())
+	{
+		GameInput->SetFocusPolicy(GameInputEnableBackgroundInput);
+	}
+#endif
 }
 
 void AKaijuPlayerController::KaijuShot(float After, const FString& Name)

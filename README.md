@@ -14,15 +14,17 @@ answer is: **does the weight feel right?** Breaking buildings and the city come 
 
 After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen and Alt+F4 quits.
 
-| | Keyboard and mouse | Controller |
-|---|---|---|
-| Move | WASD | Left stick |
-| Look | Mouse | Right stick |
-| Sprint | Left Shift | Right trigger |
-| Light attack | Left button | X |
-| Heavy attack | Right button | Y |
-| Change monster | Tab | View button |
-| Start over | R | |
+| | Keyboard and mouse | Xbox controller | PlayStation controller |
+|---|---|---|---|
+| Move | WASD | Left stick | Left stick |
+| Look | Mouse | Right stick | Right stick |
+| Sprint | Left Shift | Right trigger | R2 |
+| Light attack | Left button | X | Square |
+| Heavy attack | Right button | Y | Triangle |
+| Change monster | Tab | View | Share |
+| Start over | R | | |
+
+PlayStation controllers need Microsoft GameInput. If yours does nothing, run `winget install Microsoft.GameInput`.
 
 Fenrir's sprint builds through three gears. From the second one, running into Golem launches him.
 

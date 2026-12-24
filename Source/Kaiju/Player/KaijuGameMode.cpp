@@ -8,7 +8,10 @@
 #include "HAL/PlatformMisc.h"
 #include "Kaiju.h"
 #include "Match/KaijuMatchSubsystem.h"
+#include "Match/TestCity.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterMovementComponent.h"
@@ -61,6 +64,10 @@ void AKaijuGameMode::HandleStartingNewPlayer_Implementation(APlayerController* N
 
 void AKaijuGameMode::StartPlay()
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("KaijuTestCity")))
+	{
+		KaijuTestCity::Build(*GetWorld(), KaijuTestCity::FindTypes(), 4, 6, 7);
+	}
 	Super::StartPlay();
 	// Whoever has no player yet still stands in the arena, to be hit and to be compared with.
 	while (MonstersSpawned < MonsterCount)
@@ -145,6 +152,14 @@ void AKaijuGameMode::StartFight()
 		else
 		{
 			AKaijuBotController::Take(*Other, Choice.Level, (int32)(FPlatformTime::Cycles64() & 0xffff));
+		}
+	}
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		AKaijuPlayerController* Player = Cast<AKaijuPlayerController>(It->Get());
+		if (const AMonsterCharacter* Rival = Player ? Match.RivalOf(Cast<AMonsterCharacter>(Player->GetViewTarget())) : nullptr)
+		{
+			Player->LookAt(*Rival);
 		}
 	}
 	if (Screen)

@@ -149,6 +149,16 @@ void AKaijuPlayerController::LookAhead()
 	}
 }
 
+void AKaijuPlayerController::LookAt(const AMonsterCharacter& Rival)
+{
+	const AMonsterCharacter* Mine = GetWatched();
+	if (Mine && Mine->GetData())
+	{
+		const FMonsterCameraStats& Camera = Mine->GetData()->Camera;
+		SetControlRotation(FRotator(Camera.RestPitch, (Rival.GetActorLocation() - Mine->GetActorLocation()).Rotation().Yaw - Camera.LockOn.Aside, 0.0));
+	}
+}
+
 int32 AKaijuPlayerController::GetIndex() const
 {
 	return GetLocalPlayer() && GetLocalPlayer()->GetGameInstance()->GetFirstGamePlayer() != GetLocalPlayer() ? 1 : 0;

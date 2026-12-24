@@ -50,5 +50,5 @@ const FKaijuMoveText& KaijuControls::TextOf(EMonsterKind Kind, EMonsterMove Move
 
 const TCHAR* KaijuControls::RoleOf(EMonsterKind Kind)
 {
-	return Kind == EMonsterKind::Golem ? TEXT("Fifty metres of stone. Slow, and very hard to move.") : TEXT("A wolf as tall as a house front. Speed is her weight.");
+	return Kind == EMonsterKind::Golem ? TEXT("Fifty metres of stone. Slow, and very hard to move.") : TEXT("Thirty metres at the shoulder. Speed is her weight.");
 }

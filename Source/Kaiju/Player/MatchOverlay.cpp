@@ -126,7 +126,6 @@ void FMatchOverlay::DrawIntro(FKaijuInk& Ink, const UKaijuMatchSubsystem& Match)
 		const float X = 130.f - 30.f * (1.f - In);
 		Ink.Write(NameOf(Match.GetMonster((EMonsterKind)Who)), X, H - 190.f, Name);
 		Ink.Box(130.f, H - 160.f, 420.f * In, 3.f, Who == 0 ? Flame : Ice);
-		return;
 	}
 	const double ToGo = Match.GetData().Rules.IntroTime - Time;
 	const int32 Count = FMath::CeilToInt(ToGo);
@@ -136,11 +135,11 @@ void FMatchOverlay::DrawIntro(FKaijuInk& Ink, const UKaijuMatchSubsystem& Match)
 		const TCHAR Digit = TCHAR('0' + Count);
 		FInkText Style;
 		Style.Face = EInkFace::Black;
-		Style.Size = 170.f;
+		Style.Size = 150.f;
 		Style.Align = EInkAlign::Center;
 		Style.Shadow = 0.8f;
 		Style.Color = Fade(Paper, FMath::Clamp((1.f - Part) * 3.f, 0.f, 1.f));
-		Ink.Write(FStringView(&Digit, 1), W * 0.5f, H * 0.36f, Style);
+		Ink.Write(FStringView(&Digit, 1), W * 0.5f, H * 0.3f, Style);
 	}
 }
 

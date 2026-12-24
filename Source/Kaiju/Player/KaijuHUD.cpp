@@ -163,6 +163,7 @@ void AKaijuHUD::DrawMine(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt
 	const float Wide = 470.f;
 	const float X = Edge, Y = Ink.GetHigh() - 118.f;
 	Follow(MyHealth, Mine.GetHealthShare(), Dt);
+	Ink.Fade(0.f, Y - 130.f, Ink.GetWide(), Ink.GetHigh() - Y + 130.f, Fade(Night, 0.f), Fade(Night, 0.5f), true);
 	const float Name = Ink.Write(NameOf(Mine), X - 2.f, Y - 20.f, Text(EInkFace::Bold, 30.f, Paper, EInkAlign::Left, 110));
 	if (Mine.IsEnraged())
 	{
@@ -239,7 +240,9 @@ void AKaijuHUD::DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float 
 	const float Wide = FMath::Min(620.f, Ink.GetWide() - 2.f * Edge - 260.f);
 	const float X = (Ink.GetWide() - Wide) * 0.5f, Y = 128.f;
 	Follow(RivalHealth, Rival.GetHealthShare(), Dt);
-	Ink.Write(NameOf(Rival), X - 1.f, Y - 14.f, Text(EInkFace::Bold, 23.f, Fog, EInkAlign::Left, 130));
+	// Behind the clock and the bars it is always a little dark, whatever the sky does.
+	Ink.Fade(0.f, 0.f, Ink.GetWide(), 200.f, Fade(Night, 0.45f), Fade(Night, 0.f), true);
+	Ink.Write(NameOf(Rival), X - 1.f, Y - 14.f, Text(EInkFace::Bold, 23.f, Paper, EInkAlign::Left, 130));
 	if (Rival.IsEnraged())
 	{
 		Ink.Write(TEXT("ENRAGED"), X + Wide, Y - 14.f, Text(EInkFace::Bold, 17.f, Ember, EInkAlign::Right, 160));
@@ -257,11 +260,15 @@ void AKaijuHUD::DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float 
 void AKaijuHUD::DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival) const
 {
 	const float W = Ink.GetWide(), H = Ink.GetHigh();
-	FVector2f At;
-	const bool bAhead = ToScreen(Ink, Rival.GetActorLocation(), At);
-	if (bAhead && At.X > 20.f && At.X < W - 20.f && At.Y > -60.f && At.Y < H + 60.f)
+	// Enough of it to be seen is enough.
+	const FVector Along = Rival.GetActorForwardVector() * Rival.GetData()->Front * 0.8 * Kaiju::Metre;
+	for (const FVector& Part : { FVector(0.0), Along, -Along * 0.6 })
 	{
-		return;
+		FVector2f At;
+		if (ToScreen(Ink, Rival.GetActorLocation() + Part, At) && At.X > 20.f && At.X < W - 20.f && At.Y > -80.f && At.Y < H + 80.f)
+		{
+			return;
+		}
 	}
 	// Beside or behind: an arrow on the edge of the screen, at the height that says how far round it is.
 	const FRotator View = PlayerOwner->PlayerCameraManager->GetCameraRotation();
@@ -386,7 +393,7 @@ void AKaijuHUD::DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, cons
 	const float Right = Ink.GetWide() - Edge;
 	const float Step = 46.f;
 	float Y = Ink.GetHigh() - 78.f - Step * 7.f;
-	Ink.Fade(Right - 330.f, Y - 36.f, 330.f + Edge, Step * 8.f + 18.f, Fade(Night, 0.f), Fade(Night, 0.6f * Seen));
+	Ink.Fade(Right - 420.f, 0.f, 420.f + Edge, Ink.GetHigh(), Fade(Night, 0.f), Fade(Night, 0.55f * Seen));
 	const EMonsterKind Kind = IsGolem(Mine) ? EMonsterKind::Golem : EMonsterKind::Fenrir;
 	for (int32 I = 0; I < 8; ++I, Y += Step)
 	{

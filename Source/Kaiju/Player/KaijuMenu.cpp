@@ -36,6 +36,14 @@ namespace
 		return Style;
 	}
 
+	/** Dark behind the words on the left, and nothing on the right, where the monsters are. */
+	void Shade(FKaijuInk& Ink, float Wide, float Dark)
+	{
+		const float Middle = Wide * 0.55f;
+		Ink.Fade(0.f, 0.f, Middle, Ink.GetHigh(), Fade(Night, Dark), Fade(Night, Dark * 0.8f));
+		Ink.Fade(Middle, 0.f, Wide - Middle, Ink.GetHigh(), Fade(Night, Dark * 0.8f), Fade(Night, 0.f));
+	}
+
 	FString Clock(double Seconds)
 	{
 		const int32 Whole = FMath::FloorToInt(Seconds);
@@ -561,7 +569,7 @@ void FKaijuMenu::DrawItems(FKaijuInk& Ink, float X, float Y, float Width, float 
 		for (int32 J = 0; J < Item.Options.Num(); ++J)
 		{
 			const bool bChosen = J == Item.Chosen;
-			const float Wide = Ink.Write(Item.Options[J], At, Y, Text(bChosen ? EInkFace::Bold : EInkFace::Regular, 25.f, Fade(bChosen ? Paper : Steel, Appears)));
+			const float Wide = Ink.Write(Item.Options[J], At, Y, Text(bChosen ? EInkFace::Bold : EInkFace::Regular, 25.f, Fade(bChosen ? Paper : Fog, bChosen ? Appears : Appears * 0.7f)));
 			if (bChosen)
 			{
 				Ink.Box(At, Y + 9.f, Wide, 3.f, Fade(Ember, Appears));
@@ -603,7 +611,7 @@ void FKaijuMenu::DrawPrompts(FKaijuInk& Ink, float X)
 void FKaijuMenu::DrawTitle(FKaijuInk& Ink)
 {
 	const float H = Ink.GetHigh();
-	Ink.Fade(0, 0, 1050.f, H, Fade(Night, 0.88f), Fade(Night, 0.f));
+	Shade(Ink, 1050.f, 0.78f);
 	Ink.Fade(0, H - 260.f, Ink.GetWide(), 260.f, Fade(Night, 0.f), Fade(Night, 0.75f), true);
 	const float In = FMath::Clamp(Time * 1.2f, 0.f, 1.f);
 	Ink.Write(TEXT("KAIJU"), Margin - 8.f, 372.f, Text(EInkFace::Black, 176.f, Fade(Paper, In), EInkAlign::Left, 90));
@@ -616,7 +624,7 @@ void FKaijuMenu::DrawTitle(FKaijuInk& Ink)
 void FKaijuMenu::DrawChoose(FKaijuInk& Ink)
 {
 	const float H = Ink.GetHigh();
-	Ink.Fade(0, 0, 1180.f, H, Fade(Night, 0.93f), Fade(Night, 0.f));
+	Shade(Ink, 1150.f, 0.86f);
 	Ink.Fade(0, H - 220.f, Ink.GetWide(), 220.f, Fade(Night, 0.f), Fade(Night, 0.7f), true);
 	DrawHeading(Ink, TEXT("CHOOSE YOUR MONSTER"), Margin, 150.f);
 
@@ -697,7 +705,7 @@ void FKaijuMenu::DrawJoin(FKaijuInk& Ink)
 	const TCHAR* Note = bJoined ? TEXT("Ready.")
 		: bWrongPad ? TEXT("That one is player one's. Press a button on the other controller.")
 		: TEXT("With only one controller, player two takes it and player one plays with keyboard and mouse.");
-	Ink.Write(Note, Middle, H * 0.5f + 190.f, Text(EInkFace::Light, 24.f, bWrongPad ? Flame : Steel, EInkAlign::Center));
+	Ink.Write(Note, Middle, H * 0.5f + 190.f, Text(EInkFace::Regular, 24.f, bWrongPad ? Flame : Fog, EInkAlign::Center));
 	const float Wide = Ink.ButtonWidth(EKaijuControl::Back, EKaijuDevice::Keyboard, 34.f);
 	Ink.Button(EKaijuControl::Back, EKaijuDevice::Keyboard, Middle - 45.f - Wide * 0.5f, H - 72.f, 34.f);
 	Ink.Write(TEXT("Back"), Middle + Wide * 0.5f - 30.f, H - 65.f, Text(EInkFace::Regular, 20.f, Fog));
@@ -763,7 +771,7 @@ void FKaijuMenu::DrawControls(FKaijuInk& Ink)
 void FKaijuMenu::DrawPanel(FKaijuInk& Ink, const TCHAR* Heading)
 {
 	const float H = Ink.GetHigh();
-	Ink.Fade(0, 0, 1100.f, H, Fade(Night, 0.9f), Fade(Night, 0.f));
+	Shade(Ink, 1250.f, 0.82f);
 	const float Step = Page == EMenuPage::Settings ? 62.f : 66.f;
 	const float Top = H * 0.5f - Step * Items.Num() * 0.5f;
 	DrawHeading(Ink, Heading, Margin, Top - 40.f);
@@ -775,7 +783,7 @@ void FKaijuMenu::DrawPadLost(FKaijuInk& Ink)
 {
 	const float H = Ink.GetHigh();
 	const int32 Who = Owner.GetPads().GetMissing();
-	Ink.Fade(0, 0, 1300.f, H, Fade(Night, 0.92f), Fade(Night, 0.f));
+	Shade(Ink, 1300.f, 0.85f);
 	DrawHeading(Ink, TEXT("CONTROLLER LOST"), Margin, H * 0.5f - 190.f);
 	Ink.Write(Who == 1 ? TEXT("Player two's controller is gone.") : Who == 0 ? TEXT("The controller is gone.") : TEXT("The controller is back."), Margin, H * 0.5f - 120.f, Text(EInkFace::Bold, 44.f, Paper));
 	Ink.Write(Who == 1 ? TEXT("Connect it again, or press a button on another one.") : Who == 0 ? TEXT("Connect it again, or go on with keyboard and mouse.") : TEXT("Go on when everyone is ready."), Margin, H * 0.5f - 70.f, Text(EInkFace::Light, 27.f, Fog));
@@ -791,7 +799,7 @@ void FKaijuMenu::DrawResult(FKaijuInk& Ink)
 		return;
 	}
 	const float H = Ink.GetHigh();
-	Ink.Fade(0, 0, 1250.f, H, Fade(Night, 0.94f), Fade(Night, 0.f));
+	Shade(Ink, 1250.f, 0.86f);
 	const FMatch& Fight = Now->GetMatch();
 	const bool bDraw = Fight.Winner == INDEX_NONE;
 	const EMonsterKind Winner = (EMonsterKind)FMath::Max(0, Fight.Winner);

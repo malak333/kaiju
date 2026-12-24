@@ -285,8 +285,8 @@ float FKaijuInk::Write(FStringView Text, float X, float Y, const FInkText& Style
 	if (Style.Shadow > 0.f)
 	{
 		const float Far = FMath::Max(1.f, Style.Size * Scale * 0.03f);
-		const FLinearColor Dark = KaijuPaint::Fade(KaijuPaint::Night, Style.Shadow * Style.Color.A * 0.35f);
-		for (const FVector2D& Way : { FVector2D(-1, 0), FVector2D(1, 0), FVector2D(0, -1), FVector2D(0, 1), FVector2D(1.4, 1.8) })
+		const FLinearColor Dark = KaijuPaint::Fade(KaijuPaint::Night, Style.Shadow * Style.Color.A * 0.16f);
+		for (const FVector2D& Way : { FVector2D(-1.5, 0.5), FVector2D(1.5, 0.5), FVector2D(0, -1), FVector2D(0, 2), FVector2D(-1, 2.2), FVector2D(1, 2.2), FVector2D(0, 3.2) })
 		{
 			Print(Way * Far, Dark);
 		}

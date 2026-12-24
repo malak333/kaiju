@@ -7,14 +7,25 @@
 
 namespace
 {
-	constexpr int32 Ways = 24;
+	constexpr int32 Ways = 72;
 	constexpr double FlightTime = 16.0;
 	constexpr double VisitTime = 9.0;
 	constexpr double FadeTime = 0.7;
 	/** One round of the flight takes this long. */
 	constexpr double RoundTime = 150.0;
 	/** Seconds the intro stays with each monster */
-	constexpr double IntroShot = 1.5;
+	constexpr double IntroShot = 1.2;
+
+	/** How far the camera can go to both sides of a way, in degrees */
+	double Widest(const double (&Room)[Ways], int32 I)
+	{
+		int32 Steps = 1;
+		while (Steps < 4 && Room[(I + Steps) % Ways] > 0.99 && Room[(I + Ways - Steps) % Ways] > 0.99)
+		{
+			++Steps;
+		}
+		return (Steps - 1) * 360.0 / Ways * 0.9;
+	}
 
 	bool InTheWay(const UWorld& World, const FVector& From, const FVector& To, double Wide, FHitResult& Hit)
 	{
@@ -49,7 +60,7 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 	}
 	for (int32 I = 0; I < 2; ++I)
 	{
-		Arcs[I] = FindArc(World, Monsters[I], 2.1, Monsters[I]->GetActorRotation().Yaw + 30.0);
+		Arcs[I] = FindArc(World, Monsters[I], 2.1, Monsters[I]->GetActorRotation().Yaw + 38.0);
 	}
 }
 
@@ -62,7 +73,8 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	const FVector Feet = Who->GetFeet() / Kaiju::Metre;
 	Arc.Distance = Size * Far;
 	Arc.Height = FMath::Max(6.0, Size * 0.16);
-	Arc.AimHeight = Who->GetData()->Height * 0.52;
+	// Her head is well above her shoulders.
+	Arc.AimHeight = Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
 
 	double Room[Ways];
 	for (int32 I = 0; I < Ways; ++I)
@@ -71,7 +83,7 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 		const FVector From = Feet + FVector(0, 0, Arc.AimHeight);
 		const FVector To = Feet + Way * Arc.Distance + FVector(0, 0, Arc.Height);
 		FHitResult Hit;
-		Room[I] = InTheWay(World, From, To, 5.0, Hit) ? Hit.Time : 1.0;
+		Room[I] = InTheWay(World, From, To, 3.0, Hit) ? Hit.Time : 1.0;
 	}
 	double Best = -1e9;
 	for (int32 I = 0; I < Ways; ++I)
@@ -83,7 +95,7 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 		{
 			Best = Value;
 			Arc.Yaw = 360.0 * I / Ways;
-			Arc.Swing = Least > 0.99 ? 14.0 : 6.0;
+			Arc.Swing = Least > 0.99 ? Widest(Room, I) : 3.0;
 			Arc.Distance = Size * Far * FMath::Clamp(Least, 0.45, 1.0);
 		}
 	}
@@ -195,7 +207,7 @@ bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
 		{
 			return false;
 		}
-		LookAlong(Arcs[Who], In / IntroShot * 0.5, 0.95 - In * 0.06, 0.0, Out);
+		LookAlong(Arcs[Who], In / IntroShot * 0.5, 1.16 - In * 0.07, 0.0, Out);
 		return true;
 	}
 	case EMatchView::Knockout:

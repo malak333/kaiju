@@ -9,13 +9,13 @@ struct KAIJU_API FLockOnStats
 {
 	GENERATED_BODY()
 
-	/** Where the rival is seen, from the middle of the picture */
+	/** Where the rival is seen, from the middle of the picture: beside the own monster, not behind it */
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
-	float Aside = 11.f;
+	float Aside = 17.f;
 
 	/** The most the view turns past the line to the rival, for when it is close */
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
-	float MostAside = 38.f;
+	float MostAside = 50.f;
 
 	/** Closer than Near it leaves the view alone, and from Far on it has its full strength. */
 	UPROPERTY(EditAnywhere, Category = "Lock-on")

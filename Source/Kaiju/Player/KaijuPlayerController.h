@@ -20,6 +20,8 @@ public:
 
 	/** Looks the way the monster faces, up from knee height. */
 	void LookAhead();
+	/** Looks past its own monster at another one, a little to the side of the line between them. */
+	void LookAt(const AMonsterCharacter& Rival);
 
 	/** Lets go of every button, for when a menu takes over. */
 	void LetGo();
@@ -82,7 +84,7 @@ public:
 	/** Records what the game sounds like for some seconds, saves it as a .wav in Saved/BouncedWavFiles and quits. */
 	UFUNCTION(Exec)
 	void KaijuRecord(float Seconds, const FString& Name);
-	/** Gives another command later. Put it in quotes. */
+	/** Gives another command later: KaijuAfter 2 KaijuTap Enter */
 	UFUNCTION(Exec)
 	void KaijuAfter(float Seconds, const FString& Command);
 	/** Looks from another side, in degrees, and so many times as far away. */

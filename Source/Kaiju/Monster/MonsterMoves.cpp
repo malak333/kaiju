@@ -32,6 +32,8 @@ namespace
 	/** Seconds until a rival trails beside whoever drags it, at least and at most */
 	constexpr double FastestRound = 0.35;
 	constexpr double SlowestRound = 0.65;
+	/** He digs his feet in to brace and to reach for rubble, instead of sliding on for as long as he would to stop. */
+	constexpr double DigsIn = 2.5;
 	/** Hopping aside with the stick doesn't count as a sharp turn until this long after it, in seconds. */
 	constexpr double HopGrace = 0.6;
 
@@ -73,8 +75,7 @@ FFightSenses UMonsterMovementComponent::Sense() const
 	Now.Ultimate = Monster.GetUltimate();
 	if (FightStats.Signature.Kind == EMoveKind::Rebuild)
 	{
-		const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
-		Now.bPile = City && City->NearestPile(FVector2D(UpdatedComponent->GetComponentLocation()) / Kaiju::Metre, FightStats.Signature.Within);
+		Now.bPile = NearestPile(FightStats.Signature) != nullptr;
 	}
 	return Now;
 }
@@ -114,6 +115,10 @@ void UMonsterMovementComponent::LimitInput(FMonsterMoveInput& Input) const
 	case EMoveKind::Brace:
 		Input.SpeedShare = 0.0;
 		Input.TurnShare = 0.3;
+		Input.Firmness = DigsIn;
+		break;
+	case EMoveKind::Rebuild:
+		Input.Firmness = DigsIn;
 		break;
 	case EMoveKind::Roll:
 		// Uncurling, he is still sliding.
@@ -162,6 +167,10 @@ void UMonsterMovementComponent::ActOnFight(double Dt)
 		if (Special && Special->Kind == EMoveKind::WallKick)
 		{
 			FindWall(*Special);
+		}
+		else if (Special && Special->Kind == EMoveKind::Rebuild)
+		{
+			Pile = NearestPile(*Special);
 		}
 	}
 	if (!Special)
@@ -323,14 +332,19 @@ void UMonsterMovementComponent::Pounce(const FMonsterSpecial& Special)
 	Leap(FVector(WayTo(Yaw) * Speed, -GetGravityZ() / Kaiju::Metre * Seconds * 0.5));
 }
 
+ARubblePile* UMonsterMovementComponent::NearestPile(const FMonsterSpecial& Special) const
+{
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	return City ? City->NearestPile(FVector2D(UpdatedComponent->GetComponentLocation()) / Kaiju::Metre, Special.Within) : nullptr;
+}
+
 void UMonsterMovementComponent::Rebuild(const FMonsterSpecial& Special)
 {
-	UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
-	ARubblePile* Pile = City ? City->NearestPile(FVector2D(UpdatedComponent->GetComponentLocation()) / Kaiju::Metre, Special.Within) : nullptr;
-	if (Pile)
+	// The one he reached for when he began, even if he has slid on or was pushed away from it since.
+	if (Pile.IsValid())
 	{
 		CastChecked<AMonsterCharacter>(CharacterOwner)->Heal(Special.Amount);
-		City->UsePile(*Pile);
+		GetWorld()->GetSubsystem<UKaijuCitySubsystem>()->UsePile(*Pile);
 		Fight.Tell(EMoveNews::Heals);
 	}
 }

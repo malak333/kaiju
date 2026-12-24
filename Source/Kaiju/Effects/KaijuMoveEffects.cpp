@@ -1,6 +1,5 @@
 #include "Effects/KaijuMoveEffects.h"
 #include "Body/MonsterBodyComponent.h"
-#include "City/KaijuCitySubsystem.h"
 #include "City/RubblePile.h"
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Components/PointLightComponent.h"
@@ -265,8 +264,7 @@ void UKaijuMoveEffects::Follow(FTrail& Trail, double Dt)
 	else if (bWindsUp && Fight.Doing(Stats, EMoveKind::Rebuild))
 	{
 		Trail.Next = RubbleEvery;
-		const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
-		if (const ARubblePile* Pile = City ? City->NearestPile(FVector2D(Feet), Stats.Signature.Within) : nullptr)
+		if (const ARubblePile* Pile = Movement.GetPile())
 		{
 			// Thrown so that it reaches his chest.
 			const FVector At = Pile->GetActorLocation() / Kaiju::Metre;

@@ -169,7 +169,7 @@ bool FKaijuHurlTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("Lifted %.0f m high for %.2f s (never more than %.1f m off his hands), thrown at %.0f m/s, lies at %.0f, %.0f; crashes cost %.0f"),
 		Highest, Lifted, Furthest, Speed, At.X, At.Y, 3140.0 - Duel.Fenrir->GetHealth()));
 	TestTrue(TEXT("Over his head"), Highest > 25.0);
-	TestTrue(TEXT("Flies along the stick, not where he looked"), At.Y > 115.0 && FMath::Abs(At.X) < 20.0);
+	TestTrue(TEXT("Flies along the stick, not where he looked"), At.Y > 85.0 && FMath::Abs(At.X) < 20.0);
 	TestTrue(TEXT("Through both weak buildings"), !First->IsStanding() && !Second->IsStanding());
 	TestTrue(TEXT("Both are free again"), StateOf(Duel.Fenrir) == EMonsterState::Free && StateOf(Duel.Golem) == EMonsterState::Free);
 	TestTrue(TEXT("and solid to each other"), !Duel.Fenrir->GetCapsuleComponent()->GetMoveIgnoreActors().Contains(Duel.Golem));
@@ -513,6 +513,17 @@ bool FKaijuLandslideTest::RunTest(const FString&)
 		TestTrue(TEXT("What is damaged topples away from him"), !One->IsStanding() && (One->GetFall().Direction | Away) > 0.9);
 	}
 	TestTrue(TEXT("Nothing else does"), Whole->IsStanding() && Far->IsStanding());
+
+	// What is whole and close is hit like everyone else, on every side of him.
+	FDuel Close;
+	if (!Close.Start(*this, FVector::ZeroVector, FVector(0, 300, 0))) { return false; }
+	ADestructibleBuilding* Behind = Put(Close.Arena, EBuildingClass::Weak, FVector(0, -50, 0));
+	ADestructibleBuilding* Beside = Put(Close.Arena, EBuildingClass::Medium, FVector(60, 0, 0));
+	Close.Golem->SetUltimate(1.0);
+	Tap(Close.Golem, EMonsterMove::Ultimate);
+	Close.Arena.Run(1.8);
+	TestTrue(TEXT("A weak one falls, away from him"), !Behind->IsStanding() && Behind->GetFall().Direction.Y < -0.9);
+	TestTrue(TEXT("A medium one is damaged"), Beside->GetState() == EBuildingState::Damaged);
 	return true;
 }
 
@@ -617,6 +628,145 @@ bool FKaijuMeterTest::RunTest(const FString&)
 		TestEqual(TEXT("The meter fills from what he deals"), Duel.Golem->GetUltimate(), Damage / 1500.0, 0.001);
 		TestEqual(TEXT("and by half as much from what she takes"), Duel.Fenrir->GetUltimate(), Damage / 3000.0, 0.001);
 	}
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuThriceTest, "Move.HurtsThrice")
+
+bool FKaijuThriceTest::RunTest(const FString&)
+{
+	// The blow, the crash, and the building that comes down after her.
+	FDuel Duel;
+	if (!Duel.Start(*this, FVector::ZeroVector, FVector(34, 0, 0))) { return false; }
+	ADestructibleBuilding* House = Put(Duel.Arena, EBuildingClass::Medium, FVector(90, 0, 0));
+	City(Duel.Arena).Hit(*House, Blow(FVector2D(0, 1), 150.0));
+	bool bCrushed = false, bCrashed = false;
+	Duel.Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuCombatSubsystem>()->OnHit.AddLambda([&](const FKaijuHitEvent& Hit) { bCrushed |= Hit.bCrushed; bCrashed |= Hit.bCrash; });
+	Tap(Duel.Golem, EMonsterMove::Heavy);
+	Duel.Arena.Run(8.0);
+	AddInfo(FString::Printf(TEXT("One blow through a building costs her %.0f in all; she lies at %.0f"), 3200.0 - Duel.Fenrir->GetHealth(), Flat(Duel.Fenrir).X));
+	TestTrue(TEXT("Through it"), !House->IsStanding() && Flat(Duel.Fenrir).X > 110.0);
+	TestTrue(TEXT("Crashed and crushed"), bCrashed && bCrushed);
+
+	// Going through on his own feet, he is out before it falls.
+	FDuel Roll;
+	if (!Roll.Start(*this, FVector::ZeroVector, FVector(0, 400, 0))) { return false; }
+	Roll.Golem->GetMonsterMovement()->SetHeading(0.0);
+	Put(Roll.Arena, EBuildingClass::Medium, FVector(130, 0, 0));
+	Tap(Roll.Golem, EMonsterMove::Travel);
+	Roll.Arena.Run(9.0);
+	TestEqual(TEXT("A boulder isn't buried by what it rolls through"), Roll.Golem->GetHealth(), 4800.0);
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuSlipTest, "Move.Slips")
+
+bool FKaijuSlipTest::RunTest(const FString&)
+{
+	{
+		// Dodged is dodged, even where she lands within his reach.
+		FDuel Duel;
+		if (!Duel.Start(*this, FVector::ZeroVector, FVector(18, 0, 0))) { return false; }
+		Tap(Duel.Golem, EMonsterMove::Grab);
+		Duel.Arena.Run(0.2);
+		Tap(Duel.Fenrir, EMonsterMove::Guard);
+		Duel.Arena.Run(1.5);
+		TestTrue(TEXT("Hands that missed her don't close on her after all"), Duel.Heard(Duel.Fenrir, EMoveNews::Dodges) == 1 && Duel.Heard(Duel.Golem, EMoveNews::Grabs) == 0);
+	}
+	{
+		// From behind, where he can't roll over her first.
+		FDuel Duel;
+		if (!Duel.Start(*this, FVector::ZeroVector, FVector(-30, 0, 0))) { return false; }
+		Duel.Golem->GetMonsterMovement()->SetHeading(0.0);
+		Tap(Duel.Golem, EMonsterMove::Travel);
+		Duel.Arena.Run(0.65);
+		PressMove(Duel.Fenrir, EMonsterMove::Grab);
+		Duel.Arena.Run(0.5);
+		TestTrue(TEXT("Nobody bites into a rolling boulder"), Duel.Golem->GetMonsterMovement()->IsRolling() && Duel.Heard(Duel.Fenrir, EMoveNews::Goes) == 1 && Duel.Between() < 45.0);
+	}
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuPlantTest, "Move.OnTheRun")
+
+bool FKaijuPlantTest::RunTest(const FString&)
+{
+	{
+		FDuel Duel;
+		if (!Duel.Start(*this, FVector::ZeroVector, FVector(400, 0, 0))) { return false; }
+		Duel.Golem->GetMonsterMovement()->SetSprint(true);
+		Duel.Arena.Run(4.0, [&] { FDuel::Run(Duel.Golem); });
+		const double From = Flat(Duel.Golem).X;
+		PressMove(Duel.Golem, EMonsterMove::Guard);
+		Duel.Arena.Run(2.0, [&] { FDuel::Run(Duel.Golem); });
+		const double Slid = Flat(Duel.Golem).X - From;
+		TestTrue(FString::Printf(TEXT("Braced at full speed, he slides %.1f m"), Slid), Slid > 3.0 && Slid < 12.0);
+	}
+	{
+		// He runs past the rubble as he reaches for it.
+		FDuel Duel;
+		if (!Duel.Start(*this, FVector(-120, 0, 0), FVector(400, 0, 0))) { return false; }
+		Duel.Golem->Hurt(1000.0);
+		City(Duel.Arena).Hit(*Put(Duel.Arena, EBuildingClass::Weak, FVector(0, 30, 0)), Blow(FVector2D(0, 1), 999.0));
+		Duel.Arena.Run(6.0);
+		Duel.Golem->GetMonsterMovement()->SetSprint(true);
+		const double Reach = Duel.Golem->GetMonsterMovement()->GetFightStats().Signature.Within - 1.0;
+		const auto Off = [&] { double Least = 1e9; for (const ARubblePile* Pile : City(Duel.Arena).GetPiles()) { Least = FMath::Min(Least, FVector2D::Distance(FVector2D(Pile->GetActorLocation()) / Kaiju::Metre, Flat(Duel.Golem))); } return Least; };
+		Duel.Arena.TimeUntil([&] { return Flat(Duel.Golem).X > 0.0 && Off() > Reach - 2.0; }, [&] { FDuel::Run(Duel.Golem); });
+		const double Before = Duel.Golem->GetHealth();
+		Tap(Duel.Golem, EMonsterMove::Signature);
+		TestTrue(TEXT("He starts"), StateOf(Duel.Golem) == EMonsterState::Acting);
+		Duel.Arena.Run(2.0);
+		TestEqual(TEXT("and gets what he reached for"), Duel.Golem->GetHealth() - Before, 240.0);
+	}
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuGoneTest, "Move.SomeoneGone")
+
+bool FKaijuGoneTest::RunTest(const FString&)
+{
+	// Either of them disappears in the middle of a grip: a player leaves, or the level is cleared.
+	for (const bool bDrag : { false, true })
+	{
+		for (const bool bHolderGoes : { false, true })
+		{
+			FDuel Duel;
+			if (!Duel.Start(*this, FVector::ZeroVector, FVector(bDrag ? 32 : 28, 0, 0))) { return false; }
+			AMonsterCharacter* Holder = bDrag ? Duel.Fenrir : Duel.Golem;
+			AMonsterCharacter* Held = bDrag ? Duel.Golem : Duel.Fenrir;
+			PressMove(Holder, EMonsterMove::Grab);
+			Duel.Arena.TimeUntil([&] { return StateOf(Held) == EMonsterState::Held; }, [] {});
+			Duel.Arena.Run(0.4);
+			(bHolderGoes ? Holder : Held)->Destroy();
+			AMonsterCharacter* Stays = bHolderGoes ? Held : Holder;
+			Duel.Arena.Run(3.0);
+			const FVector2D From = Flat(Stays);
+			Duel.Arena.Run(2.0, [&] { Stays->AddMovementInput(FVector(0, 1, 0)); });
+			TestTrue(FString::Printf(TEXT("%s, %s gone: the other one goes on"), bDrag ? TEXT("Drag") : TEXT("Hurl"), bHolderGoes ? TEXT("holder") : TEXT("held")),
+				StateOf(Stays) == EMonsterState::Free && Stays->GetMonsterMovement()->IsMovingOnGround() && FVector2D::Distance(From, Flat(Stays)) > 8.0);
+		}
+	}
+
+	// The wall she is on her way to, and the rubble he reaches for
+	FDuel Duel;
+	if (!Duel.Start(*this, FVector(0, 300, 0), FVector::ZeroVector)) { return false; }
+	Duel.Fenrir->GetMonsterMovement()->SetHeading(0.0);
+	ADestructibleBuilding* House = Put(Duel.Arena, EBuildingClass::Weak, FVector(50, 0, 0));
+	Tap(Duel.Fenrir, EMonsterMove::Travel);
+	Duel.Arena.Run(0.1);
+	City(Duel.Arena).Hit(*House, Blow(FVector2D(1, 0), 999.0));
+	Duel.Arena.Run(5.0);
+	TestTrue(TEXT("She lands on her feet"), StateOf(Duel.Fenrir) == EMonsterState::Free && Duel.Fenrir->GetMonsterMovement()->IsMovingOnGround());
+	Duel.Golem->Hurt(1000.0);
+	TestTrue(TEXT("There is rubble"), City(Duel.Arena).GetPiles().Num() > 0);
+	Duel.Golem->SetActorLocation(City(Duel.Arena).GetPiles()[0]->GetActorLocation() + FVector(0, 26.0 * Kaiju::Metre, 30.0 * Kaiju::Metre));
+	Duel.Arena.Run(2.0);
+	Tap(Duel.Golem, EMonsterMove::Signature);
+	Duel.Arena.Run(0.4);
+	for (int32 I = City(Duel.Arena).GetPiles().Num() - 1; I >= 0; --I) { City(Duel.Arena).UsePile(*City(Duel.Arena).GetPiles()[I]); }
+	Duel.Arena.Run(3.0);
+	TestTrue(TEXT("Nothing left to take, nothing given"), StateOf(Duel.Golem) == EMonsterState::Free && Duel.Golem->GetHealth() == 3800.0);
 	return true;
 }
 

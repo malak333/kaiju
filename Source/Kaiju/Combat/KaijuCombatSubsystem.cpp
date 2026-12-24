@@ -98,8 +98,8 @@ void UKaijuCombatSubsystem::Join(AMonsterCharacter& Monster)
 			Blow.Push = KaijuRules::LaunchSpeed(Crash.Speed, Mass, 1.0);
 			Blow.Height = FMath::Max(0.0, Who->GetActorLocation().Z / Kaiju::Metre - Crash.Building->GetGround());
 			// Nothing weak still stands after a giant went through it.
-			// Whoever goes through one is out on the other side before it comes down; whoever it stopped may still get it on the head.
-			City->Hit(*Crash.Building, Blow, Crash.bThrough && Crash.Building->GetClassOf() == EBuildingClass::Weak, Crash.bThrown && !Crash.bThrough ? nullptr : Who.Get());
+			// Who was thrown may still get it on the head; who goes through it on its own feet is out on the other side in time.
+			City->Hit(*Crash.Building, Blow, Crash.bThrough && Crash.Building->GetClassOf() == EBuildingClass::Weak, Crash.bThrown ? nullptr : Who.Get());
 		}
 		if (!Crash.bThrown)
 		{
@@ -149,7 +149,7 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 	// Look at everyone before touching anyone.
 	TArray<FContact> Contacts;
 	TArray<TPair<AMonsterCharacter*, const FMonsterStrike*>> Striking;
-	TArray<const AMonsterCharacter*> Slides;
+	TArray<AMonsterCharacter*> Slides;
 	TArray<FGrab> Grabs;
 	for (AMonsterCharacter* Attacker : Monsters)
 	{
@@ -190,9 +190,10 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 			}
 			FFighter It = SnapshotOf(*Victim);
 			It.OffFront = KaijuRules::OffFront(Victim->GetMonsterMovement()->GetMoveState().Yaw, -ToVictim);
+			// Hands that just closed on nothing don't catch her as she lands, and there is no getting hold of a rolling boulder.
 			if (bGrabs && !It.bGone)
 			{
-				if (Victim->GetMonsterMovement()->GetFight().CanBeGrabbed() && !It.bSafe)
+				if (Victim->GetMonsterMovement()->GetFight().CanBeGrabbed() && !It.bSafe && !Victim->GetMonsterMovement()->IsRolling() && !Fight.Struck.Contains(Victim->GetUniqueID()))
 				{
 					Grabs.Add({ Attacker, Victim });
 				}
@@ -253,20 +254,25 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 	// What a blow reaches besides the rival, hit or miss.
 	if (UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>())
 	{
-		for (const TPair<AMonsterCharacter*, const FMonsterStrike*>& One : Striking)
+		const auto Strike = [City](AMonsterCharacter& Who, FMonsterStrike Blow)
 		{
-			const FFighter Me = SnapshotOf(*One.Key);
-			FMonsterStrike Blow = *One.Value;
+			const FFighter Me = SnapshotOf(Who);
 			for (float& Damage : Blow.Damage)
 			{
 				Damage *= Me.Might;
 			}
-			City->StrikeBuildings(*One.Key, Blow, SpeedOf(*One.Key, *One.Value) * Me.Force);
-		}
-		for (const AMonsterCharacter* One : Slides)
+			City->StrikeBuildings(Who, Blow, SpeedOf(Who, Blow) * Me.Force);
+		};
+		for (const TPair<AMonsterCharacter*, const FMonsterStrike*>& One : Striking)
 		{
+			Strike(*One.Key, *One.Value);
+		}
+		for (AMonsterCharacter* One : Slides)
+		{
+			// First what was damaged before, and then what stands close is hit like everyone else there.
 			const FMonsterSpecial& Special = One->GetMonsterMovement()->GetFightStats().Ultimate;
 			City->ToppleDamaged(FVector2D(One->GetFeet()) / Kaiju::Metre, Special.Within, Special.Push);
+			Strike(*One, Special.Strike);
 		}
 	}
 

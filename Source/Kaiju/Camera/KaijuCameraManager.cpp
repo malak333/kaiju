@@ -1,5 +1,5 @@
 #include "Camera/KaijuCameraManager.h"
-#include "Combat/KaijuCombatSubsystem.h"
+#include "Effects/KaijuEffects.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "KaijuUnits.h"
@@ -19,19 +19,28 @@ namespace
 	constexpr double ShakeTurn = 1.6;
 	constexpr double ShakeMove = 1.5;
 	constexpr double ShakeFade = 1.8;
+	/** m/s down for the strongest jolt, and degrees for each metre. */
+	constexpr double JoltSpeed = 14.0;
+	constexpr double JoltTurn = 0.8;
 }
 
 void AKaijuCameraManager::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UKaijuCombatSubsystem* Combat = GetWorld()->GetSubsystem<UKaijuCombatSubsystem>())
+	if (UKaijuEffects* Effects = GetWorld()->GetSubsystem<UKaijuEffects>())
 	{
-		Combat->OnHit.AddWeakLambda(this, [this](const FKaijuHitEvent& Event) { Shake(Event.Outcome.Damage / 150.0); });
-		Combat->OnWave.AddWeakLambda(this, [this](const FVector& Origin, double Radius)
+		Effects->OnShake.AddWeakLambda(this, [this](const FVector& Origin, double Strength, double Reach)
 		{
-			Shake(0.6 * FMath::Clamp(1.5 - FVector::Dist(Origin, GetCameraLocation()) / (Radius * 2.0 * Kaiju::Metre), 0.0, 1.0));
+			Shake(Strength * FMath::Clamp(1.5 - FVector::Dist(Origin, GetCameraLocation()) / (Reach * Kaiju::Metre), 0.0, 1.0));
 		});
 	}
+}
+
+void AKaijuCameraManager::Shake(double Strength)
+{
+	Strength = FMath::Clamp(Strength, 0.0, 1.0);
+	Shaking = FMath::Max(Shaking, Strength);
+	Jolt.Speed = FMath::Min(Jolt.Speed, -JoltSpeed * Strength);
 }
 
 void AKaijuCameraManager::EndPlay(const EEndPlayReason::Type Reason)
@@ -73,9 +82,10 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	const double WantedFov = KaijuCamera::WantedFieldOfView(Stats, Monster->GetVelocity().Size2D() / Kaiju::Metre);
 	Fov = FMath::Lerp(WantedFov, Fov, FMath::Exp(-Stats.WidenRate * DeltaTime));
 
-	const FRotator Control = PCOwner->GetControlRotation();
+	FRotator Control = PCOwner->GetControlRotation();
+	Control.Yaw += TestYaw;
 	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
-	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * Kaiju::Metre;
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * TestDistance * Kaiju::Metre;
 
 	const double Ground = GroundBelow(*Monster, Camera);
 	const double WantedLift = FMath::Max(0.0, Ground + SoftClearance * Kaiju::Metre - Camera.Z);
@@ -88,10 +98,14 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	const auto Noise = [this](double Row) { return (double)FMath::PerlinNoise1D((float)(ShakeTime * 14.0 + Row * 37.0)); };
 	Camera += FVector(Noise(1), Noise(2), FMath::Abs(Noise(3))) * Now * ShakeMove * Kaiju::Metre;
 
+	// The street drops under every step and every blow, and comes back up once.
+	Jolt.Step(0.0, 2.6, 0.5, DeltaTime);
+	Camera.Z += FMath::Max(Jolt.At * Kaiju::Metre, Ground + HardClearance * Kaiju::Metre - Camera.Z);
+
 	Fade.Update(*Monster, Camera, DeltaTime);
 
 	OutVT.POV.Location = Camera;
-	OutVT.POV.Rotation = FRotator(Pitch + Noise(4) * Now * ShakeTurn, Control.Yaw + Noise(5) * Now * ShakeTurn, Noise(6) * Now * ShakeTurn);
+	OutVT.POV.Rotation = FRotator(Pitch + Noise(4) * Now * ShakeTurn + Jolt.At * JoltTurn, Control.Yaw + Noise(5) * Now * ShakeTurn, Noise(6) * Now * ShakeTurn);
 	OutVT.POV.FOV = Fov;
 	// The field of view above is meant for 16:9. The engine assumes 4:3 unless told.
 	OutVT.POV.AspectRatio = 16.f / 9.f;

@@ -53,6 +53,9 @@ bool FKaijuResolveTest::RunTest(const FString&)
 	TestTrue(TEXT("Reaches straight ahead"), KaijuRules::Reaches(GolemStats.Heavy[0], FVector2D(38, 0), 0.0, 7.0));
 	TestFalse(TEXT("Not too far"), KaijuRules::Reaches(GolemStats.Heavy[0], FVector2D(45, 0), 0.0, 7.0));
 	TestFalse(TEXT("Not behind him"), KaijuRules::Reaches(GolemStats.Heavy[0], FVector2D(-30, 0), 0.0, 7.0));
+	// She stands beside him, he faces her chest.
+	TestTrue(TEXT("A long body is hit at any part"), KaijuRules::ReachesBody(GolemStats.Light[0], FVector2D(20, -12), FVector2D(20, 27), 66.0, 7.0));
+	TestFalse(TEXT("But not past its end"), KaijuRules::ReachesBody(GolemStats.Light[0], FVector2D(20, -12), FVector2D(20, 27), 170.0, 7.0));
 	return true;
 }
 

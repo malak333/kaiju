@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Body/PoseRules.h"
 #include "Camera/CameraRules.h"
+#include "Effects/DustBurst.h"
 #include "Engine/DataAsset.h"
 #include "Rules/FightRules.h"
 #include "Rules/MoveRules.h"
@@ -13,18 +15,8 @@ enum class EMonsterKind : uint8
 	Fenrir
 };
 
-/** One gray box of a stand-in body. Metres, from the middle of the feet, x forward. */
-USTRUCT(BlueprintType)
-struct FMonsterBox
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Box")
-	FVector Center = FVector::ZeroVector;
-
-	UPROPERTY(EditAnywhere, Category = "Box")
-	FVector Size = FVector::OneVector;
-};
+class USkeletalMesh;
+class USoundBase;
 
 /** Every number of one monster. Tune here; the rules read it and never hold numbers of their own. */
 UCLASS(BlueprintType)
@@ -44,6 +36,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Body")
 	float Radius = 9.f;
 
+	/** Metres from its middle to its chest and to its hindquarters. Other monsters can't come closer than these and Radius. */
+	UPROPERTY(EditAnywhere, Category = "Body")
+	float Front = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Body")
+	float Back = 0.f;
+
 	/** Fenrir is 1. */
 	UPROPERTY(EditAnywhere, Category = "Body")
 	float Mass = 3.f;
@@ -59,11 +58,31 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Body")
 	float Gravity = 2.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Body")
-	TArray<FMonsterBox> Boxes;
+	/** Any mesh works whose bones carry the names used below. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look")
+	TObjectPtr<USkeletalMesh> Mesh;
 
-	UPROPERTY(EditAnywhere, Category = "Body")
-	FLinearColor Color = FLinearColor::Gray;
+	UPROPERTY(EditAnywhere, Category = "Look", meta = (ShowOnlyInnerProperties))
+	FMonsterBodyStats Body;
+
+	UPROPERTY(EditAnywhere, Category = "Footsteps")
+	FDustBurst StepDust;
+
+	/** 0 to 1, at full speed */
+	UPROPERTY(EditAnywhere, Category = "Footsteps")
+	float StepShake = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Footsteps")
+	float StepVolume = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	TArray<TObjectPtr<USoundBase>> StepSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	TArray<TObjectPtr<USoundBase>> LightSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	TArray<TObjectPtr<USoundBase>> HeavySounds;
 
 	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ShowOnlyInnerProperties))
 	FMonsterMoveStats Move;
@@ -74,10 +93,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Camera", meta = (ShowOnlyInnerProperties))
 	FMonsterCameraStats Camera;
 
-	/** Overwrites this asset with the build plan's starting numbers. */
+	/** The joints this body was designed around, for when there is no mesh. */
+	FMonsterRig MakeRig() const;
+
+	/** Overwrites the numbers with the build plan's starting ones. The mesh and the sounds stay. */
 	UFUNCTION(BlueprintCallable, Category = "Monster")
 	void FillStartingNumbers(EMonsterKind Kind);
 
 	/** Starting numbers without an asset, for tests. */
 	static UMonsterData* MakeStarting(EMonsterKind Kind);
+
+private:
+	UPROPERTY()
+	EMonsterKind RigKind = EMonsterKind::Golem;
 };

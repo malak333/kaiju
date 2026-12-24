@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Body/BodyMotion.h"
 #include "Camera/CameraFade.h"
 #include "Camera/PlayerCameraManager.h"
 #include "KaijuCameraManager.generated.h"
@@ -12,8 +13,13 @@ class KAIJU_API AKaijuCameraManager : public APlayerCameraManager
 {
 	GENERATED_BODY()
 
+public:
 	/** 0 to 1. Shakes die down by themselves, and a stronger one replaces a weaker one. */
-	void Shake(double Strength) { Shaking = FMath::Max(Shaking, FMath::Min(Strength, 1.0)); }
+	void Shake(double Strength);
+
+	/** For pictures: looks from another side and distance without changing how the player steers. */
+	double TestYaw = 0.0;
+	double TestDistance = 1.0;
 
 protected:
 	virtual void BeginPlay() override;
@@ -32,4 +38,5 @@ private:
 	double Fov = 75.0;
 	double Shaking = 0.0;
 	double ShakeTime = 0.0;
+	FBodySpring Jolt;
 };

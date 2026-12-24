@@ -49,6 +49,8 @@ private:
 		TArray<TWeakObjectPtr<UPrimitiveComponent>> Ahead;
 	};
 
+	/** Two bodies never stand inside each other. The heavier one gives way less. */
+	void KeepApart(TConstArrayView<AMonsterCharacter*> Monsters, double Dt);
 	void StartWave(const AMonsterCharacter& Monster, const FMonsterStrike& Strike);
 	void RunWaves(double Dt);
 	void CrackStreet(const FVector& Origin, double Radius);

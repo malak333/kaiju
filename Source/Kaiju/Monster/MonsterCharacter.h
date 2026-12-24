@@ -3,6 +3,7 @@
 #include "GameFramework/Character.h"
 #include "MonsterCharacter.generated.h"
 
+class UMonsterBodyComponent;
 class UMonsterData;
 class UMonsterMovementComponent;
 
@@ -20,34 +21,27 @@ public:
 
 	const UMonsterData* GetData() const { return Data; }
 	UMonsterMovementComponent* GetMonsterMovement() const;
+	const UMonsterBodyComponent* GetBody() const { return Body; }
+	/** Centimetres */
 	FVector GetFeet() const;
 
 	double GetHealth() const { return Health; }
 	void Hurt(double Damage) { Health = FMath::Max(0.0, Health - Damage); }
 
-	virtual void Tick(float DeltaSeconds) override;
 	virtual void UnPossessed() override;
 	/** Puts it back where it started instead of losing it. */
 	virtual void FellOutOfWorld(const UDamageType& DamageType) override;
 
 private:
 	void ApplyData(UMonsterData& InData);
-	/** Leans the stand-in boxes, so a blow can be read before there is any animation. */
-	FRotator Pose() const;
 
 	double Health = 0.0;
 	FTransform Home;
 
-	/** The visible body. It leans and tumbles; the capsule stays upright. */
+	/** The visible body. It walks, leans and tumbles; the capsule stays upright. */
 	UPROPERTY()
-	TObjectPtr<USceneComponent> Body;
+	TObjectPtr<UMonsterBodyComponent> Body;
 
 	UPROPERTY()
 	TObjectPtr<UMonsterData> Data;
-
-	UPROPERTY()
-	TObjectPtr<UStaticMesh> BoxMesh;
-
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> BoxMaterial;
 };

@@ -1,0 +1,275 @@
+"""Brings the models, textures and sounds from Art/Generated into Unreal and hands them to the monsters and the effects.
+
+Run the scripts in Scripts/art first, and make_content.py. Needs a renderer: -AllowCommandletRendering and no -nullrhi.
+KAIJU_ART=Golem,Fenrir,Sounds,Dust does only those parts. A part whose files are missing is skipped and said so.
+KAIJU_ART_FROM=<folder> takes the files from somewhere else.
+"""
+import glob
+import os
+import unreal
+
+SOURCE = os.environ.get("KAIJU_ART_FROM") or os.path.join(unreal.SystemLibrary.get_project_directory(), "Art", "Generated").replace("\\", "/")
+PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust").split(",") if p]
+lib = unreal.MaterialEditingLibrary
+assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+tools = unreal.AssetToolsHelpers.get_asset_tools()
+P = unreal.MaterialProperty
+
+
+def bring(file, folder, options=None, factory=None):
+    task = unreal.AssetImportTask()
+    for name, value in dict(filename=f"{SOURCE}/{file}", destination_path=folder, automated=True, replace_existing=True, save=False).items():
+        task.set_editor_property(name, value)
+    if options:
+        task.set_editor_property("options", options)
+    if factory:
+        task.set_editor_property("factory", factory)
+    tools.import_asset_tasks([task])
+    asset = assets.load_asset(f"{folder}/{os.path.splitext(file)[0]}")
+    if asset is None:
+        raise RuntimeError(f"could not import {file}: {task.get_editor_property('imported_object_paths')}")
+    return asset
+
+
+def save(asset):
+    if not assets.save_loaded_asset(asset, False):
+        raise RuntimeError(f"could not save {asset.get_name()}")
+    unreal.log(f"KAIJU wrote {asset.get_path_name()}")
+    return asset
+
+
+def texture(file, folder, kind):
+    asset = bring(file, folder)
+    asset.set_editor_property("srgb", kind == "Color")
+    asset.set_editor_property("compression_settings", {
+        "Color": unreal.TextureCompressionSettings.TC_DEFAULT, "Normal": unreal.TextureCompressionSettings.TC_NORMALMAP,
+        "ORM": unreal.TextureCompressionSettings.TC_MASKS, "Dust": unreal.TextureCompressionSettings.TC_BC7}[kind])
+    if kind == "Normal":
+        asset.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP)
+    return save(asset)
+
+
+class Graph:
+    """A material built from scratch each time."""
+
+    def __init__(self, path, **settings):
+        folder, name = path.rsplit("/", 1)
+        if assets.does_asset_exist(path):
+            self.material = assets.load_asset(path)
+            lib.delete_all_material_expressions(self.material)
+        else:
+            self.material = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+        for key, value in settings.items():
+            self.material.set_editor_property(key, value)
+        self.row = 0
+
+    def node(self, kind, **settings):
+        self.row += 1
+        made = lib.create_material_expression(self.material, getattr(unreal, "MaterialExpression" + kind), -300 - 250 * (self.row % 4), 90 * self.row)
+        for key, value in settings.items():
+            made.set_editor_property(key, value)
+        return made
+
+    def join(self, a, out, b, into):
+        if not lib.connect_material_expressions(a, out, b, into):
+            raise RuntimeError(f"could not connect {a.get_name()}.{out} to {b.get_name()}.{into}; inputs are {lib.get_material_expression_input_names(b)}")
+
+    def code(self, text, width, **inputs):
+        """A few lines of shader code with named inputs, each a node or a (node, output) pair."""
+        size = {1: "CMOT_FLOAT1", 2: "CMOT_FLOAT2", 3: "CMOT_FLOAT3", 4: "CMOT_FLOAT4"}[width]
+        slots = []
+        for name in inputs:
+            slot = unreal.CustomInput()
+            slot.set_editor_property("input_name", name)
+            slots.append(slot)
+        made = self.node("Custom", code=text, output_type=getattr(unreal.CustomMaterialOutputType, size), inputs=slots)
+        for name, source in inputs.items():
+            node, out = source if isinstance(source, tuple) else (source, "")
+            self.join(node, out, made, name)
+        return made
+
+    def finish(self, node, out, prop):
+        if not lib.connect_material_property(node, out, prop):
+            raise RuntimeError(f"could not connect {node.get_name()} to {prop}")
+
+    def save(self):
+        lib.recompile_material(self.material)
+        return save(self.material)
+
+
+def body_material():
+    g = Graph("/Game/Monsters/M_Body", two_sided=False, used_with_skeletal_mesh=True)
+    samples = {}
+    for name, kind, default in (("Color", "SAMPLERTYPE_COLOR", "/Engine/EngineResources/WhiteSquareTexture"),
+                                ("Normal", "SAMPLERTYPE_NORMAL", "/Engine/EngineMaterials/DefaultNormal"),
+                                ("ORM", "SAMPLERTYPE_MASKS", None)):
+        samples[name] = g.node("TextureSampleParameter2D", parameter_name=name)
+        if default:
+            samples[name].set_editor_property("texture", unreal.load_asset(default))
+        samples[name].set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, kind))
+    first = next(iter(glob.glob(f"{SOURCE}/T_*_ORM.png")))
+    name = os.path.basename(first).split("_")[1]
+    samples["ORM"].set_editor_property("texture", assets.load_asset(f"/Game/Monsters/{name}/T_{name}_ORM"))
+    g.finish(samples["Color"], "RGB", P.MP_BASE_COLOR)
+    g.finish(samples["Normal"], "RGB", P.MP_NORMAL)
+    g.finish(samples["ORM"], "R", P.MP_AMBIENT_OCCLUSION)
+    g.finish(samples["ORM"], "G", P.MP_ROUGHNESS)
+    g.finish(samples["ORM"], "B", P.MP_METALLIC)
+    return g.save()
+
+
+def monster(name):
+    folder = f"/Game/Monsters/{name}"
+    files = [f"SK_{name}.fbx"] + [f"T_{name}_{kind}.png" for kind in ("Color", "Normal", "ORM")]
+    missing = [f for f in files if not os.path.exists(f"{SOURCE}/{f}")]
+    if missing:
+        unreal.log_warning(f"KAIJU skipped {name}: no {missing}")
+        return
+    maps = {kind: texture(f"T_{name}_{kind}.png", folder, kind) for kind in ("Color", "Normal", "ORM")}
+
+    options = unreal.FbxImportUI()
+    for key, value in dict(import_mesh=True, import_as_skeletal=True, import_animations=False, import_materials=False, import_textures=False,
+                           create_physics_asset=False, automated_import_should_detect_type=False,
+                           mesh_type_to_import=unreal.FBXImportType.FBXIT_SKELETAL_MESH).items():
+        options.set_editor_property(key, value)
+    skin = options.get_editor_property("skeletal_mesh_import_data")
+    skin.set_editor_property("normal_import_method", unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
+    skin.set_editor_property("import_morph_targets", False)
+    skin.set_editor_property("update_skeleton_reference_pose", True)
+    mesh = bring(f"SK_{name}.fbx", folder, options, unreal.FbxFactory())
+
+    path = f"{folder}/MI_{name}"
+    paint = assets.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(f"MI_{name}", folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    lib.set_material_instance_parent(paint, body_material())
+    for kind, image in maps.items():
+        lib.set_material_instance_texture_parameter_value(paint, kind, image)
+    # Both models are closed, and the fur has blades for either side.
+    sides = paint.get_editor_property("base_property_overrides")
+    sides.set_editor_property("override_two_sided", False)
+    paint.set_editor_property("base_property_overrides", sides)
+    lib.update_material_instance(paint)
+    save(paint)
+
+    slots = [unreal.SkeletalMaterial(material_interface=paint, material_slot_name=slot.get_editor_property("material_slot_name"))
+             for slot in mesh.get_editor_property("materials")]
+    mesh.set_editor_property("materials", slots)
+    if any(slot.get_editor_property("material_interface") != paint for slot in mesh.get_editor_property("materials")):
+        raise RuntimeError(f"{name} did not keep its material")
+    save(mesh)
+    save(mesh.get_editor_property("skeleton"))
+    box = mesh.get_bounds()
+    unreal.log(f"KAIJU {name}: {len(slots)} material, middle {box.origin}, half size {box.box_extent}")
+
+    data = assets.load_asset(f"/Game/Monsters/DA_{name}")
+    data.set_editor_property("mesh", mesh)
+    save(data)
+
+
+def sounds():
+    made = {}
+    for file in sorted(glob.glob(f"{SOURCE}/S_*.wav")):
+        name = os.path.splitext(os.path.basename(file))[0]
+        wave = bring(name + ".wav", "/Game/Sounds")
+        # Ready the moment a foot lands.
+        wave.set_editor_property("loading_behavior", unreal.SoundWaveLoadingBehavior.FORCE_INLINE)
+        save(wave)
+        made.setdefault(name.rstrip("_0123456789"), []).append(wave)
+    if not made:
+        unreal.log_warning("KAIJU skipped the sounds: none made")
+        return
+    for name, light in (("Golem", "S_Golem_Swing"), ("Fenrir", "S_Bite")):
+        data = assets.load_asset(f"/Game/Monsters/DA_{name}")
+        data.set_editor_property("step_sounds", made[f"S_{name}_Step"])
+        data.set_editor_property("light_sounds", made[light])
+        data.set_editor_property("heavy_sounds", made[f"S_{name}_Swing"])
+        save(data)
+    data = effects()
+    for key, name in (("light_hit_sounds", "S_Hit_Light"), ("heavy_hit_sounds", "S_Hit_Heavy"), ("wave_sounds", "S_Wave"),
+                      ("crash_sounds", "S_Crash"), ("down_sounds", "S_Land")):
+        data.set_editor_property(key, made[name])
+    save(data)
+
+
+def effects():
+    path = "/Game/Effects/DA_Effects"
+    if assets.does_asset_exist(path):
+        return assets.load_asset(path)
+    factory = unreal.DataAssetFactory()
+    factory.set_editor_property("data_asset_class", unreal.KaijuEffectsData)
+    return tools.create_asset("DA_Effects", "/Game/Effects", unreal.KaijuEffectsData, factory)
+
+
+def dust():
+    image = texture("T_Dust.png", "/Game/Effects", "Dust")
+
+    g = Graph("/Game/Effects/M_Dust", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True, tangent_space_normal=False,
+              translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING,
+              used_with_instanced_static_meshes=True, cast_dynamic_shadow_as_masked=False)
+    age, seed, thick, size = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.3, 0.2, 0.6, 1.0)))
+    uv = g.node("TextureCoordinate")
+
+    # Turns each square to face the camera.
+    local = g.node("PreSkinnedPosition")
+    face = g.code("return ((ResolvedView.ViewRight * (UV.x - 0.5) + ResolvedView.ViewUp * (0.5 - UV.y)) * 100.0 - Local) * Size;",
+                  3, UV=uv, Local=local, Size=size)
+    g.finish(face, "", P.MP_WORLD_POSITION_OFFSET)
+
+    # Seed picks one of the four puffs and turns it, slowly turning on.
+    spin = "float A = Seed * 41.0 + (Seed - 0.5) * Age * 1.4; float S = sin(A), C = cos(A);\n"
+    place = g.code(spin + "float2 P = UV - 0.5; P = clamp(float2(C * P.x - S * P.y, S * P.x + C * P.y) + 0.5, 0.004, 0.996);\n"
+                   "float N = floor(frac(Seed * 7.3) * 4.0); return (P + float2(fmod(N, 2.0), floor(N / 2.0))) * 0.5;", 2, UV=uv, Seed=seed, Age=age)
+    puff = g.node("TextureSample", texture=image)
+    puff.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    g.join(place, "", puff, "UVs")
+    normal = g.code(spin + "float2 T = Puff.xy * 2.0 - 1.0; T.y = -T.y; T = float2(C * T.x + S * T.y, -S * T.x + C * T.y); T.y = -T.y;\n"
+                    "// Leaning up lets the sky and a low sun behind it light the dust, the way light passes through it.\n"
+                    "return normalize(ResolvedView.ViewRight * T.x + ResolvedView.ViewUp * T.y - ResolvedView.ViewForward * 0.3 + float3(0, 0, 0.9));",
+                    3, Puff=(puff, "RGB"), Seed=seed, Age=age)
+    g.finish(normal, "", P.MP_NORMAL)
+
+    color = g.node("VectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.40, 0.35, 0.29, 1))
+    tint = g.code("return Color.rgb * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"))
+    g.finish(tint, "", P.MP_BASE_COLOR)
+    rough = g.node("Constant", r=1.0)
+    g.finish(rough, "", P.MP_ROUGHNESS)
+    shine = g.node("Constant", r=0.0)
+    g.finish(shine, "", P.MP_SPECULAR)
+
+    depth = g.node("PixelDepth")
+    # Thin parts go first as it spreads, and it never hangs right in front of the lens.
+    see = g.code("float Worn = Age * Age * 0.75; float D = saturate((Alpha - Worn) / (1.02 - Worn));\n"
+                 "return D * Thick * smoothstep(0.0, 0.05, Age) * pow(1.0 - Age, 1.2) * saturate((Depth - 600.0) / 2500.0);",
+                 1, Alpha=(puff, "A"), Age=age, Thick=thick, Depth=depth)
+    soft = g.node("DepthFade")
+    soft.set_editor_property("fade_distance_default", 250.0)
+    g.join(see, "", soft, lib.get_material_expression_input_names(soft)[0])
+    g.finish(soft, "", P.MP_OPACITY)
+    dust_material = g.save()
+
+    g = Graph("/Game/Effects/M_Grit", used_with_instanced_static_meshes=True)
+    gray = g.node("Constant3Vector", constant=unreal.LinearColor(0.11, 0.105, 0.10, 1))
+    g.finish(gray, "", P.MP_BASE_COLOR)
+    rough = g.node("Constant", r=0.95)
+    g.finish(rough, "", P.MP_ROUGHNESS)
+    grit_material = g.save()
+
+    options = unreal.FbxImportUI()
+    for key, value in dict(import_mesh=True, import_as_skeletal=False, import_materials=False, import_textures=False,
+                           automated_import_should_detect_type=False, mesh_type_to_import=unreal.FBXImportType.FBXIT_STATIC_MESH).items():
+        options.set_editor_property(key, value)
+    options.get_editor_property("static_mesh_import_data").set_editor_property("auto_generate_collision", False)
+    grit = bring("SM_Grit.obj", "/Game/Effects", options, unreal.FbxFactory())
+    grit.set_material(0, grit_material)
+    save(grit)
+
+    data = effects()
+    data.set_editor_property("dust_material", dust_material)
+    data.set_editor_property("dust_mesh", unreal.load_asset("/Engine/BasicShapes/Plane"))
+    data.set_editor_property("grit_mesh", grit)
+    data.set_editor_property("grit_material", grit_material)
+    save(data)
+
+
+for part in PARTS:
+    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust}[part]()
+unreal.log("KAIJU art ready")

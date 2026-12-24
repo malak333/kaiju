@@ -1,0 +1,94 @@
+#pragma once
+
+#include "Effects/DustBurst.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "KaijuEffects.generated.h"
+
+class AMonsterCharacter;
+class UInstancedStaticMeshComponent;
+class UKaijuEffectsData;
+class USoundAttenuation;
+class USoundBase;
+struct FBodyEvents;
+struct FKaijuHitEvent;
+
+/** Origin in centimetres, strength 0 to 1, and how many metres away it is still felt. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FKaijuShake, const FVector& /*Origin*/, double /*Strength*/, double /*Reach*/);
+
+/** Dust, sound and shake. It listens to what the rules decided and to the feet, and nothing in the rules ever reads it. */
+UCLASS()
+class KAIJU_API UKaijuEffects : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void OnWorldBeginPlay(UWorld& World) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	/** Feet landing, a body coming down, a blow being swung. */
+	void ReactToBody(const AMonsterCharacter& Monster, const FBodyEvents& Events);
+
+	FKaijuShake OnShake;
+
+	/** For tests */
+	int32 CountPuffs() const { return Puffs.Num(); }
+
+protected:
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+private:
+	struct FPuff
+	{
+		/** Metres */
+		FVector At;
+		FVector Speed;
+		float Size;
+		float Growth;
+		float Age;
+		float Life;
+		float Thickness;
+		float Seed;
+	};
+	struct FPiece
+	{
+		FVector At;
+		FVector Speed;
+		FVector Axis;
+		float Size;
+		float Spin;
+		float Turned;
+		float Age;
+		float Ground;
+	};
+
+	void ReactToHit(const FKaijuHitEvent& Event);
+	void ReactToWave(const FVector& Origin, double Radius);
+	/** Places in metres. Drift is added to every puff. */
+	void Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift = FVector::ZeroVector);
+	void Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From = 0.0);
+	void Draw();
+	UInstancedStaticMeshComponent* MakeLayer(AActor& Actor, class UStaticMesh* Mesh, class UMaterialInterface* Material, int32 Numbers);
+
+	UPROPERTY()
+	TObjectPtr<UKaijuEffectsData> Data;
+
+	UPROPERTY()
+	TObjectPtr<USoundAttenuation> Hearing;
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> PuffLayer;
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> PieceLayer;
+
+	TArray<FPuff> Puffs;
+	TArray<FPiece> Pieces;
+	int32 ShownPuffs = 0;
+	int32 ShownPieces = 0;
+	/** Where each sliding monster last left dust, in metres */
+	TMap<TWeakObjectPtr<const AMonsterCharacter>, FVector> Slides;
+	TMap<const void*, int32> LastPlayed;
+	FRandomStream Random { 4711 };
+};

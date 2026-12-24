@@ -23,6 +23,8 @@ public:
 	UFUNCTION(Exec)
 	void KaijuPlace(float X, float Y, float Yaw);
 	UFUNCTION(Exec)
+	void KaijuLight() { OnLight(); }
+	UFUNCTION(Exec)
 	void KaijuHeavy() { OnHeavy(); }
 	UFUNCTION(Exec)
 	void KaijuSwap() { OnSwap(); }
@@ -35,6 +37,18 @@ public:
 	/** Lets the game run for some seconds, saves a picture in Saved/Pictures and quits. */
 	UFUNCTION(Exec)
 	void KaijuShot(float After, const FString& Name);
+	/** The same with several pictures, Every so many seconds. */
+	UFUNCTION(Exec)
+	void KaijuSeries(float After, float Every, int32 Count, const FString& Name);
+	/** Records what the game sounds like for some seconds, saves it as a .wav in Saved/BouncedWavFiles and quits. */
+	UFUNCTION(Exec)
+	void KaijuRecord(float Seconds, const FString& Name);
+	/** Gives another command later. Put it in quotes. */
+	UFUNCTION(Exec)
+	void KaijuAfter(float Seconds, const FString& Command);
+	/** Looks from another side, in degrees, and so many times as far away. */
+	UFUNCTION(Exec)
+	void KaijuView(float Yaw, float Distance);
 
 protected:
 	virtual void SetupInputComponent() override;

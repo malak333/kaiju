@@ -108,6 +108,7 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 		return;
 	}
 	// The engine drops the rest of a long frame when a monster only turns on the spot, so it gets the frame in short parts.
+	Lived += Step;
 	const int32 Parts = FMath::CeilToInt(Step / (MaxSimulationTimeStep * 0.99));
 	for (int32 I = 0; I < Parts; ++I)
 	{
@@ -153,6 +154,14 @@ void UMonsterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSl
 		OnCrash.Broadcast(Hit.GetComponent(), FMath::Max(0.0, -(Velocity | Hit.ImpactNormal)) / Kaiju::Metre);
 	}
 	Super::HandleImpact(Hit, TimeSlice, MoveDelta);
+}
+
+void UMonsterMovementComponent::PushOut(const FVector2D& Out)
+{
+	const FVector Way(Out.GetSafeNormal(), 0.0);
+	FHitResult Hit;
+	SafeMoveUpdatedComponent(FVector(Out, 0.0) * Kaiju::Metre, UpdatedComponent->GetComponentQuat(), true, Hit);
+	Velocity -= Way * FMath::Min(0.0, Velocity | Way);
 }
 
 double UMonsterMovementComponent::GetForwardSpeed() const

@@ -18,3 +18,6 @@ Private/
 # System
 .DS_Store
 Thumbs.db
+
+# Models, textures and sounds made by Scripts/art, before Unreal imports them
+Art/Generated/

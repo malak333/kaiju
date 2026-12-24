@@ -37,7 +37,11 @@ public:
 	double GetForwardSpeed() const;
 
 	void Press(EStrikeClass Class);
+	/** Seconds this monster has lived, not counting its hit pauses. */
+	double GetLived() const { return Lived; }
 	void AddPause(double Seconds) { Fight.Pause = FMath::Max(Fight.Pause, Seconds); }
+	/** Moves it out of another body, in metres, and takes away the speed into that body. */
+	void PushOut(const FVector2D& Out);
 	void ScaleSpeed(double Share) { Velocity *= Share; }
 	void TakeHit(const FStrikeOutcome& Outcome);
 
@@ -69,6 +73,7 @@ private:
 	FMonsterFightStats FightStats;
 	FMonsterFight Fight;
 	bool bSprint = false;
+	double Lived = 0.0;
 	/** What this launch already crashed into */
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> Crashed;
 };

@@ -8,6 +8,9 @@ public class Kaiju : ModuleRules
 		PublicIncludePaths.Add(ModuleDirectory);
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
+		// Only for a test command that records what the game sounds like.
+		PrivateDependencyModuleNames.Add("AudioMixer");
+
 		// Only for a test command. The controllers themselves are read by the GameInput plugin.
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

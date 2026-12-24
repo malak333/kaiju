@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Body/PoseRules.h"
 #include "Rules/FightRules.h"
 #include "Rules/MoveRules.h"
 
@@ -10,4 +11,9 @@ namespace KaijuRoster
 	KAIJU_API FMonsterMoveStats FenrirMove();
 	KAIJU_API FMonsterFightStats GolemFight();
 	KAIJU_API FMonsterFightStats FenrirFight();
+	KAIJU_API FMonsterBodyStats GolemBody();
+	KAIJU_API FMonsterBodyStats FenrirBody();
+	/** Where the stand-in models have their joints. Scripts/art builds them to the same numbers. */
+	KAIJU_API FMonsterRig GolemRig();
+	KAIJU_API FMonsterRig FenrirRig();
 }

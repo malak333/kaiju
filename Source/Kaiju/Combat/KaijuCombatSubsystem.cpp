@@ -18,6 +18,8 @@ namespace
 	/** Anything heavier than a car is thrown less. */
 	constexpr double CarMass = 1500.0;
 	constexpr int32 MostCracks = 16;
+	/** How fast two bodies that overlap part, in m/s */
+	constexpr double FastestPush = 30.0;
 
 	struct FContact
 	{
@@ -31,6 +33,12 @@ namespace
 	{
 		const UMonsterMovementComponent& Movement = *Monster.GetMonsterMovement();
 		return Movement.GetFight().Snapshot(Movement.GetFightStats(), Monster.GetData()->Mass, Movement.GetMoveState().Gear);
+	}
+
+	/** A point on the line from its hindquarters to its chest, in metres. */
+	FVector2D Along(const AMonsterCharacter& Monster, double Distance)
+	{
+		return FVector2D(Monster.GetActorLocation() / Kaiju::Metre + Monster.GetActorForwardVector() * Distance);
 	}
 
 	bool AtSameHeight(const AMonsterCharacter& A, const AMonsterCharacter& B)
@@ -78,6 +86,8 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 		}
 	}
 
+	KeepApart(Monsters, DeltaTime);
+
 	// Look at everyone before touching anyone.
 	TArray<FContact> Contacts;
 	for (AMonsterCharacter* Attacker : Monsters)
@@ -96,9 +106,12 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 		for (AMonsterCharacter* Victim : Monsters)
 		{
 			const FVector2D ToVictim = FVector2D(Victim->GetActorLocation() - Attacker->GetActorLocation()) / Kaiju::Metre;
+			const FVector2D Middle = Along(*Attacker, 0.0);
+			const FVector2D ToTail = Along(*Victim, -Victim->GetData()->Back) - Middle;
+			const FVector2D ToFront = Along(*Victim, Victim->GetData()->Front) - Middle;
 			const double Facing = Movement.GetMoveState().Yaw;
 			if (Victim == Attacker || !AtSameHeight(*Attacker, *Victim)
-				|| !KaijuRules::Reaches(*Strike, ToVictim, Facing, Victim->GetData()->Radius) || !Movement.MarkStruck(Victim->GetUniqueID()))
+				|| !KaijuRules::ReachesBody(*Strike, ToTail, ToFront, Facing, Victim->GetData()->Radius) || !Movement.MarkStruck(Victim->GetUniqueID()))
 			{
 				continue;
 			}
@@ -130,6 +143,40 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 	}
 
 	RunWaves(DeltaTime);
+}
+
+void UKaijuCombatSubsystem::KeepApart(TConstArrayView<AMonsterCharacter*> Monsters, double Dt)
+{
+	const auto Flying = [](const AMonsterCharacter& Monster)
+	{
+		const FMonsterFight& Fight = Monster.GetMonsterMovement()->GetFight();
+		return Fight.State == EMonsterState::Launched && !Fight.bTouchedDown;
+	};
+	for (int32 I = 0; I < Monsters.Num(); ++I)
+	{
+		for (int32 J = I + 1; J < Monsters.Num(); ++J)
+		{
+			AMonsterCharacter& A = *Monsters[I];
+			AMonsterCharacter& B = *Monsters[J];
+			// A thrown body has its own rules, and has to be able to leave.
+			if (Flying(A) || Flying(B) || !AtSameHeight(A, B))
+			{
+				continue;
+			}
+			const UMonsterData& DataA = *A.GetData();
+			const UMonsterData& DataB = *B.GetData();
+			// Turning into someone shoves, it doesn't jump.
+			const FVector2D Out = KaijuRules::KeepApart(Along(A, -DataA.Back), Along(A, DataA.Front), DataA.Radius,
+				Along(B, -DataB.Back), Along(B, DataB.Front), DataB.Radius).GetClampedToMaxSize(FastestPush * Dt);
+			if (Out.IsNearlyZero(0.001))
+			{
+				continue;
+			}
+			const double ShareA = DataB.Mass / (DataA.Mass + DataB.Mass);
+			A.GetMonsterMovement()->PushOut(Out * ShareA);
+			B.GetMonsterMovement()->PushOut(-Out * (1.0 - ShareA));
+		}
+	}
 }
 
 void UKaijuCombatSubsystem::StartWave(const AMonsterCharacter& Monster, const FMonsterStrike& Strike)

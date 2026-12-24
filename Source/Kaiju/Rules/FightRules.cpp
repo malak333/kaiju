@@ -262,4 +262,16 @@ namespace KaijuRules
 		const double Towards = FMath::RadiansToDegrees(FMath::Atan2(ToVictim.Y, ToVictim.X));
 		return FMath::Abs(FMath::FindDeltaAngleDegrees(Facing, Towards)) <= Strike.HalfArc + Width;
 	}
+
+	bool ReachesBody(const FMonsterStrike& Strike, const FVector2D& ToTail, const FVector2D& ToFront, double Facing, double VictimRadius)
+	{
+		// The nearest point can be out of the arc while another part is right in front.
+		constexpr int32 Parts = 8;
+		bool bAny = Reaches(Strike, FMath::ClosestPointOnSegment2D(FVector2D::ZeroVector, ToTail, ToFront), Facing, VictimRadius);
+		for (int32 I = 0; I <= Parts && !bAny; ++I)
+		{
+			bAny = Reaches(Strike, FMath::Lerp(ToTail, ToFront, (double)I / Parts), Facing, VictimRadius);
+		}
+		return bAny;
+	}
 }

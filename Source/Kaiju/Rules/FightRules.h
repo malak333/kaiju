@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Rules/MonsterPose.h"
 #include "FightRules.generated.h"
 
 UENUM(BlueprintType)
@@ -79,12 +80,12 @@ struct KAIJU_API FMonsterStrike
 	UPROPERTY(EditAnywhere, Category = "Feel")
 	float WaveLift = 0.f;
 
-	/** How the stand-in body leans at the end of the wind-up, and at the end of the blow. */
+	/** At the end of the wind-up, and at the end of the blow. */
 	UPROPERTY(EditAnywhere, Category = "Feel")
-	FRotator WindUpPose = FRotator::ZeroRotator;
+	FMonsterPose WindUpPose;
 
 	UPROPERTY(EditAnywhere, Category = "Feel")
-	FRotator StrikePose = FRotator::ZeroRotator;
+	FMonsterPose StrikePose;
 
 	float Length() const { return WindUp + Active + Recovery; }
 	float DamageAt(int32 Gear) const { return Damage[FMath::Clamp(Gear, 0, Damage.Num() - 1)]; }
@@ -207,4 +208,7 @@ namespace KaijuRules
 
 	/** Whether a strike reaches. ToVictim is from middle to middle, in metres; Facing is in degrees. */
 	KAIJU_API bool Reaches(const FMonsterStrike& Strike, const FVector2D& ToVictim, double Facing, double VictimRadius);
+
+	/** The same for a long body, from its tail end to its front: any part of it will do. */
+	KAIJU_API bool ReachesBody(const FMonsterStrike& Strike, const FVector2D& ToTail, const FVector2D& ToFront, double Facing, double VictimRadius);
 }

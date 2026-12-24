@@ -1,4 +1,5 @@
 #include "Player/KaijuPlayerController.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "Camera/KaijuCameraManager.h"
 #include "EngineUtils.h"
 #if GAME_INPUT_SUPPORT
@@ -188,9 +189,45 @@ void AKaijuPlayerController::KaijuPadInBackground()
 
 void AKaijuPlayerController::KaijuShot(float After, const FString& Name)
 {
-	FTimerHandle Take, Leave;
-	GetWorldTimerManager().SetTimer(Take, [Name] { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Pictures") / Name + TEXT(".png"), true, false); }, After, false);
-	GetWorldTimerManager().SetTimer(Leave, [this] { ConsoleCommand(TEXT("quit")); }, After + 0.5f, false);
+	KaijuSeries(After, 1.f, 1, Name);
+}
+
+void AKaijuPlayerController::KaijuSeries(float After, float Every, int32 Count, const FString& Name)
+{
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const FString File = FPaths::ProjectSavedDir() / TEXT("Pictures") / Name + (Count > 1 ? FString::Printf(TEXT("_%02d.png"), I) : TEXT(".png"));
+		FTimerHandle Take;
+		GetWorldTimerManager().SetTimer(Take, [File] { FScreenshotRequest::RequestScreenshot(File, true, false); }, After + I * Every, false);
+	}
+	FTimerHandle Leave;
+	GetWorldTimerManager().SetTimer(Leave, FTimerDelegate::CreateWeakLambda(this, [this] { ConsoleCommand(TEXT("quit")); }), After + (Count - 1) * Every + 0.5f, false);
+}
+
+void AKaijuPlayerController::KaijuRecord(float Seconds, const FString& Name)
+{
+	UAudioMixerBlueprintLibrary::StartRecordingOutput(this, Seconds);
+	FTimerHandle Stop, Leave;
+	GetWorldTimerManager().SetTimer(Stop, FTimerDelegate::CreateWeakLambda(this, [this, Name]
+	{
+		UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, Name, FString());
+	}), Seconds, false);
+	GetWorldTimerManager().SetTimer(Leave, FTimerDelegate::CreateWeakLambda(this, [this] { ConsoleCommand(TEXT("quit")); }), Seconds + 2.f, false);
+}
+
+void AKaijuPlayerController::KaijuAfter(float Seconds, const FString& Command)
+{
+	FTimerHandle Later;
+	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Command] { ConsoleCommand(Command); }), Seconds, false);
+}
+
+void AKaijuPlayerController::KaijuView(float Yaw, float Distance)
+{
+	if (AKaijuCameraManager* Camera = Cast<AKaijuCameraManager>(PlayerCameraManager))
+	{
+		Camera->TestYaw = Yaw;
+		Camera->TestDistance = Distance;
+	}
 }
 
 void AKaijuPlayerController::OnReset()

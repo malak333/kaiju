@@ -22,4 +22,10 @@ namespace KaijuRules
 
 	/** Seconds both monsters freeze on impact: 0.05 for the lightest attack, up to 0.15 for the heaviest. */
 	KAIJU_API float HitPause(float Damage);
+
+	/**
+	 * How far A has to move so that two bodies no longer overlap, in metres; B has to move the other way. Zero if they don't touch.
+	 * Each body is a rounded bar on the ground, from its tail end to its front.
+	 */
+	KAIJU_API FVector2D KeepApart(const FVector2D& TailA, const FVector2D& FrontA, double RadiusA, const FVector2D& TailB, const FVector2D& FrontB, double RadiusB);
 }

@@ -7,8 +7,24 @@ This is an original game. Its monsters come from public-domain mythology, and it
 
 ## Where it stands
 
-Early prototype. The project compiles, and there is nothing to play yet. The first question to answer is: **does the weight
-feel right?** Movement, camera and hits come first, in gray boxes. Buildings and the city come after that.
+Early prototype, in gray boxes. You can move both monsters, hit, launch and ram on a test street. The question it is there to
+answer is: **does the weight feel right?** Breaking buildings and the city come after that.
+
+## Play it
+
+After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen and Alt+F4 quits.
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Move | WASD | Left stick |
+| Look | Mouse | Right stick |
+| Sprint | Left Shift | Right trigger |
+| Light attack | Left button | X |
+| Heavy attack | Right button | Y |
+| Change monster | Tab | View button |
+| Start over | R | |
+
+Fenrir's sprint builds through three gears. From the second one, running into Golem launches him.
 
 ## Build it
 
@@ -17,6 +33,17 @@ You need Windows, Unreal Engine 5.9, Visual Studio 2022 (17.14) C++ tools and Gi
 1. Clone the repository.
 2. Right-click `Kaiju.uproject` and choose **Generate Visual Studio project files**.
 3. Open `Kaiju.uproject` and let it compile.
+
+If Unreal is not in `E:\UE_5.9`, set the environment variable `UE` to its folder for the scripts.
+
+## Scripts
+
+- `Scripts\Play.bat` plays the prototype.
+- `Scripts\Test.bat` runs the automatic tests. `Scripts\Test.bat Kaiju.Rules` runs one group.
+- `Scripts/shoot.sh` takes a picture of the running game after a number of seconds.
+- `Scripts/make_materials.py` and `Scripts/make_content.py` make the materials, test maps and starting numbers inside Unreal.
+
+The numbers that decide how the monsters feel are in `Content/Monsters/DA_Golem` and `DA_Fenrir`.
 
 ## Rules for this repository
 

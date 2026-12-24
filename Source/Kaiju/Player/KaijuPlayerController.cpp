@@ -1,0 +1,197 @@
+#include "Player/KaijuPlayerController.h"
+#include "Camera/KaijuCameraManager.h"
+#include "EngineUtils.h"
+#include "Engine/LocalPlayer.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "KaijuUnits.h"
+#include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterData.h"
+#include "Monster/MonsterMovementComponent.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	/** Degrees per second at full stick, and degrees per mouse count. */
+	constexpr float StickYaw = 140.f;
+	constexpr float StickPitch = 80.f;
+	constexpr float MouseTurn = 0.07f;
+}
+
+AKaijuPlayerController::AKaijuPlayerController()
+{
+	PlayerCameraManagerClass = AKaijuCameraManager::StaticClass();
+}
+
+void AKaijuPlayerController::BuildInput()
+{
+	const auto Make = [this](const TCHAR* Name, EInputActionValueType Type)
+	{
+		UInputAction* Action = NewObject<UInputAction>(this, Name);
+		Action->ValueType = Type;
+		return Action;
+	};
+	Move = Make(TEXT("Move"), EInputActionValueType::Axis2D);
+	Move->AccumulationBehavior = EInputActionAccumulationBehavior::Cumulative;
+	LookStick = Make(TEXT("LookStick"), EInputActionValueType::Axis2D);
+	LookMouse = Make(TEXT("LookMouse"), EInputActionValueType::Axis2D);
+	Sprint = Make(TEXT("Sprint"), EInputActionValueType::Boolean);
+	Light = Make(TEXT("Light"), EInputActionValueType::Boolean);
+	Heavy = Make(TEXT("Heavy"), EInputActionValueType::Boolean);
+	Reset = Make(TEXT("Reset"), EInputActionValueType::Boolean);
+	Swap = Make(TEXT("Swap"), EInputActionValueType::Boolean);
+
+	Mapping = NewObject<UInputMappingContext>(this, TEXT("MonsterControls"));
+	const auto Upward = [this] { return NewObject<UInputModifierSwizzleAxis>(this); };
+	const auto Reverse = [this] { return NewObject<UInputModifierNegate>(this); };
+	const auto DeadZone = [this] { return NewObject<UInputModifierDeadZone>(this); };
+
+	// MapKey returns a reference that the next MapKey can move, so each key is finished in one statement.
+	Mapping->MapKey(Move, EKeys::W).Modifiers = { Upward() };
+	Mapping->MapKey(Move, EKeys::S).Modifiers = { Upward(), Reverse() };
+	Mapping->MapKey(Move, EKeys::A).Modifiers = { Reverse() };
+	Mapping->MapKey(Move, EKeys::D);
+	Mapping->MapKey(Move, EKeys::Gamepad_Left2D).Modifiers = { DeadZone() };
+	Mapping->MapKey(LookStick, EKeys::Gamepad_Right2D).Modifiers = { DeadZone() };
+	Mapping->MapKey(LookMouse, EKeys::Mouse2D);
+	Mapping->MapKey(Sprint, EKeys::LeftShift);
+	Mapping->MapKey(Sprint, EKeys::Gamepad_RightTrigger);
+	Mapping->MapKey(Light, EKeys::LeftMouseButton);
+	Mapping->MapKey(Light, EKeys::Gamepad_FaceButton_Left);
+	Mapping->MapKey(Heavy, EKeys::RightMouseButton);
+	Mapping->MapKey(Heavy, EKeys::Gamepad_FaceButton_Top);
+	Mapping->MapKey(Reset, EKeys::R);
+	Mapping->MapKey(Swap, EKeys::Tab);
+	Mapping->MapKey(Swap, EKeys::Gamepad_Special_Left);
+}
+
+void AKaijuPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	BuildInput();
+
+	UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(InputComponent);
+	Input->BindAction(Move, ETriggerEvent::Triggered, this, &ThisClass::OnMove);
+	Input->BindAction(LookStick, ETriggerEvent::Triggered, this, &ThisClass::OnLookStick);
+	Input->BindAction(LookMouse, ETriggerEvent::Triggered, this, &ThisClass::OnLookMouse);
+	// Every frame while held, so a monster taken over mid-sprint sprints too.
+	Input->BindAction(Sprint, ETriggerEvent::Triggered, this, &ThisClass::OnSprint);
+	Input->BindAction(Sprint, ETriggerEvent::Completed, this, &ThisClass::OnSprint);
+	Input->BindAction(Light, ETriggerEvent::Started, this, &ThisClass::OnLight);
+	Input->BindAction(Heavy, ETriggerEvent::Started, this, &ThisClass::OnHeavy);
+	Input->BindAction(Reset, ETriggerEvent::Started, this, &ThisClass::OnReset);
+	Input->BindAction(Swap, ETriggerEvent::Started, this, &ThisClass::OnSwap);
+
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		Subsystem->AddMappingContext(Mapping, 0);
+	}
+}
+
+void AKaijuPlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+	LookAhead();
+}
+
+void AKaijuPlayerController::LookAhead()
+{
+	const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn());
+	if (Monster && Monster->GetData())
+	{
+		SetControlRotation(FRotator(Monster->GetData()->Camera.RestPitch, Monster->GetActorRotation().Yaw, 0.0));
+	}
+}
+
+void AKaijuPlayerController::OnMove(const FInputActionValue& Value)
+{
+	if (APawn* Monster = GetPawn())
+	{
+		const FVector2D Stick = Value.Get<FVector2D>();
+		const FRotationMatrix View(FRotator(0.0, GetControlRotation().Yaw, 0.0));
+		Monster->AddMovementInput(View.GetUnitAxis(EAxis::X) * Stick.Y + View.GetUnitAxis(EAxis::Y) * Stick.X);
+	}
+}
+
+void AKaijuPlayerController::OnLookStick(const FInputActionValue& Value)
+{
+	const FVector2D Stick = Value.Get<FVector2D>();
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	AddYawInput(Stick.X * StickYaw * Dt);
+	AddPitchInput(Stick.Y * StickPitch * Dt);
+}
+
+void AKaijuPlayerController::OnLookMouse(const FInputActionValue& Value)
+{
+	const FVector2D Mouse = Value.Get<FVector2D>();
+	AddYawInput(Mouse.X * MouseTurn);
+	AddPitchInput(Mouse.Y * MouseTurn);
+}
+
+void AKaijuPlayerController::OnSprint(const FInputActionValue& Value)
+{
+	if (const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->GetMonsterMovement()->SetSprint(Value.Get<bool>());
+	}
+}
+
+void AKaijuPlayerController::OnLight()
+{
+	if (const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->GetMonsterMovement()->Press(EStrikeClass::Light);
+	}
+}
+
+void AKaijuPlayerController::OnHeavy()
+{
+	if (const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->GetMonsterMovement()->Press(EStrikeClass::Heavy);
+	}
+}
+
+void AKaijuPlayerController::KaijuPlace(float X, float Y, float Yaw)
+{
+	if (AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->SetActorLocation(FVector(X * Kaiju::Metre, Y * Kaiju::Metre, Monster->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+		Monster->GetMonsterMovement()->SetHeading(Yaw);
+		LookAhead();
+	}
+}
+
+void AKaijuPlayerController::KaijuHold(FName Key)
+{
+	InputKey(FInputKeyEventArgs::CreateSimulated(FKey(Key), IE_Pressed, 1));
+}
+
+void AKaijuPlayerController::KaijuShot(float After, const FString& Name)
+{
+	FTimerHandle Take, Leave;
+	GetWorldTimerManager().SetTimer(Take, [Name] { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Pictures") / Name + TEXT(".png"), true, false); }, After, false);
+	GetWorldTimerManager().SetTimer(Leave, [this] { ConsoleCommand(TEXT("quit")); }, After + 0.5f, false);
+}
+
+void AKaijuPlayerController::OnReset()
+{
+	RestartLevel();
+}
+
+void AKaijuPlayerController::OnSwap()
+{
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (!It->GetController())
+		{
+			Possess(*It);
+			return;
+		}
+	}
+}

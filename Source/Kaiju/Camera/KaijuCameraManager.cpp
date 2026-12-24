@@ -1,0 +1,114 @@
+#include "Camera/KaijuCameraManager.h"
+#include "Combat/KaijuCombatSubsystem.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "KaijuUnits.h"
+#include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterData.h"
+
+namespace
+{
+	/** Metres. Soft keeps the camera comfortably off the street, hard is never broken. */
+	constexpr double SoftClearance = 4.0;
+	constexpr double HardClearance = 1.5;
+	constexpr double LiftRate = 12.0;
+	constexpr double DropRate = 3.0;
+	/** A jump further than this in one frame is a respawn, not movement. */
+	constexpr double SnapDistance = 100.0;
+	/** The strongest shake: degrees, and metres. */
+	constexpr double ShakeTurn = 1.6;
+	constexpr double ShakeMove = 1.5;
+	constexpr double ShakeFade = 1.8;
+}
+
+void AKaijuCameraManager::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UKaijuCombatSubsystem* Combat = GetWorld()->GetSubsystem<UKaijuCombatSubsystem>())
+	{
+		Combat->OnHit.AddWeakLambda(this, [this](const FKaijuHitEvent& Event) { Shake(Event.Outcome.Damage / 150.0); });
+		Combat->OnWave.AddWeakLambda(this, [this](const FVector& Origin, double Radius)
+		{
+			Shake(0.6 * FMath::Clamp(1.5 - FVector::Dist(Origin, GetCameraLocation()) / (Radius * 2.0 * Kaiju::Metre), 0.0, 1.0));
+		});
+	}
+}
+
+void AKaijuCameraManager::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Fade.Clear();
+	Super::EndPlay(Reason);
+}
+
+void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
+{
+	const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(OutVT.Target);
+	if (!Monster || !Monster->GetData() || !PCOwner)
+	{
+		Super::UpdateViewTargetInternal(OutVT, DeltaTime);
+		return;
+	}
+
+	const FMonsterCameraStats& Stats = Monster->GetData()->Camera;
+	const FVector Feet = Monster->GetFeet();
+	if (Following != Monster || FVector::Dist(Feet, LastFeet) > SnapDistance * Kaiju::Metre)
+	{
+		Fade.Clear();
+		Following = Monster;
+		Pivot = LastFeet = Feet;
+		Lift = 0.0;
+		Fov = Stats.FieldOfView;
+		ViewPitchMin = Stats.PitchMin;
+		ViewPitchMax = Stats.PitchMax;
+		SetGameCameraCutThisFrame();
+	}
+
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		Pivot[Axis] = KaijuCamera::Follow(Pivot[Axis], LastFeet[Axis], Feet[Axis], Axis == 2 ? Stats.LagRateUp : Stats.LagRate, DeltaTime);
+	}
+	Pivot = Feet + (Pivot - Feet).GetClampedToMaxSize(Stats.LagMax * Kaiju::Metre);
+	LastFeet = Feet;
+
+	const double WantedFov = KaijuCamera::WantedFieldOfView(Stats, Monster->GetVelocity().Size2D() / Kaiju::Metre);
+	Fov = FMath::Lerp(WantedFov, Fov, FMath::Exp(-Stats.WidenRate * DeltaTime));
+
+	const FRotator Control = PCOwner->GetControlRotation();
+	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * Kaiju::Metre;
+
+	const double Ground = GroundBelow(*Monster, Camera);
+	const double WantedLift = FMath::Max(0.0, Ground + SoftClearance * Kaiju::Metre - Camera.Z);
+	Lift = FMath::Lerp(WantedLift, Lift, FMath::Exp(-(WantedLift > Lift ? LiftRate : DropRate) * DeltaTime));
+	Camera.Z = FMath::Max(Camera.Z + Lift, Ground + HardClearance * Kaiju::Metre);
+
+	Shaking = FMath::Max(0.0, Shaking - ShakeFade * DeltaTime);
+	ShakeTime += DeltaTime;
+	const double Now = Shaking * Shaking;
+	const auto Noise = [this](double Row) { return (double)FMath::PerlinNoise1D((float)(ShakeTime * 14.0 + Row * 37.0)); };
+	Camera += FVector(Noise(1), Noise(2), FMath::Abs(Noise(3))) * Now * ShakeMove * Kaiju::Metre;
+
+	Fade.Update(*Monster, Camera, DeltaTime);
+
+	OutVT.POV.Location = Camera;
+	OutVT.POV.Rotation = FRotator(Pitch + Noise(4) * Now * ShakeTurn, Control.Yaw + Noise(5) * Now * ShakeTurn, Noise(6) * Now * ShakeTurn);
+	OutVT.POV.FOV = Fov;
+	// The field of view above is meant for 16:9. The engine assumes 4:3 unless told.
+	OutVT.POV.AspectRatio = 16.f / 9.f;
+	OutVT.POV.PerspectiveNearClipPlane = 50.f;
+}
+
+double AKaijuCameraManager::GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const
+{
+	const double FeetZ = Monster.GetFeet().Z;
+	const FVector From(Camera.X, Camera.Y, FeetZ + Monster.GetData()->Height * 0.6 * Kaiju::Metre);
+	const FVector To(Camera.X, Camera.Y, FeetZ - 100.0 * Kaiju::Metre);
+
+	// Buildings have their own type, so a roof never counts as ground.
+	FCollisionObjectQueryParams Types(ECC_WorldStatic);
+	Types.AddObjectTypesToQuery(ECC_Rubble);
+	FHitResult Hit;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(KaijuCameraGround), false, &Monster);
+	const bool bFound = GetWorld()->SweepSingleByObjectType(Hit, From, To, FQuat::Identity, Types, FCollisionShape::MakeSphere(100.f), Params);
+	return bFound && !Hit.bStartPenetrating ? Hit.ImpactPoint.Z : FeetZ;
+}

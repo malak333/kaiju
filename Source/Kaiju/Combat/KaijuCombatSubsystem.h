@@ -1,0 +1,59 @@
+#pragma once
+
+#include "Rules/FightRules.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "KaijuCombatSubsystem.generated.h"
+
+class AMonsterCharacter;
+
+/** Something that landed, for anything that only shows it: sound, dust, camera, HUD. */
+struct FKaijuHitEvent
+{
+	TWeakObjectPtr<const AMonsterCharacter> Attacker;
+	TWeakObjectPtr<const AMonsterCharacter> Victim;
+	FStrikeOutcome Outcome;
+	/** A crash into something solid has no attacker. */
+	bool bCrash = false;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FKaijuHit, const FKaijuHitEvent&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FKaijuWave, const FVector& /*Origin, cm*/, double /*Radius, m*/);
+
+/**
+ * The only place where hits happen. It runs once per frame after both monsters have moved, looks at everyone first and only
+ * then applies anything, so two blows at the same moment always trade.
+ */
+UCLASS()
+class KAIJU_API UKaijuCombatSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	/** Watches a monster for crashes. Called when it spawns. */
+	void Join(AMonsterCharacter& Monster);
+
+	FKaijuHit OnHit;
+	FKaijuWave OnWave;
+
+private:
+	/** A ring that runs along the street and throws cars up as it passes. It never hurts anyone. */
+	struct FWave
+	{
+		FVector Origin;
+		double Radius;
+		double Lift;
+		double Time = 0.0;
+		TArray<TWeakObjectPtr<UPrimitiveComponent>> Ahead;
+	};
+
+	void StartWave(const AMonsterCharacter& Monster, const FMonsterStrike& Strike);
+	void RunWaves(double Dt);
+	void CrackStreet(const FVector& Origin, double Radius);
+
+	TArray<FWave> Waves;
+	TArray<TWeakObjectPtr<AActor>> Cracks;
+	int32 NextSeed = 1;
+};

@@ -1,0 +1,221 @@
+#include "Combat/KaijuCombatSubsystem.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "KaijuUnits.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterData.h"
+#include "Monster/MonsterMovementComponent.h"
+#include "Rules/HitRules.h"
+
+namespace
+{
+	/** m/s */
+	constexpr double WaveSpeed = 150.0;
+	/** Anything heavier than a car is thrown less. */
+	constexpr double CarMass = 1500.0;
+	constexpr int32 MostCracks = 16;
+
+	struct FContact
+	{
+		AMonsterCharacter* Attacker;
+		AMonsterCharacter* Victim;
+		const FMonsterStrike* Strike;
+		FStrikeOutcome Outcome;
+	};
+
+	FFighter SnapshotOf(const AMonsterCharacter& Monster)
+	{
+		const UMonsterMovementComponent& Movement = *Monster.GetMonsterMovement();
+		return Movement.GetFight().Snapshot(Movement.GetFightStats(), Monster.GetData()->Mass, Movement.GetMoveState().Gear);
+	}
+
+	bool AtSameHeight(const AMonsterCharacter& A, const AMonsterCharacter& B)
+	{
+		const double Between = (B.GetFeet().Z - A.GetFeet().Z) / Kaiju::Metre;
+		return Between < A.GetData()->Height && -Between < B.GetData()->Height;
+	}
+}
+
+TStatId UKaijuCombatSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UKaijuCombatSubsystem, STATGROUP_Tickables);
+}
+
+void UKaijuCombatSubsystem::Join(AMonsterCharacter& Monster)
+{
+	Monster.GetMonsterMovement()->OnCrash.AddWeakLambda(this, [this, Who = TWeakObjectPtr<AMonsterCharacter>(&Monster)](UPrimitiveComponent*, double Speed)
+	{
+		if (!Who.IsValid())
+		{
+			return;
+		}
+		FKaijuHitEvent Event;
+		Event.Victim = Who;
+		Event.bCrash = true;
+		Event.Outcome.Damage = KaijuRules::CrashDamage(Speed);
+		if (Event.Outcome.Damage > 0.0)
+		{
+			Who->Hurt(Event.Outcome.Damage);
+			OnHit.Broadcast(Event);
+		}
+	});
+}
+
+void UKaijuCombatSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	TArray<AMonsterCharacter*> Monsters;
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->GetData())
+		{
+			Monsters.Add(*It);
+		}
+	}
+
+	// Look at everyone before touching anyone.
+	TArray<FContact> Contacts;
+	for (AMonsterCharacter* Attacker : Monsters)
+	{
+		UMonsterMovementComponent& Movement = *Attacker->GetMonsterMovement();
+		const FMonsterStrike* Strike = Movement.GetFight().Strike(Movement.GetFightStats());
+		const bool bWave = Movement.TakeWave();
+		if (!Movement.TakeStriking() || !Strike)
+		{
+			continue;
+		}
+		if (bWave)
+		{
+			StartWave(*Attacker, *Strike);
+		}
+		for (AMonsterCharacter* Victim : Monsters)
+		{
+			const FVector2D ToVictim = FVector2D(Victim->GetActorLocation() - Attacker->GetActorLocation()) / Kaiju::Metre;
+			const double Facing = Movement.GetMoveState().Yaw;
+			if (Victim == Attacker || !AtSameHeight(*Attacker, *Victim)
+				|| !KaijuRules::Reaches(*Strike, ToVictim, Facing, Victim->GetData()->Radius) || !Movement.MarkStruck(Victim->GetUniqueID()))
+			{
+				continue;
+			}
+			const FVector2D Forward(FRotator(0.0, Facing, 0.0).Vector());
+			const FVector2D Direction = (ToVictim.GetSafeNormal() + Forward).GetSafeNormal();
+			const double Run = FMath::Max3(Movement.GetFight().RunSpeed, Movement.GetForwardSpeed(), (double)Strike->LungeSpeed);
+			const double Speed = Strike->Speed + Strike->RunningShare * Run;
+			Contacts.Add({ Attacker, Victim, Strike,
+				KaijuRules::ResolveStrike(SnapshotOf(*Attacker), SnapshotOf(*Victim), *Strike, Speed, Direction.IsZero() ? Forward : Direction) });
+		}
+	}
+
+	for (const FContact& Contact : Contacts)
+	{
+		Contact.Attacker->GetMonsterMovement()->ScaleSpeed(Contact.Strike->SpeedKept);
+	}
+	for (const FContact& Contact : Contacts)
+	{
+		Contact.Victim->Hurt(Contact.Outcome.Damage);
+		Contact.Victim->GetMonsterMovement()->TakeHit(Contact.Outcome);
+		Contact.Victim->GetMonsterMovement()->AddPause(Contact.Outcome.Pause);
+		Contact.Attacker->GetMonsterMovement()->AddPause(Contact.Outcome.Pause);
+
+		FKaijuHitEvent Event;
+		Event.Attacker = Contact.Attacker;
+		Event.Victim = Contact.Victim;
+		Event.Outcome = Contact.Outcome;
+		OnHit.Broadcast(Event);
+	}
+
+	RunWaves(DeltaTime);
+}
+
+void UKaijuCombatSubsystem::StartWave(const AMonsterCharacter& Monster, const FMonsterStrike& Strike)
+{
+	FWave Wave;
+	Wave.Origin = Monster.GetFeet() + Monster.GetActorForwardVector() * Strike.Reach * 0.5 * Kaiju::Metre;
+	Wave.Radius = Strike.WaveRadius;
+	Wave.Lift = Strike.WaveLift;
+
+	TArray<FOverlapResult> Near;
+	GetWorld()->OverlapMultiByObjectType(Near, Wave.Origin, FQuat::Identity, FCollisionObjectQueryParams(ECC_PhysicsBody),
+		FCollisionShape::MakeSphere(Wave.Radius * Kaiju::Metre));
+	for (const FOverlapResult& Overlap : Near)
+	{
+		if (Overlap.GetComponent() && Overlap.GetComponent()->IsSimulatingPhysics())
+		{
+			Wave.Ahead.AddUnique(Overlap.GetComponent());
+		}
+	}
+	CrackStreet(Wave.Origin, Wave.Radius * 0.25);
+	OnWave.Broadcast(Wave.Origin, Wave.Radius);
+	Waves.Add(MoveTemp(Wave));
+}
+
+void UKaijuCombatSubsystem::RunWaves(double Dt)
+{
+	for (FWave& Wave : Waves)
+	{
+		Wave.Time += Dt;
+		for (int32 I = Wave.Ahead.Num() - 1; I >= 0; --I)
+		{
+			UPrimitiveComponent* Thing = Wave.Ahead[I].Get();
+			const FVector Out = Thing ? Thing->GetComponentLocation() - Wave.Origin : FVector::ZeroVector;
+			const double Distance = Out.Size2D() / Kaiju::Metre;
+			if (Thing && Distance > Wave.Time * WaveSpeed)
+			{
+				continue;
+			}
+			if (Thing)
+			{
+				const double Fade = FMath::Clamp(1.0 - Distance / Wave.Radius, 0.0, 1.0);
+				const double Heavy = FMath::Clamp(FMath::Pow(CarMass / FMath::Max(1.0, (double)Thing->GetMass()), 0.25), 0.5, 1.0);
+				const FVector Throw = (FVector::UpVector + Out.GetSafeNormal2D() / 3.0) * Wave.Lift * Fade * Heavy * Kaiju::Metre;
+				Thing->WakeRigidBody();
+				Thing->AddImpulse(Throw, NAME_None, true);
+				Thing->AddAngularImpulseInRadians(FRandomStream(NextSeed++).VRand() * 1.5 * Fade, NAME_None, true);
+			}
+			Wave.Ahead.RemoveAtSwap(I);
+		}
+	}
+	Waves.RemoveAll([](const FWave& Wave) { return Wave.Ahead.IsEmpty(); });
+}
+
+void UKaijuCombatSubsystem::CrackStreet(const FVector& Origin, double Radius)
+{
+	if (IsRunningDedicatedServer())
+	{
+		return;
+	}
+	if (Cracks.Num() >= MostCracks)
+	{
+		if (AActor* Oldest = Cracks[0].Get())
+		{
+			Oldest->Destroy();
+		}
+		Cracks.RemoveAt(0);
+	}
+
+	// Dark splinters running outwards: a stand-in until there are real street materials.
+	AActor* Actor = GetWorld()->SpawnActor<AActor>();
+	UInstancedStaticMeshComponent* Lines = NewObject<UInstancedStaticMeshComponent>(Actor);
+	Actor->SetRootComponent(Lines);
+	Lines->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), Lines);
+	Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.01f, 0.01f, 0.01f));
+	Lines->SetMaterial(0, Paint);
+	Lines->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lines->SetWorldLocation(Origin);
+	Lines->RegisterComponent();
+
+	FRandomStream Random(NextSeed++);
+	for (int32 I = 0; I < 14; ++I)
+	{
+		const FRotator Way(0.0, I * 360.0 / 14.0 + Random.FRandRange(-10.f, 10.f), 0.0);
+		const double Length = Radius * Random.FRandRange(0.5f, 1.f);
+		Lines->AddInstance(FTransform(Way, Way.Vector() * Length * 0.5 * Kaiju::Metre, FVector(Length, Random.FRandRange(0.3f, 0.9f), 0.04)));
+	}
+	Cracks.Add(Actor);
+}

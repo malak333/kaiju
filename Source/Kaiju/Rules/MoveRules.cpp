@@ -7,8 +7,8 @@ namespace
 	/** Gears only fill with the stick pushed at least this far, and while running this close to straight. */
 	constexpr double GearStick = 0.6;
 	constexpr double GearStraight = 40.0;
-	/** Below this speed a sharp turn costs nothing. */
-	constexpr double SharpTurnMinSpeed = 15.0;
+	/** Below this speed a sharp turn costs nothing, but gears run down: standing against a wall is not sprinting. */
+	constexpr double RunningSpeed = 15.0;
 
 	double Approach(double From, double To, double Step)
 	{
@@ -52,7 +52,7 @@ namespace
 
 		const double Speed = State.Velocity.Size();
 		State.SharpTurnRest = FMath::Max(0.0, State.SharpTurnRest - Dt);
-		if (State.Gear > 0 && Speed > SharpTurnMinSpeed && FMath::Abs(Off) > Stats.SharpTurn)
+		if (State.Gear > 0 && Speed > RunningSpeed && FMath::Abs(Off) > Stats.SharpTurn)
 		{
 			State.SharpTurnFor += Dt;
 			if (State.SharpTurnFor >= Stats.SharpTurnTime && State.SharpTurnRest <= 0.0)
@@ -67,7 +67,7 @@ namespace
 			State.SharpTurnFor = 0.0;
 		}
 
-		if (Input.bSprint && Push > GearStick)
+		if (Input.bSprint && Push > GearStick && (State.Gear == 0 || Speed >= RunningSpeed))
 		{
 			State.CoastFor = 0.0;
 			if (State.Gear < Stats.TopGear() && FMath::Abs(Off) < GearStraight && Speed >= Stats.GearSpeeds[State.Gear] * Stats.GearNeeds)

@@ -11,7 +11,25 @@ UENUM(BlueprintType)
 enum class EHitReaction : uint8 { None, Flinch, Shove, Launch };
 
 UENUM(BlueprintType)
-enum class EMonsterState : uint8 { Free, Attacking, Flinching, Shoved, Launched, GettingUp, Pinned };
+enum class EMonsterState : uint8 { Free, Attacking, Flinching, Shoved, Launched, GettingUp, Pinned, Fallen };
+
+/** The seven moves, by the button that starts them. What each one does is the monster's own. */
+UENUM(BlueprintType)
+enum class EMonsterMove : uint8
+{
+	Light,
+	Heavy,
+	/** Brace, Sidestep */
+	Guard,
+	/** Hurl, Drag */
+	Grab,
+	/** Avalanche, Wall kick */
+	Travel,
+	/** Rebuild, Pounce */
+	Signature,
+	/** Landslide, Unchained */
+	Ultimate
+};
 
 /** One blow. A light attack is several in a row, a heavy is one. Metres, m/s, seconds and degrees. */
 USTRUCT(BlueprintType)
@@ -208,8 +226,11 @@ struct KAIJU_API FMonsterFight
 	void TakeHit(const FMonsterFightStats& Stats, const FStrikeOutcome& Outcome);
 	/** A building came down on it. False if it is still protected from the last one. */
 	bool Pin(const FMonsterFightStats& Stats);
+	/** Out of health: down and helpless until Rise. */
+	void Fall();
+	void Rise(const FMonsterFightStats& Stats);
 	/** On the ground and unable to do anything */
-	bool IsDown() const { return State == EMonsterState::Launched || State == EMonsterState::GettingUp || State == EMonsterState::Pinned; }
+	bool IsDown() const { return State == EMonsterState::Launched || State == EMonsterState::GettingUp || State == EMonsterState::Pinned || State == EMonsterState::Fallen; }
 
 private:
 	bool ChainWaits(const FMonsterFightStats& Stats) const;

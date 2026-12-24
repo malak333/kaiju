@@ -161,6 +161,11 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 		}
 		break;
 
+	case EMonsterState::Fallen:
+		StateTime += Dt;
+		Waiting.Reset();
+		break;
+
 	case EMonsterState::Pinned:
 		StateTime -= Dt + Mashed * Stats.MashGain;
 		Mashed = 0;
@@ -181,7 +186,7 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 
 bool FMonsterFight::Pin(const FMonsterFightStats& Stats)
 {
-	if (CrushSafeTime > 0.0 || State == EMonsterState::Pinned)
+	if (CrushSafeTime > 0.0 || State == EMonsterState::Pinned || State == EMonsterState::Fallen)
 	{
 		return false;
 	}
@@ -192,6 +197,26 @@ bool FMonsterFight::Pin(const FMonsterFightStats& Stats)
 	bWave = false;
 	Waiting.Reset();
 	return true;
+}
+
+void FMonsterFight::Fall()
+{
+	State = EMonsterState::Fallen;
+	StateTime = 0.0;
+	Pause = 0.0;
+	bStriking = false;
+	bWave = false;
+	Waiting.Reset();
+}
+
+void FMonsterFight::Rise(const FMonsterFightStats& Stats)
+{
+	if (State == EMonsterState::Fallen)
+	{
+		State = EMonsterState::GettingUp;
+		StateTime = Stats.GetUpTime;
+		CrushSafeTime = Stats.GetUpTime + Stats.CrushSafeTime;
+	}
 }
 
 bool FMonsterFight::ChainWaits(const FMonsterFightStats& Stats) const
@@ -248,7 +273,8 @@ namespace KaijuRules
 		Outcome.bDropsGears = bHeavy;
 
 		// Someone already flying or getting up is hurt, but never juggled.
-		if (Victim.State == EMonsterState::Launched || Victim.State == EMonsterState::GettingUp || Victim.State == EMonsterState::Pinned)
+		if (Victim.State == EMonsterState::Launched || Victim.State == EMonsterState::GettingUp || Victim.State == EMonsterState::Pinned
+			|| Victim.State == EMonsterState::Fallen)
 		{
 			return Outcome;
 		}

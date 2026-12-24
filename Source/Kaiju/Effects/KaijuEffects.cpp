@@ -17,40 +17,40 @@
 
 namespace
 {
-	constexpr int32 MostPuffs = 500;
-	constexpr int32 MostPieces = 400;
+	constexpr int32 MostPuffs = 900;
+	constexpr int32 MostPieces = 500;
 	/** Air stops dust quickly: share of its speed lost per second. */
 	constexpr double DustDrag = 2.2;
 	constexpr double PieceLife = 4.0;
 	constexpr double PieceGravity = 24.5;
 	constexpr double SlideStep = 5.0;
+}
 
-	FDustBurst MakeBurst(int32 Puffs, float Size, float Growth, float Radius, float Speed, float Rise, float Life, float Thickness, int32 Pieces, float PieceSize, float PieceSpeed)
-	{
-		FDustBurst Out;
-		Out.Puffs = Puffs;
-		Out.Size = Size;
-		Out.Growth = Growth;
-		Out.Radius = Radius;
-		Out.Speed = Speed;
-		Out.Rise = Rise;
-		Out.Life = Life;
-		Out.Thickness = Thickness;
-		Out.Pieces = Pieces;
-		Out.PieceSize = PieceSize;
-		Out.PieceSpeed = PieceSpeed;
-		return Out;
-	}
+FDustBurst FDustBurst::Make(int32 Puffs, float Size, float Growth, float Radius, float Speed, float Rise, float Life, float Thickness, int32 Pieces, float PieceSize, float PieceSpeed)
+{
+	FDustBurst Out;
+	Out.Puffs = Puffs;
+	Out.Size = Size;
+	Out.Growth = Growth;
+	Out.Radius = Radius;
+	Out.Speed = Speed;
+	Out.Rise = Rise;
+	Out.Life = Life;
+	Out.Thickness = Thickness;
+	Out.Pieces = Pieces;
+	Out.PieceSize = PieceSize;
+	Out.PieceSpeed = PieceSpeed;
+	return Out;
 }
 
 UKaijuEffectsData::UKaijuEffectsData()
 {
-	LightHit = MakeBurst(8, 4.f, 2.5f, 2.f, 12.f, 2.f, 1.1f, 0.4f, 12, 0.5f, 18.f);
-	HeavyHit = MakeBurst(20, 7.f, 3.f, 4.f, 26.f, 6.f, 2.2f, 0.55f, 40, 0.8f, 32.f);
-	Wave = MakeBurst(44, 9.f, 3.f, 12.f, 46.f, 3.f, 3.2f, 0.5f, 40, 0.8f, 26.f);
-	Crash = MakeBurst(30, 9.f, 3.f, 8.f, 24.f, 8.f, 3.5f, 0.65f, 50, 1.2f, 26.f);
-	Down = MakeBurst(26, 7.f, 3.f, 8.f, 24.f, 4.f, 2.8f, 0.55f, 24, 0.8f, 20.f);
-	Slide = MakeBurst(3, 5.f, 3.f, 5.f, 6.f, 4.f, 2.2f, 0.45f, 3, 0.6f, 12.f);
+	LightHit = FDustBurst::Make(8, 4.f, 2.5f, 2.f, 12.f, 2.f, 1.1f, 0.4f, 12, 0.5f, 18.f);
+	HeavyHit = FDustBurst::Make(20, 7.f, 3.f, 4.f, 26.f, 6.f, 2.2f, 0.55f, 40, 0.8f, 32.f);
+	Wave = FDustBurst::Make(44, 9.f, 3.f, 12.f, 46.f, 3.f, 3.2f, 0.5f, 40, 0.8f, 26.f);
+	Crash = FDustBurst::Make(30, 9.f, 3.f, 8.f, 24.f, 8.f, 3.5f, 0.65f, 50, 1.2f, 26.f);
+	Down = FDustBurst::Make(26, 7.f, 3.f, 8.f, 24.f, 4.f, 2.8f, 0.55f, 24, 0.8f, 20.f);
+	Slide = FDustBurst::Make(3, 5.f, 3.f, 5.f, 6.f, 4.f, 2.2f, 0.45f, 3, 0.6f, 12.f);
 }
 
 bool UKaijuEffects::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -148,6 +148,11 @@ void UKaijuEffects::ReactToHit(const FKaijuHitEvent& Event)
 	}
 	FVector At = Victim->GetActorLocation() / Kaiju::Metre;
 	OnShake.Broadcast(At * Kaiju::Metre, Event.Outcome.Damage / 150.0, 600.0);
+	if (Event.bCrushed)
+	{
+		// The building itself makes the dust and the noise.
+		return;
+	}
 	if (Event.bCrash)
 	{
 		const double Hard = FMath::Clamp(Event.Outcome.Damage / 90.0, 0.4, 1.0);
@@ -193,6 +198,7 @@ void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Stre
 		Puff.Life = Dust.Life * Random.FRandRange(0.7f, 1.2f);
 		Puff.Thickness = Dust.Thickness * Random.FRandRange(0.7f, 1.f) * FMath::Lerp(0.6, 1.0, Strength);
 		Puff.Seed = Random.FRand();
+		Puff.Shade = Dust.Shade;
 	}
 	const int32 Grit = FMath::CeilToInt(Dust.Pieces * Strength);
 	double Street = At.Z;
@@ -222,19 +228,32 @@ void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Stre
 	Pieces.RemoveAt(0, FMath::Max(0, Pieces.Num() - MostPieces));
 }
 
-void UKaijuEffects::Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From)
+USoundBase* UKaijuEffects::Pick(const TArray<TObjectPtr<USoundBase>>& Sounds)
 {
 	if (Sounds.IsEmpty())
 	{
-		return;
+		return nullptr;
 	}
-	// Never the same one twice in a row.
 	int32& Last = LastPlayed.FindOrAdd(&Sounds, INDEX_NONE);
-	int32 Pick = Random.RandHelper(Sounds.Num());
-	Pick = Pick == Last ? (Pick + 1) % Sounds.Num() : Pick;
-	Last = Pick;
-	UGameplayStatics::PlaySoundAtLocation(this, Sounds[Pick], At * Kaiju::Metre, FRotator::ZeroRotator, Volume * Random.FRandRange(0.88f, 1.f),
-		Random.FRandRange(0.94f, 1.05f), From, Hearing);
+	int32 Next = Random.RandHelper(Sounds.Num());
+	Next = Next == Last ? (Next + 1) % Sounds.Num() : Next;
+	Last = Next;
+	return Sounds[Next];
+}
+
+void UKaijuEffects::Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From)
+{
+	if (USoundBase* Sound = Pick(Sounds))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, At * Kaiju::Metre, FRotator::ZeroRotator, Volume * Random.FRandRange(0.88f, 1.f),
+			Random.FRandRange(0.94f, 1.05f), From, Hearing);
+	}
+}
+
+UAudioComponent* UKaijuEffects::Start(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume)
+{
+	USoundBase* Sound = Pick(Sounds);
+	return Sound ? UGameplayStatics::SpawnSoundAtLocation(this, Sound, At * Kaiju::Metre, FRotator::ZeroRotator, Volume, Random.FRandRange(0.94f, 1.05f), 0.f, Hearing) : nullptr;
 }
 
 void UKaijuEffects::Tick(float DeltaTime)
@@ -294,7 +313,7 @@ void UKaijuEffects::Draw()
 		USceneComponent* Middle = NewObject<USceneComponent>(Actor);
 		Actor->SetRootComponent(Middle);
 		Middle->RegisterComponent();
-		PuffLayer = MakeLayer(*Actor, Data->DustMesh, Data->DustMaterial, 4);
+		PuffLayer = MakeLayer(*Actor, Data->DustMesh, Data->DustMaterial, 5);
 		PuffLayer->SetCastShadow(false);
 		// The material turns each square to the camera, which can take it outside its own bounds.
 		PuffLayer->SetBoundsScale(2.f);
@@ -336,7 +355,7 @@ void UKaijuEffects::Draw()
 	for (int32 I = 0; I < Puffs.Num(); ++I)
 	{
 		const FPuff& Puff = Puffs[I];
-		const float Numbers[] = { Puff.Age / Puff.Life, Puff.Seed, Puff.Thickness, (float)Places[I].GetScale3D().X };
+		const float Numbers[] = { Puff.Age / Puff.Life, Puff.Seed, Puff.Thickness, (float)Places[I].GetScale3D().X, Puff.Shade };
 		PuffLayer->SetCustomData(I, Numbers, false);
 	}
 

@@ -51,6 +51,14 @@ public:
 	double GetForwardSpeed() const;
 
 	void Press(EStrikeClass Class);
+	/** A button goes down, and comes up again. */
+	void PressMove(EMonsterMove Move);
+	void ReleaseMove(EMonsterMove Move);
+	/** Nothing moves it and nothing it is told counts, before a fight and after it. */
+	void SetHalted(bool bInHalted) { bHalted = bInHalted; }
+	bool IsHalted() const { return bHalted; }
+	void Fall();
+	void Rise() { Fight.Rise(FightStats); }
 	/** Seconds this monster has lived, not counting its hit pauses. */
 	double GetLived() const { return Lived; }
 	void AddPause(double Seconds) { Fight.Pause = FMath::Max(Fight.Pause, Seconds); }
@@ -90,6 +98,7 @@ private:
 	FMonsterFightStats FightStats;
 	FMonsterFight Fight;
 	bool bSprint = false;
+	bool bHalted = false;
 	double Lived = 0.0;
 	/** Looks where this step leads and breaks through whatever gives way, before the engine stops the monster at the wall. */
 	void BreakThrough(double Dt);

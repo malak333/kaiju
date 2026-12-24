@@ -8,12 +8,19 @@
 			"Name": "Kaiju",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "KaijuEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
 		{ "Name": "EnhancedInput", "Enabled": true },
 		{ "Name": "GameInputWindows", "Enabled": true, "PlatformAllowList": [ "Win64" ] },
 		{ "Name": "GeometryCollectionPlugin", "Enabled": true },
+		{ "Name": "Fracture", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "PlanarCut", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "EditorScriptingUtilities", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "ModelingToolsEditorMode", "Enabled": true, "TargetAllowList": [ "Editor" ] },

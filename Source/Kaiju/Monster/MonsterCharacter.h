@@ -29,7 +29,18 @@ public:
 	void StandOn(const AActor& Thing);
 
 	double GetHealth() const { return Health; }
+	double GetHealthShare() const;
 	void Hurt(double Damage) { Health = FMath::Max(0.0, Health - Damage); }
+	void Heal(double Points);
+
+	/** 0 to 1. The ultimate needs a full one. */
+	double GetUltimate() const { return Ultimate; }
+	void SetUltimate(double Share) { Ultimate = FMath::Clamp(Share, 0.0, 1.0); }
+
+	/** Out of health. Whoever runs the match decides whether it gets up again, and with how much. */
+	void Fall();
+	void Rise(double HealthShare);
+	bool IsEnraged() const { return bEnraged; }
 
 	virtual void UnPossessed() override;
 	/** Puts it back where it started instead of losing it. */
@@ -39,6 +50,8 @@ private:
 	void ApplyData(UMonsterData& InData);
 
 	double Health = 0.0;
+	double Ultimate = 0.0;
+	bool bEnraged = false;
 	FTransform Home;
 
 	/** The visible body. It walks, leans and tumbles; the capsule stays upright. */

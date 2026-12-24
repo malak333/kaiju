@@ -21,3 +21,7 @@ Thumbs.db
 
 # Models, textures and sounds made by Scripts/art, before Unreal imports them
 Art/Generated/
+
+# Python leftovers
+__pycache__/
+*.tmp

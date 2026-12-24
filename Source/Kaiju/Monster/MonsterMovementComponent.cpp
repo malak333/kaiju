@@ -81,7 +81,7 @@ void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bo
 
 	const FMonsterStrike* Strike = Fight.Strike(FightStats);
 	FMonsterMoveInput Input;
-	Input.Stick = FVector2D(Acceleration) / GetMaxAcceleration() * (Strike ? Strike->Steering : 1.f);
+	Input.Stick = bHalted ? FVector2D::ZeroVector : FVector2D(Acceleration) / GetMaxAcceleration() * (Strike ? Strike->Steering : 1.f);
 	Input.bSprint = bSprint;
 	Input.bOnRubble = IsOnRubble();
 
@@ -275,8 +275,32 @@ double UMonsterMovementComponent::GetForwardSpeed() const
 	return (Velocity | FRotator(0.0, State.Yaw, 0.0).Vector()) / Kaiju::Metre;
 }
 
+void UMonsterMovementComponent::Fall()
+{
+	Fight.Fall();
+	State.Gear = 0;
+	State.GearFill = 0.0;
+	Velocity = FVector(0.0, 0.0, Velocity.Z);
+}
+
+void UMonsterMovementComponent::PressMove(EMonsterMove Move)
+{
+	if (Move == EMonsterMove::Light || Move == EMonsterMove::Heavy)
+	{
+		Press(Move == EMonsterMove::Light ? EStrikeClass::Light : EStrikeClass::Heavy);
+	}
+}
+
+void UMonsterMovementComponent::ReleaseMove(EMonsterMove Move)
+{
+}
+
 void UMonsterMovementComponent::Press(EStrikeClass Class)
 {
+	if (bHalted)
+	{
+		return;
+	}
 	Fight.Press(Class, FMath::Max(0.0, GetForwardSpeed()), State.Gear);
 }
 

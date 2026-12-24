@@ -1,0 +1,341 @@
+#include "City/KaijuCityEffects.h"
+#include "City/BuildingData.h"
+#include "City/CityData.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
+#include "Components/AudioComponent.h"
+#include "Components/DecalComponent.h"
+#include "Effects/KaijuEffects.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "GeometryCollection/GeometryCollectionActor.h"
+#include "GeometryCollection/GeometryCollectionComponent.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
+#include "KaijuUnits.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterMovementComponent.h"
+
+namespace
+{
+	/** Pieces lie there this long, then sink into the street. Seconds. */
+	constexpr double DebrisLife = 6.0;
+	constexpr double SinkTime = 1.6;
+	constexpr int32 MostDebris = 5;
+	/** m/s the pieces start with at most */
+	constexpr double FastestDebris = 38.0;
+	constexpr int32 MostSmokes = 10;
+	constexpr double SmokeEvery = 0.4;
+	/** A run this fast blows out windows this near. */
+	constexpr double GlassSpeed = 45.0;
+	constexpr double GlassReach = 20.0;
+
+	double SizeOf(EBuildingClass Class) { return Class == EBuildingClass::Weak ? 0.45 : Class == EBuildingClass::Medium ? 0.75 : 1.0; }
+}
+
+bool UKaijuCityEffects::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+TStatId UKaijuCityEffects::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UKaijuCityEffects, STATGROUP_Tickables);
+}
+
+void UKaijuCityEffects::OnWorldBeginPlay(UWorld& World)
+{
+	Super::OnWorldBeginPlay(World);
+	Effects = World.GetSubsystem<UKaijuEffects>();
+	if (UKaijuCitySubsystem* City = World.GetSubsystem<UKaijuCitySubsystem>())
+	{
+		Data = &City->GetData();
+		City->OnNews.AddUObject(this, &UKaijuCityEffects::React);
+	}
+}
+
+void UKaijuCityEffects::React(const FCityEvent& Event)
+{
+	if (!Effects || !Data)
+	{
+		return;
+	}
+	const FVector Way(Event.Direction, 0.0);
+	const ADestructibleBuilding* Building = Event.Building.Get();
+	if (!Building)
+	{
+		if (Event.What == ECityNews::RubbleUsed)
+		{
+			Effects->Burst(Data->Crumble, Event.Place, 1.0);
+			Effects->Play(Data->RebuildSounds.Sounds, Event.Place, 1.4);
+		}
+		return;
+	}
+	const double Size = SizeOf(Building->GetClassOf());
+
+	switch (Event.What)
+	{
+	case ECityNews::Struck:
+	{
+		const double Hard = FMath::Clamp(Event.Strength / 130.0, 0.25, 1.0);
+		Effects->Burst(Data->Struck, Event.Place, Hard, Way * 8.0);
+		Effects->Play(Hard > 0.55 ? Data->HeavyWallSounds.Sounds : Data->LightWallSounds.Sounds, Event.Place, 0.7 + Hard * 0.7);
+		Effects->OnShake.Broadcast(Event.Place * Kaiju::Metre, 0.35 * Hard, 200.0);
+		break;
+	}
+	case ECityNews::Damaged:
+		Effects->Play(Data->GlassSounds.Sounds, Event.Place, 1.1);
+		if (Smokes.Num() >= MostSmokes)
+		{
+			Smokes.RemoveAt(0);
+		}
+		Smokes.Add({ Building, FVector(Building->GetFootprint().Nearest(FVector2D(Event.Place) - Event.Direction * 100.0), Building->GetGround() + Building->GetHeight() * Random.FRandRange(0.45f, 0.75f)) });
+		break;
+	case ECityNews::Groans:
+		Effects->Play(Data->GroanSounds.Sounds, Event.Place + FVector(0, 0, 15.0), 1.0 + Size * 0.7);
+		Effects->OnShake.Broadcast(Event.Place * Kaiju::Metre, 0.25, 250.0);
+		Effects->Burst(Data->Crumble, Event.Place + FVector(0, 0, Building->GetCut()), 0.5 + Size * 0.4);
+		Mark(*Building);
+		break;
+	case ECityNews::Topples:
+		Mark(*Building);
+		for (FMark& One : Marks)
+		{
+			if (One.Building == Building && !One.Sound.IsValid())
+			{
+				One.Sound = Effects->Start(Data->FallSounds.Sounds, Event.Place + FVector(0, 0, Building->GetHeight() * 0.4), 0.9 + Size * 0.6);
+			}
+		}
+		break;
+	case ECityNews::KnocksOver:
+	case ECityNews::Held:
+		Effects->Burst(Data->Struck, Event.Place, 1.0, Way * 10.0);
+		Effects->Play(Data->HeavyWallSounds.Sounds, Event.Place, 1.6);
+		Effects->OnShake.Broadcast(Event.Place * Kaiju::Metre, 0.6 * Size, 400.0);
+		if (Event.What == ECityNews::Held)
+		{
+			Unmark(*Building);
+		}
+		break;
+	case ECityNews::Breaks:
+	case ECityNews::Lands:
+	{
+		Unmark(*Building);
+		Scatter(*Building);
+		const EBuildingClass Class = Building->GetClassOf();
+		Effects->Play((Class == EBuildingClass::Weak ? Data->SmallCollapseSounds : Class == EBuildingClass::Medium ? Data->MediumCollapseSounds : Data->LargeCollapseSounds).Sounds,
+			Event.Place, 1.2 + Size * 0.8);
+		Effects->OnShake.Broadcast(Event.Place * Kaiju::Metre, 0.55 + Size * 0.45, 500.0);
+		// The dust runs out along everything that came down.
+		const FVector Hinge(Building->GetPiece().Hinge, Building->GetGround());
+		const double Reach = FVector::Dist2D(Hinge, Event.Place) * 2.0;
+		const int32 Clouds = FMath::Clamp(FMath::RoundToInt(Reach / 26.0), 1, 6);
+		for (int32 I = 0; I <= Clouds; ++I)
+		{
+			Effects->Burst(Data->Collapse, Hinge + Way * Reach * I / Clouds, 0.55 + Size * 0.45, Way * 5.0);
+		}
+		break;
+	}
+	case ECityNews::Flattened:
+		Effects->Burst(Data->Collapse, Event.Place, 0.6);
+		Effects->Play(Data->SmallCollapseSounds.Sounds, Event.Place, 1.3);
+		break;
+	default:
+		break;
+	}
+}
+
+void UKaijuCityEffects::Mark(const ADestructibleBuilding& Building)
+{
+	if (Marks.ContainsByPredicate([&](const FMark& One) { return One.Building == &Building; }))
+	{
+		return;
+	}
+	FMark& One = Marks.AddDefaulted_GetRef();
+	One.Building = &Building;
+	if (Data->ShadowMaterial)
+	{
+		const FFallingPiece& Piece = Building.GetPiece();
+		const double Reach = Piece.Reach();
+		const FVector Middle(Piece.Hinge + Piece.Direction * Reach * 0.5, Building.GetGround());
+		const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Piece.Direction.Y, Piece.Direction.X));
+		AActor* Actor = GetWorld()->SpawnActor<AActor>();
+		UDecalComponent* Decal = NewObject<UDecalComponent>(Actor);
+		Actor->SetRootComponent(Decal);
+		Decal->SetDecalMaterial(Data->ShadowMaterial);
+		Decal->DecalSize = FVector(9.0, Piece.HalfWidth, Reach * 0.5) * Kaiju::Metre;
+		Decal->SetFadeScreenSize(0.f);
+		Decal->SetWorldLocationAndRotation(Middle * Kaiju::Metre, FRotator(-90.0, Yaw, 0.0));
+		Decal->RegisterComponent();
+		One.Decal = Decal;
+		One.Paint = Decal->CreateDynamicMaterialInstance();
+		One.Paint->SetScalarParameterValue(TEXT("Strength"), 0.f);
+		One.Paint->SetVectorParameterValue(TEXT("Size"), FLinearColor(Reach, Piece.HalfWidth * 2.0, 0.f));
+	}
+}
+
+void UKaijuCityEffects::Unmark(const ADestructibleBuilding& Building)
+{
+	for (int32 I = Marks.Num() - 1; I >= 0; --I)
+	{
+		if (Marks[I].Building == &Building)
+		{
+			if (Marks[I].Decal.IsValid())
+			{
+				Marks[I].Decal->GetOwner()->Destroy();
+			}
+			if (Marks[I].Sound.IsValid())
+			{
+				Marks[I].Sound->FadeOut(0.25f, 0.f);
+			}
+			Marks.RemoveAtSwap(I);
+		}
+	}
+}
+
+void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
+{
+	if (!Building.Data->Debris || IsRunningDedicatedServer())
+	{
+		return;
+	}
+	const FTransform Where = Building.GetTopTransform();
+	const FFallingPiece& Piece = Building.GetPiece();
+	const FVector Hinge = FVector(Piece.Hinge, Building.GetGround() + Piece.Cut) * Kaiju::Metre;
+	const FVector Spin = (FVector::UpVector ^ FVector(Piece.Direction, 0.0)) * FMath::Min(Building.GetFall().Speed, 1.5);
+	const FVector Middle = Where.TransformPosition(FVector(0, 0, (Building.Data->Height + Building.Data->Cut) * 0.5 * Kaiju::Metre));
+
+	AGeometryCollectionActor* Actor = GetWorld()->SpawnActorDeferred<AGeometryCollectionActor>(AGeometryCollectionActor::StaticClass(), Where, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	UGeometryCollectionComponent* Pieces = Actor->GetGeometryCollectionComponent();
+	Pieces->SetRestCollection(Building.Data->Debris);
+	Pieces->SetCollisionProfileName(TEXT("Debris"));
+	Pieces->SetGenerateOverlapEvents(false);
+	Pieces->SetCanEverAffectNavigation(false);
+	Pieces->bReceivesDecals = false;
+	Pieces->InitialVelocityType = EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined;
+	Pieces->InitialAngularVelocity = Spin;
+	Pieces->InitialLinearVelocity = (Spin ^ (Middle - Hinge)).GetClampedToMaxSize(FastestDebris * Kaiju::Metre);
+	for (int32 Slot = 0; Slot < 3; ++Slot)
+	{
+		Pieces->SetDefaultCustomPrimitiveDataFloat(2 + Slot, Building.Tint.Component(Slot));
+	}
+	Pieces->SetDefaultCustomPrimitiveDataFloat(1, 1.f);
+	Actor->FinishSpawning(Where);
+	Pieces->CrumbleActiveClusters();
+
+	if (Debris.Num() >= MostDebris && Debris[0].Pieces.IsValid())
+	{
+		Debris[0].Pieces->Destroy();
+	}
+	if (Debris.Num() >= MostDebris)
+	{
+		Debris.RemoveAt(0);
+	}
+	Debris.Add({ Actor });
+}
+
+void UKaijuCityEffects::RattleWindows()
+{
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->GetVelocity().Size2D() < GlassSpeed * Kaiju::Metre)
+		{
+			continue;
+		}
+		const FVector2D At = FVector2D(It->GetActorLocation()) / Kaiju::Metre;
+		for (ADestructibleBuilding* Building : City->GetBuildings())
+		{
+			if (Building && Building->GetState() == EBuildingState::Intact && Building->GetWindows() <= 0.0 && Building->GetFootprint().Distance(At) < GlassReach)
+			{
+				Building->BreakWindows(0.4);
+				const FVector Wall(Building->GetFootprint().Nearest(At), Building->GetGround() + 14.0);
+				Effects->Burst(Data->Glass, Wall, 1.0, (FVector(At, Wall.Z) - Wall).GetSafeNormal() * 8.0);
+				if (GlassRest <= 0.0)
+				{
+					Effects->Play(Data->GlassSounds.Sounds, Wall, 1.0);
+					GlassRest = 0.25;
+				}
+			}
+		}
+	}
+}
+
+void UKaijuCityEffects::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (!Effects || !Data)
+	{
+		return;
+	}
+	GlassRest -= DeltaTime;
+	RattleWindows();
+
+	for (FMark& One : Marks)
+	{
+		const ADestructibleBuilding* Building = One.Building.Get();
+		if (!Building)
+		{
+			continue;
+		}
+		One.Shown = FMath::Min(1.0, One.Shown + DeltaTime / 0.7);
+		const FBuildingFall& Fall = Building->GetFall();
+		if (One.Paint.IsValid())
+		{
+			// Darker the nearer it comes.
+			const double Near = FMath::Clamp(Fall.Angle / UE_DOUBLE_HALF_PI, 0.0, 1.0);
+			One.Paint->SetScalarParameterValue(TEXT("Strength"), One.Shown * FMath::Lerp(0.62, 0.95, Near));
+		}
+		if (One.Sound.IsValid())
+		{
+			const FFallingPiece& Piece = Building->GetPiece();
+			One.Sound->SetWorldLocation(FVector(Piece.Hinge + Piece.Direction * Piece.Length * 0.5 * FMath::Sin(Fall.Angle), Building->GetGround() + Piece.Cut) * Kaiju::Metre);
+		}
+		// It crumbles along the break while it goes.
+		One.DustAt -= DeltaTime;
+		if (One.DustAt <= 0.0)
+		{
+			One.DustAt = 0.22;
+			const FVector2D Side(-Fall.Direction.Y, Fall.Direction.X);
+			const FVector2D Edge = Building->GetPiece().Hinge + Side * Building->GetPiece().HalfWidth * Random.FRandRange(-0.9f, 0.9f);
+			Effects->Burst(Data->Crumble, FVector(Edge, Building->GetGround() + Building->GetCut()), 0.35);
+		}
+	}
+
+	for (int32 I = Smokes.Num() - 1; I >= 0; --I)
+	{
+		FSmoke& One = Smokes[I];
+		if (!One.Building.IsValid() || !One.Building->IsStanding())
+		{
+			Smokes.RemoveAt(I);
+			continue;
+		}
+		One.Next -= DeltaTime;
+		if (One.Next <= 0.0)
+		{
+			One.Next = SmokeEvery * Random.FRandRange(0.8f, 1.2f);
+			Effects->Burst(Data->Smoke, One.Place, 1.0, FVector(3.0, 1.5, 0.0));
+		}
+	}
+
+	for (int32 I = Debris.Num() - 1; I >= 0; --I)
+	{
+		FDebris& One = Debris[I];
+		AGeometryCollectionActor* Pieces = One.Pieces.Get();
+		One.Age += DeltaTime;
+		if (!Pieces || One.Age > DebrisLife + SinkTime)
+		{
+			if (Pieces)
+			{
+				Pieces->Destroy();
+			}
+			Debris.RemoveAt(I);
+		}
+		else if (One.Age > DebrisLife && !One.bSinking)
+		{
+			One.bSinking = true;
+			Pieces->GetGeometryCollectionComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+}

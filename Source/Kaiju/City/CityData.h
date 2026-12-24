@@ -68,6 +68,54 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rubble")
 	TArray<TObjectPtr<UStaticMesh>> RubbleMeshes;
 
+	/** The shadow of a falling building, painted on the street. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look")
+	TObjectPtr<UMaterialInterface> ShadowMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Struck;
+
+	/** Along a break, while it groans and falls */
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Crumble;
+
+	/** Every 26 metres of a building that lands */
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Collapse;
+
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Smoke;
+
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Glass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet LightWallSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet HeavyWallSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet GlassSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet GroanSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet FallSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet SmallCollapseSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet MediumCollapseSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet LargeCollapseSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet RebuildSounds;
+
 	const FBuildingToughness& Toughness(EBuildingClass Class) const
 	{
 		return Class == EBuildingClass::Weak ? Weak : Class == EBuildingClass::Medium ? Medium : Strong;

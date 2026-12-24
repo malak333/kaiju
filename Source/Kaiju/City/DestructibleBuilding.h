@@ -59,6 +59,7 @@ public:
 	void SetFade(const void* Viewer, double Fade);
 	/** 0 to 1 of its windows */
 	void BreakWindows(double Share);
+	double GetWindows() const { return Windows; }
 
 private:
 	friend class UKaijuCitySubsystem;

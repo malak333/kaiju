@@ -5,6 +5,7 @@
 #include "KaijuEffects.generated.h"
 
 class AMonsterCharacter;
+class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class UKaijuEffectsData;
 class USoundAttenuation;
@@ -30,6 +31,12 @@ public:
 	/** Feet landing, a body coming down, a blow being swung. */
 	void ReactToBody(const AMonsterCharacter& Monster, const FBodyEvents& Events);
 
+	/** Places in metres. Drift is added to every puff. */
+	void Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift = FVector::ZeroVector);
+	void Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From = 0.0);
+	/** The same for a sound that has to be moved or cut off later */
+	UAudioComponent* Start(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume);
+
 	FKaijuShake OnShake;
 
 	/** For tests */
@@ -50,6 +57,7 @@ private:
 		float Life;
 		float Thickness;
 		float Seed;
+		float Shade;
 	};
 	struct FPiece
 	{
@@ -65,9 +73,8 @@ private:
 
 	void ReactToHit(const FKaijuHitEvent& Event);
 	void ReactToWave(const FVector& Origin, double Radius);
-	/** Places in metres. Drift is added to every puff. */
-	void Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift = FVector::ZeroVector);
-	void Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From = 0.0);
+	/** Never the same one twice in a row */
+	USoundBase* Pick(const TArray<TObjectPtr<USoundBase>>& Sounds);
 	void Draw();
 	UInstancedStaticMeshComponent* MakeLayer(AActor& Actor, class UStaticMesh* Mesh, class UMaterialInterface* Material, int32 Numbers);
 

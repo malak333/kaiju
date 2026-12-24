@@ -51,6 +51,29 @@ void AMonsterCharacter::ApplyData(UMonsterData& InData)
 	Body->ApplyData(*Data);
 }
 
+double AMonsterCharacter::GetHealthShare() const
+{
+	return Data ? Health / FMath::Max(1.0, (double)Data->Health) : 0.0;
+}
+
+void AMonsterCharacter::Heal(double Points)
+{
+	Health = FMath::Min((double)Data->Health, Health + Points);
+}
+
+void AMonsterCharacter::Fall()
+{
+	Health = 0.0;
+	GetMonsterMovement()->Fall();
+}
+
+void AMonsterCharacter::Rise(double HealthShare)
+{
+	Health = Data->Health * HealthShare;
+	bEnraged = true;
+	GetMonsterMovement()->Rise();
+}
+
 UMonsterMovementComponent* AMonsterCharacter::GetMonsterMovement() const
 {
 	return CastChecked<UMonsterMovementComponent>(GetCharacterMovement());

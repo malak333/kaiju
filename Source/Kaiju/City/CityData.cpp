@@ -13,4 +13,11 @@ UCityData::UCityData()
 	Strong.Health = 700.f;
 	Strong.bStopsDead = true;
 	Strong.CrushDamage = 250.f;
+
+	Struck = FDustBurst::Make(12, 6.f, 3.f, 4.f, 14.f, 2.f, 2.4f, 0.6f, 40, 1.1f, 22.f);
+	Crumble = FDustBurst::Make(6, 5.f, 3.f, 6.f, 6.f, -2.f, 2.2f, 0.5f, 8, 0.9f, 7.f);
+	Collapse = FDustBurst::Make(18, 13.f, 3.2f, 12.f, 30.f, 9.f, 5.5f, 0.75f, 22, 1.8f, 24.f);
+	Smoke = FDustBurst::Make(1, 6.f, 3.4f, 2.f, 1.f, 9.f, 5.f, 0.6f, 0, 0.f, 0.f);
+	Smoke.Shade = 1.f;
+	Glass = FDustBurst::Make(0, 1.f, 1.f, 6.f, 0.f, 0.f, 1.f, 0.f, 26, 0.35f, 10.f);
 }

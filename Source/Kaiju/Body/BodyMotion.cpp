@@ -62,7 +62,7 @@ void FBodyMotion::Step(const FMonsterBodyStats& Stats, const FMonsterFightStats&
 	const bool bJumped = Gait.Feet.Num() > 0 && FVector::Dist(Gait.Feet[0].Place, Input.Feet) > Jumped + Homes[0].Size();
 	// In a long frame it can land and start to rise at once.
 	const bool bDown = (Fight.State == EMonsterState::Launched && Fight.bTouchedDown) || Fight.State == EMonsterState::GettingUp
-		|| Fight.State == EMonsterState::Pinned;
+		|| Fight.State == EMonsterState::Pinned || Fight.State == EMonsterState::Fallen;
 	const bool bFlying = Fight.State == EMonsterState::Launched && !Fight.bTouchedDown;
 	if (bFlying && OnFeet > 0.0 && !bJumped)
 	{
@@ -203,6 +203,7 @@ void FBodyMotion::StepAction(const FMonsterBodyStats& Stats, const FMonsterFight
 		Go(KaijuRules::ToLayer(Rig, Fight.bTouchedDown ? Stats.DownPose : Stats.FlyingPose), Fight.bTouchedDown ? 0.3 : 0.25);
 		break;
 	case EMonsterState::Pinned:
+	case EMonsterState::Fallen:
 		Go(KaijuRules::ToLayer(Rig, Stats.DownPose), 0.25);
 		break;
 	case EMonsterState::GettingUp:
@@ -230,7 +231,7 @@ void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightSt
 		const bool bRising = !Fight.bTouchedDown && Input.Velocity.Z > 0.0;
 		Tilt = FMath::Lerp((double)(bRising ? Stats.FlyingTilt : Stats.DownTilt), Tilt, FMath::Exp(-(Fight.bTouchedDown ? 9.0 : 4.0) * Dt));
 	}
-	else if (Fight.State == EMonsterState::Pinned)
+	else if (Fight.State == EMonsterState::Pinned || Fight.State == EMonsterState::Fallen)
 	{
 		// Flat on its face, the way the building came.
 		const FVector Way = FRotator(0.0, Input.Yaw, 0.0).UnrotateVector(Input.Velocity.GetSafeNormal2D());

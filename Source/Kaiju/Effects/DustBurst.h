@@ -36,6 +36,10 @@ struct KAIJU_API FDustBurst
 	UPROPERTY(EditAnywhere, Category = "Dust")
 	float Thickness = 0.5f;
 
+	/** 0 is street dust, 1 is dark smoke. */
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	float Shade = 0.f;
+
 	/** Pieces of street that fly up and fall back, and how wide they are. */
 	UPROPERTY(EditAnywhere, Category = "Grit")
 	int32 Pieces = 0;
@@ -45,4 +49,6 @@ struct KAIJU_API FDustBurst
 
 	UPROPERTY(EditAnywhere, Category = "Grit")
 	float PieceSpeed = 14.f;
+
+	static FDustBurst Make(int32 Puffs, float Size, float Growth, float Radius, float Speed, float Rise, float Life, float Thickness, int32 Pieces, float PieceSize, float PieceSpeed);
 };

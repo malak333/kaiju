@@ -38,10 +38,12 @@ private:
 	void OnConnection(EInputDeviceConnectionState State, FPlatformUserId User, FInputDeviceId Device);
 	/** Tells the engine whose controller it is, so that vibration goes to the right one. */
 	void Give(FInputDeviceId Device, int32 Player) const;
-	static EKaijuDevice TypeOf(FInputDeviceId Device);
+	/** Asks the engine once for each controller: sticks report every frame. */
+	EKaijuDevice TypeOf(FInputDeviceId Device);
 
 	/** Controllers that are connected and were used at least once, or are surely controllers */
 	TArray<FInputDeviceId> Known;
+	TArray<TPair<FInputDeviceId, EKaijuDevice>> Types;
 	FInputDeviceId First = INPUTDEVICEID_NONE;
 	FInputDeviceId Second = INPUTDEVICEID_NONE;
 	EKaijuDevice InHand[2] = { EKaijuDevice::Keyboard, EKaijuDevice::Xbox };

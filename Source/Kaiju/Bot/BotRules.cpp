@@ -66,7 +66,7 @@ namespace
 			Mind.Pressing = Move;
 			Mind.PressFor = For;
 			Mind.NextPress = For + TapGap;
-			if (See.Me.State == EMonsterState::Free)
+			if (See.Me.State == EMonsterState::Free && Mind.Tried[(int32)Move] <= 0.0)
 			{
 				Mind.Tried[(int32)Move] = AnswerTime;
 			}

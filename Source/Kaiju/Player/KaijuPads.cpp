@@ -32,8 +32,17 @@ void FKaijuPads::Stop()
 EKaijuDevice FKaijuPads::TypeOf(FInputDeviceId Device)
 {
 	// Xbox controllers come through XInput. Whatever GameInput sees is set up to be the rest, and that is PlayStation.
-	const TOptional<FInputDeviceDescriptor> Known = FInputDeviceRegistry::FindDescriptor(Device);
-	return Known && Known->InputDeviceName.ToString().Contains(TEXT("GameInput")) ? EKaijuDevice::PlayStation : EKaijuDevice::Xbox;
+	for (const TPair<FInputDeviceId, EKaijuDevice>& One : Types)
+	{
+		if (One.Key == Device)
+		{
+			return One.Value;
+		}
+	}
+	const TOptional<FInputDeviceDescriptor> Found = FInputDeviceRegistry::FindDescriptor(Device);
+	const EKaijuDevice Type = Found && Found->InputDeviceName.ToString().Contains(TEXT("GameInput")) ? EKaijuDevice::PlayStation : EKaijuDevice::Xbox;
+	Types.Emplace(Device, Type);
+	return Type;
 }
 
 void FKaijuPads::Hear(FInputDeviceId Device, const FKey& Key, bool bStrong)
@@ -139,6 +148,8 @@ void FKaijuPads::OnConnection(EInputDeviceConnectionState State, FPlatformUserId
 	}
 	else if (State == EInputDeviceConnectionState::Disconnected)
 	{
+		// Another controller may get its number.
+		Types.RemoveAll([Device](const TPair<FInputDeviceId, EKaijuDevice>& One) { return One.Key == Device; });
 		Known.Remove(Device);
 		if (Device == Second)
 		{

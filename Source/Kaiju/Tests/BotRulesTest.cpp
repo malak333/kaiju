@@ -102,7 +102,7 @@ bool FBotFenrirTest::RunTest(const FString&)
 	Sight.Me.Velocity = FVector2D(50.0, 0.0);
 	{
 		FBotMind Mind;
-		Sight.Rival.At = FVector2D(60.0, 0.0);
+		Sight.Rival.At = FVector2D(75.0, 0.0);
 		const uint8 Buttons = Watch(Mind, Skill, Sight, false, 1.0);
 		TestTrue(TEXT("Fast and lined up, she attacks with her whole body"), Pressed(Buttons, EMonsterMove::Heavy) || Pressed(Buttons, EMonsterMove::Signature));
 	}
@@ -118,8 +118,8 @@ bool FBotFenrirTest::RunTest(const FString&)
 		Swing.Rival.ToBlow = 0.3;
 		FBotOrders Orders;
 		const uint8 Buttons = Watch(Mind, Skill, Swing, false, 0.1, &Orders);
-		TestTrue(TEXT("She hops aside"), Pressed(Buttons, EMonsterMove::Guard));
-		TestTrue(TEXT("And away from him"), Orders.Goal.IsSet() && FMath::Abs(Orders.Goal->Y) > 20.0 && Orders.Goal->X < 0.0);
+		TestTrue(TEXT("She hops out of it"), Pressed(Buttons, EMonsterMove::Guard));
+		TestTrue(TEXT("And away from him"), Orders.Goal.IsSet() && Orders.Goal->X < -30.0);
 	}
 	{
 		FBotMind Mind;

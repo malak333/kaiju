@@ -1,6 +1,6 @@
 #include "Player/KaijuViewport.h"
 #include "AudioDevice.h"
-#include "Camera/PlayerCameraManager.h"
+#include "Camera/KaijuCameraManager.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -224,6 +224,14 @@ void UKaijuViewport::ApplySettings()
 		if (FAudioDeviceHandle Audio = GetWorld() ? GetWorld()->GetAudioDevice() : FAudioDeviceHandle())
 		{
 			Audio->SetTransientPrimaryVolume(Session->GetSave().Volume);
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const AKaijuPlayerController* Player = GetPlayer(I);
+			if (AKaijuCameraManager* Camera = Player ? Cast<AKaijuCameraManager>(Player->PlayerCameraManager) : nullptr)
+			{
+				Camera->ShakeShare = Session->GetSave().Shake;
+			}
 		}
 	}
 }

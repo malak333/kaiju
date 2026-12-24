@@ -164,6 +164,7 @@ void AKaijuGameMode::StartFight()
 	}
 	if (Screen)
 	{
+		Screen->ApplySettings();
 		Screen->SetInMenu(false, false);
 	}
 	bWritten = false;

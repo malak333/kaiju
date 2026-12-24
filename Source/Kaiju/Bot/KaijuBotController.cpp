@@ -2,8 +2,10 @@
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
 #include "City/RubblePile.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Kaiju.h"
 #include "KaijuUnits.h"
 #include "Match/FallDanger.h"
 #include "Match/KaijuMatchSubsystem.h"
@@ -14,11 +16,17 @@ namespace
 {
 	/** Metres and seconds. Going slower than this for so long is being stuck. */
 	constexpr double StuckWithin = 6.0;
-	constexpr double StuckAfter = 1.4;
-	constexpr double FreeingTime = 1.1;
+	constexpr double StuckAfter = 1.1;
+	constexpr double FreeingTime = 0.9;
+	constexpr double HittingTime = 0.6;
+	/** How far it looks for room, and in how many directions */
+	constexpr double RoomWithin = 40.0;
+	constexpr int32 RoomWays = 16;
 	/** In thoughts */
 	constexpr int32 MapEvery = 10;
 	constexpr int32 WayEvery = 14;
+	/** With -LogCmds="LogKaiju Verbose" */
+	constexpr int32 TellEvery = 10;
 	constexpr double LookForRubble = 170.0;
 	constexpr double LandslideReach = 80.0;
 
@@ -38,9 +46,12 @@ namespace
 		Body.Gear = Movement.GetMoveState().Gear;
 		Body.Health = Monster.GetHealthShare();
 		Body.Ultimate = Monster.GetUltimate();
-		if (const FMonsterStrike* Strike = Fight.State == EMonsterState::Attacking ? Fight.Strike(Movement.GetFightStats()) : nullptr)
+		const FMonsterFightStats& Stats = Movement.GetFightStats();
+		Body.bBusy = Fight.IsBusy();
+		Body.Doing = Body.bBusy ? Stats.KindOf(Fight.Move) : EMoveKind::Blows;
+		if (const FMonsterStrike* Strike = Fight.State == EMonsterState::Attacking ? Fight.Strike(Stats) : nullptr)
 		{
-			Body.bHeavy = Fight.Attack == EStrikeClass::Heavy;
+			Body.bHeavy = Fight.Move != EMonsterMove::Light;
 			Body.ToBlow = Strike->WindUp + Strike->Active - Fight.StrikeTime;
 		}
 		return Body;
@@ -57,6 +68,8 @@ namespace
 			Reach.HeavyArc = Stats.Heavy[0].HalfArc;
 			Reach.HeavyWindUp = Stats.Heavy[0].WindUp;
 		}
+		Reach.Grab = Stats.Grab.Strike.Reach;
+		Reach.Pounce = Stats.Signature.Kind == EMoveKind::Pounce ? FMonsterSpecial::ByGear(Stats.Signature.Distance, Monster.GetMonsterMovement()->GetMoveState().Gear) : 0.0;
 		Reach.Radius = FMath::Max(Monster.GetData()->Radius, Monster.GetData()->Back);
 		return Reach;
 	}
@@ -154,6 +167,10 @@ void AKaijuBotController::Think()
 	Follow(Mine, *Rival);
 	Mine.GetMonsterMovement()->SetSprint(Orders.bSprint);
 	Push(Mine, Orders.Buttons);
+	if (Thoughts % TellEvery == 0 && UE_LOG_ACTIVE(LogKaiju, Verbose))
+	{
+		Tell();
+	}
 }
 
 void AKaijuBotController::Look(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival)
@@ -206,6 +223,7 @@ void AKaijuBotController::LookAtCity(const AMonsterCharacter& Mine, const AMonst
 	Sight.Hammer.Reset();
 	Sight.Wall.Reset();
 	Sight.DamagedNear = 0;
+	const bool bGolem = Mine.GetMonsterMovement()->GetMoveStats().TopGear() == 0;
 	const FMonsterFightStats& Fight = Mine.GetMonsterMovement()->GetFightStats();
 	const double Blow = Fight.Heavy.IsEmpty() ? 0.0 : Fight.Heavy[0].DamageAt(0);
 	double NearestWall = 70.0;
@@ -218,7 +236,7 @@ void AKaijuBotController::LookAtCity(const AMonsterCharacter& Mine, const AMonst
 		const FFootprint& Footprint = Building->GetFootprint();
 		const double Away = Footprint.Distance(Sight.Me.At);
 		Sight.DamagedNear += Building->GetState() == EBuildingState::Damaged && Away < LandslideReach ? 1 : 0;
-		if (Away < NearestWall && Building->GetClassOf() != EBuildingClass::Weak)
+		if (Away < NearestWall && (bGolem || Building->GetClassOf() != EBuildingClass::Weak))
 		{
 			NearestWall = Away;
 			Sight.Wall = Footprint.Nearest(Sight.Me.At);
@@ -257,7 +275,7 @@ TOptional<FVector2D> AKaijuBotController::FindRunUp(const FVector2D& Rival, doub
 			const FVector2D To = Start - Sight.Me.At;
 			const double Along = FMath::Clamp((Rival - Sight.Me.At) | To.GetSafeNormal(), 0.0, Walk);
 			const double Passes = FVector2D::Distance(Sight.Me.At + To.GetSafeNormal() * Along, Rival);
-			const double Value = Behind * 35.0 + Far * 0.35 - Walk * 0.55 - (Passes < 40.0 ? (40.0 - Passes) * 1.5 : 0.0);
+			const double Value = Behind * 35.0 + Far * 0.35 - Walk * 0.55 - (Passes < 50.0 ? (50.0 - Passes) * 3.0 : 0.0);
 			if (Value > BestValue)
 			{
 				BestValue = Value;
@@ -277,7 +295,9 @@ void AKaijuBotController::Follow(const AMonsterCharacter& Mine, const AMonsterCh
 		return;
 	}
 	const FVector2D Here = Sight.Me.At;
-	const FVector2D Goal = *Orders.Goal;
+	// Nobody can go into a wall or out of the city. Something close is meant to be a wall.
+	const bool bMeant = FreeingFor > 0.0 || (Orders.bStraight && FVector2D::Distance(*Orders.Goal, Here) < 50.0);
+	const FVector2D Goal = bMeant || Map.IsFree(*Orders.Goal) ? *Orders.Goal : Map.NearestFree(*Orders.Goal);
 	if (Orders.bStraight || Map.IsClear(Here, Goal, true))
 	{
 		Way.Reset();
@@ -312,6 +332,34 @@ void AKaijuBotController::Follow(const AMonsterCharacter& Mine, const AMonsterCh
 	}
 }
 
+FVector2D AKaijuBotController::FindRoom(const AMonsterCharacter& Mine, const FVector2D& Ahead)
+{
+	// The real walls this time, not the map: the map is too coarse for whoever is wedged between two of them.
+	const UCapsuleComponent& Capsule = *Mine.GetCapsuleComponent();
+	const FCollisionShape Shape = Capsule.GetCollisionShape(-30.f);
+	const FVector From = Mine.GetActorLocation() + FVector(0, 0, 2.0 * Kaiju::Metre);
+	FCollisionObjectQueryParams Types(ECC_Building);
+	Types.AddObjectTypesToQuery(ECC_WorldStatic);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(BotRoom), false, &Mine);
+	FVector2D Best = -Ahead;
+	double BestValue = -1e9;
+	for (int32 I = 0; I < RoomWays; ++I)
+	{
+		const FVector2D One = Way2D(I * 360.0 / RoomWays);
+		FHitResult Hit;
+		const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, From, From + FVector(One * RoomWithin * Kaiju::Metre, 0.0), FQuat::Identity, Types, Shape, Params);
+		// The way it tried last time didn't help.
+		const double Value = (bHit ? Hit.Time : 1.0) * RoomWithin + (One | Ahead) * 8.0 - FMath::Max(0.0, One | LastRoom) * 25.0;
+		if (Value > BestValue)
+		{
+			BestValue = Value;
+			Best = One;
+		}
+	}
+	LastRoom = Best;
+	return Best;
+}
+
 void AKaijuBotController::GetFree(const AMonsterCharacter& Mine)
 {
 	const bool bTries = Orders.Goal.IsSet() && Sight.Me.State == EMonsterState::Free && FVector2D::Distance(*Orders.Goal, Sight.Me.At) > 14.0
@@ -321,6 +369,7 @@ void AKaijuBotController::GetFree(const AMonsterCharacter& Mine)
 		if (bTries)
 		{
 			Tries = 0;
+			LastRoom = FVector2D::ZeroVector;
 		}
 		WasAt = Sight.Me.At;
 		NotMoving = 0.0;
@@ -328,6 +377,10 @@ void AKaijuBotController::GetFree(const AMonsterCharacter& Mine)
 	else
 	{
 		NotMoving += KaijuBot::ThinkStep;
+		if (NotMoving > 3.0 && NotMoving <= 3.0 + KaijuBot::ThinkStep)
+		{
+			Tell();
+		}
 		LongestStuck = FMath::Max(LongestStuck, NotMoving);
 	}
 
@@ -339,29 +392,29 @@ void AKaijuBotController::GetFree(const AMonsterCharacter& Mine)
 		Orders.bSprint = true;
 		return;
 	}
-	if (NotMoving < StuckAfter + Tries * FreeingTime)
+	if (NotMoving < StuckAfter)
 	{
 		return;
 	}
-	// First it hits what is in the way. If that doesn't help, it backs off to one side, and then to the other.
+	// First it hits what is in the way. If that doesn't help, it goes wherever there is room.
 	const FVector2D Ahead = (*Orders.Goal - Sight.Me.At).GetSafeNormal();
-	if (Tries % 3 == 0)
+	const bool bHits = Tries == 0;
+	const FVector2D Free = bHits ? Ahead : FindRoom(Mine, Ahead);
+	if (bHits)
 	{
 		Orders.Hold(EMonsterMove::Heavy);
-		FreeTo = Sight.Me.At + Ahead * 40.0;
 	}
-	else
-	{
-		FreeTo = Map.NearestFree(Sight.Me.At + Ahead.GetRotated(Tries % 3 == 1 ? 110.0 : -110.0) * 35.0);
-	}
-	FreeingFor = FreeingTime;
+	FreeTo = Sight.Me.At + Free * 40.0;
+	// He turns slowly, and has to be round before he can walk.
+	const double Turns = FMath::Abs(FMath::FindDeltaAngleDegrees(Sight.Me.Yaw, FMath::RadiansToDegrees(FMath::Atan2(Free.Y, Free.X))));
+	FreeingFor = bHits ? HittingTime : FreeingTime + Turns / FMath::Max(30.f, Mine.GetMonsterMovement()->GetMoveStats().TurnRateStanding);
 	Way.Reset();
 	++Tries;
 }
 
 void AKaijuBotController::Push(AMonsterCharacter& Mine, uint8 Buttons)
 {
-	for (int32 I = 0; I < 7; ++I)
+	for (int32 I = 0; I < MonsterMoves; ++I)
 	{
 		const uint8 Bit = 1 << I;
 		if ((Buttons & Bit) && !(Held & Bit))
@@ -374,4 +427,18 @@ void AKaijuBotController::Push(AMonsterCharacter& Mine, uint8 Buttons)
 		}
 	}
 	Held = Buttons;
+}
+
+void AKaijuBotController::Tell() const
+{
+	const AMonsterCharacter* Mine = Cast<AMonsterCharacter>(GetPawn());
+	if (!Mine)
+	{
+		return;
+	}
+	const FMonsterFight& Fight = Mine->GetMonsterMovement()->GetFight();
+	const FString Goal = Orders.Goal ? FString::Printf(TEXT("%.0f %.0f"), Orders.Goal->X, Orders.Goal->Y) : TEXT("nowhere");
+	UE_LOG(LogKaiju, Display, TEXT("%s at %.0f %.0f facing %.0f, %.0f m/s, health %.2f, state %d, move %d for %.1f s, buttons %02x, plan %d for %.1f s, to %s with stick %.1f %.1f%s, not moving for %.1f s"),
+		*Mine->GetName(), Sight.Me.At.X, Sight.Me.At.Y, Sight.Me.Yaw, Sight.Me.Velocity.Size(), Sight.Me.Health, (int32)Fight.State, (int32)Fight.Move, Fight.StrikeTime, Orders.Buttons,
+		(int32)Mind.Plan, Mind.PlanFor, *Goal, Stick.X, Stick.Y, FreeingFor > 0.0 ? TEXT(" getting free") : TEXT(""), NotMoving);
 }

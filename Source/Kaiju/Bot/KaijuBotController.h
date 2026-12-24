@@ -27,6 +27,8 @@ public:
 	EBotLevel GetLevel() const { return Level; }
 	const FBotMind& GetMind() const { return Mind; }
 	const FBotSight& GetSight() const { return Sight; }
+	/** Its own plan and place, for the log */
+	void Tell() const;
 	/** The longest it wanted to go somewhere and didn't get anywhere, in seconds */
 	double GetLongestStuck() const { return LongestStuck; }
 
@@ -38,6 +40,8 @@ private:
 	void Follow(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival);
 	/** Notices that it doesn't get anywhere, and does something about it. */
 	void GetFree(const AMonsterCharacter& Mine);
+	/** The way with the most room, for someone who doesn't get anywhere */
+	FVector2D FindRoom(const AMonsterCharacter& Mine, const FVector2D& Ahead);
 	void Push(AMonsterCharacter& Mine, uint8 Buttons);
 	AMonsterCharacter* FindRival() const;
 
@@ -66,4 +70,5 @@ private:
 	int32 Tries = 0;
 	double FreeingFor = 0.0;
 	FVector2D FreeTo = FVector2D::ZeroVector;
+	FVector2D LastRoom = FVector2D::ZeroVector;
 };

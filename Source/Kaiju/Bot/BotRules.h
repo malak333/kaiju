@@ -52,7 +52,10 @@ struct FBotBody
 	FVector2D Velocity = FVector2D::ZeroVector;
 	double Yaw = 0.0;
 	EMonsterState State = EMonsterState::Free;
-	/** Winding up or landing a heavy blow */
+	/** The move it is busy with, if any */
+	bool bBusy = false;
+	EMoveKind Doing = EMoveKind::Blows;
+	/** Winding up or landing something that hurts more than a light blow */
 	bool bHeavy = false;
 	/** Until its blow lands. Negative if none is on the way. */
 	double ToBlow = -1.0;
@@ -62,8 +65,11 @@ struct FBotBody
 
 	bool IsDown() const
 	{
-		return State == EMonsterState::Launched || State == EMonsterState::GettingUp || State == EMonsterState::Pinned || State == EMonsterState::Fallen;
+		return State == EMonsterState::Launched || State == EMonsterState::GettingUp || State == EMonsterState::Pinned || State == EMonsterState::Held || State == EMonsterState::Fallen;
 	}
+	/** Can't answer for a moment, but can be hit */
+	bool IsOpen() const { return State == EMonsterState::Staggered || State == EMonsterState::Pinned; }
+	bool Does(EMoveKind Kind) const { return bBusy && Doing == Kind; }
 };
 
 /** How far a monster's blows go, from its middle, and how long they take. */
@@ -73,6 +79,9 @@ struct FBotReach
 	double Heavy = 34.0;
 	double HeavyArc = 80.0;
 	double HeavyWindUp = 0.9;
+	double Grab = 32.0;
+	/** How far a Pounce goes at the gear she is in. 0 without one. */
+	double Pounce = 0.0;
 	/** Its own size, for the rival: a blow lands on its nearest side */
 	double Radius = 9.0;
 };
@@ -128,6 +137,8 @@ enum class EBotPlan : uint8
 	Rebuild,
 	/** Golem: knock a building over onto the rival */
 	Hammer,
+	/** Golem: curled up, and at the rival */
+	Roll,
 	/** Fenrir: get far enough away to build speed */
 	RunUp,
 	/** Fenrir: at the rival, as fast as she can */
@@ -163,12 +174,15 @@ struct KAIJU_API FBotMind
 	double NextPress = 0.0;
 	int32 Bites = 0;
 	double NextChance = 0.0;
+	/** How wrong its eye is at the moment, -1 to 1, and for how long still */
+	double Wrong = 0.0;
+	double WrongFor = 0.0;
 	/** Golem: she may be in his hands. */
 	double ThrowFor = 0.0;
 
 	/** A button that did nothing is left alone for a while: not every monster can do everything at any time. */
-	double Tried[7] = {};
-	double Useless[7] = {};
+	double Tried[MonsterMoves] = {};
+	double Useless[MonsterMoves] = {};
 };
 
 namespace KaijuBot

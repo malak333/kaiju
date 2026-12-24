@@ -153,6 +153,8 @@ void UKaijuMatchSubsystem::Watch(int32 I)
 	{
 		Match.Fighters[I].Suffered += Lost;
 		Rival.Tally.DamageDealt += Lost;
+		const FMonsterFight& Dealt = Rival.Monster->GetMonsterMovement()->GetFight();
+		UE_LOG(LogKaiju, Verbose, TEXT("%s loses %.0f: rival's move %d, state %d, own state %d"), *Monster.GetName(), Lost, (int32)Dealt.Move, (int32)Dealt.State, (int32)Monster.GetMonsterMovement()->GetFight().State);
 	}
 
 	const FMonsterFight& Fight = Monster.GetMonsterMovement()->GetFight();

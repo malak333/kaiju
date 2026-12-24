@@ -26,7 +26,6 @@ namespace
 	constexpr float RecentWaits = 0.55f;
 	constexpr float RecentRuns = 0.45f;
 	constexpr float LowHealth = 0.25f;
-	constexpr double RubbleWithin = 25.0;
 	constexpr float ReminderFor = 20.f;
 	constexpr int32 ReminderFights = 3;
 	constexpr float Edge = 64.f;
@@ -358,9 +357,9 @@ void AKaijuHUD::DrawHint(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt
 {
 	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
 	const EMonsterState State = Mine.GetMonsterMovement()->GetFight().State;
-	const bool bPinned = State == EMonsterState::Pinned;
+	const bool bPinned = State == EMonsterState::Pinned || State == EMonsterState::Held;
 	const bool bRubble = !bPinned && IsGolem(Mine) && Mine.GetHealthShare() < 0.85 && State != EMonsterState::Fallen && City
-		&& City->NearestPile(FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, RubbleWithin);
+		&& City->NearestPile(FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, Mine.GetMonsterMovement()->GetFightStats().Signature.Within);
 	const bool bShow = bPinned || bRubble;
 	HintSeen = FMath::FInterpConstantTo(HintSeen, bShow ? 1.f : 0.f, Dt, 5.f);
 	if (!bShow)

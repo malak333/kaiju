@@ -1,0 +1,101 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MoveRules.generated.h"
+
+/** How one monster moves. Metres, seconds and degrees. Every value is tuned in the monster's data asset. */
+USTRUCT(BlueprintType)
+struct KAIJU_API FMonsterMoveStats
+{
+	GENERATED_BODY()
+
+	/** Sprinting speed in each gear. The first is the speed with no gear filled; a monster without gears has only that one. */
+	UPROPERTY(EditAnywhere, Category = "Speed")
+	TArray<float> GearSpeeds = { 25.f };
+
+	UPROPERTY(EditAnywhere, Category = "Speed")
+	float WalkSpeed = 13.f;
+
+	/** Seconds of steady acceleration from standing to the last gear's speed. Filling the gears takes longer than this. */
+	UPROPERTY(EditAnywhere, Category = "Speed")
+	float TimeToTop = 2.5f;
+
+	/** Seconds to stop from first gear, or from top speed without gears. Higher gears brake with the same force, so take longer. */
+	UPROPERTY(EditAnywhere, Category = "Speed")
+	float TimeToStop = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Turning")
+	float TurnRateAtTop = 60.f;
+
+	UPROPERTY(EditAnywhere, Category = "Turning")
+	float TurnRateStanding = 90.f;
+
+	/** Seconds to reach the full turn rate. The turn itself starts at once. */
+	UPROPERTY(EditAnywhere, Category = "Turning")
+	float TurnEase = 0.22f;
+
+	/** How fast sideways speed bleeds off, per second. Lower drifts further. */
+	UPROPERTY(EditAnywhere, Category = "Turning")
+	float Grip = 5.f;
+
+	/** Seconds of sprinting to fill each gear after the first speed. */
+	UPROPERTY(EditAnywhere, Category = "Gears")
+	TArray<float> GearFillTimes;
+
+	/** A gear only fills this close to the current gear's top speed. */
+	UPROPERTY(EditAnywhere, Category = "Gears")
+	float GearNeeds = 0.85f;
+
+	/** Steering this far off the heading, for SharpTurnTime, costs a gear, at most once every SharpTurnRest. */
+	UPROPERTY(EditAnywhere, Category = "Gears")
+	float SharpTurn = 75.f;
+
+	UPROPERTY(EditAnywhere, Category = "Gears")
+	float SharpTurnTime = 0.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Gears")
+	float SharpTurnRest = 1.2f;
+
+	/** Without sprinting, a gear is lost this often. */
+	UPROPERTY(EditAnywhere, Category = "Gears")
+	float CoastTime = 0.5f;
+
+	int32 TopGear() const { return FMath::Min(GearSpeeds.Num() - 1, GearFillTimes.Num()); }
+	float TopSpeed() const { return GearSpeeds.Last(); }
+	float Acceleration() const { return TopSpeed() / TimeToTop; }
+	float Braking() const { return GearSpeeds[FMath::Min(1, GearSpeeds.Num() - 1)] / TimeToStop; }
+};
+
+/** What the player asks for. Stick is a direction in the world, at most 1 long. */
+struct FMonsterMoveInput
+{
+	FVector2D Stick = FVector2D::ZeroVector;
+	bool bSprint = false;
+	bool bOnRubble = false;
+};
+
+struct FMonsterMoveState
+{
+	/** m/s */
+	FVector2D Velocity = FVector2D::ZeroVector;
+	/** degrees, and degrees per second */
+	double Yaw = 0.0;
+	double YawRate = 0.0;
+
+	int32 Gear = 0;
+	/** 0 to 1 towards the next gear */
+	double GearFill = 0.0;
+
+	double SharpTurnFor = 0.0;
+	double SharpTurnRest = 0.0;
+	double CoastFor = 0.0;
+};
+
+namespace KaijuRules
+{
+	/** Degrees per second at a speed: the faster it goes, the wider it turns. */
+	KAIJU_API double TurnRate(const FMonsterMoveStats& Stats, double Speed);
+
+	/** Advances heading, velocity and gear by one step. Moving the body is up to the caller. */
+	KAIJU_API void StepMove(FMonsterMoveState& State, const FMonsterMoveStats& Stats, const FMonsterMoveInput& Input, double Dt);
+}

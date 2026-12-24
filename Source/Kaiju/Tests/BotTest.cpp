@@ -110,6 +110,25 @@ bool FPadsTest::RunTest(const FString&)
 		Pads.ForgetSecond();
 		TestEqual(TEXT("Back to one player"), Pads.PlayerOf(Two, Button), 0);
 	}
+	{
+		// As it happens in the menu: every press is heard first, and only then taken as joining.
+		FKaijuPads Pads;
+		Pads.Hear(One, Button, true);
+		Pads.SetJoining(true);
+		Pads.Hear(Two, Button, true);
+		TestTrue(TEXT("The press that joins doesn't make it the first player's"), Pads.Join(Two));
+		Pads.SetJoining(false);
+		TestEqual(TEXT("The second controller drives the second player"), Pads.PlayerOf(Two, Button), 1);
+		TestEqual(TEXT("The first one the first"), Pads.PlayerOf(One, Button), 0);
+	}
+	{
+		FKaijuPads Pads;
+		Pads.Hear(Two, Button, true);
+		Pads.Hear(One, Button, true);
+		Pads.SetJoining(true);
+		Pads.Hear(One, Button, true);
+		TestFalse(TEXT("The first player's own controller doesn't join while there is another"), Pads.Join(One));
+	}
 	FKaijuPads Pads;
 	Pads.Hear(One, Button, true);
 	TestTrue(TEXT("The only controller can be the second player's"), Pads.Join(One));

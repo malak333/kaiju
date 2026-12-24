@@ -1,6 +1,7 @@
 #include "Player/KaijuPlayerController.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Bot/KaijuBotController.h"
+#include "Camera/CameraRules.h"
 #include "Camera/KaijuCameraManager.h"
 #include "Effects/KaijuEffects.h"
 #include "EngineUtils.h"
@@ -29,6 +30,8 @@
 
 namespace
 {
+	/** Degrees the view starts turned past the rival when nothing keeps it in view */
+	constexpr double SlightlyPast = 5.0;
 	/** Degrees per second at full stick, and degrees per mouse count. */
 	constexpr float StickYaw = 140.f;
 	constexpr float StickPitch = 80.f;
@@ -155,7 +158,10 @@ void AKaijuPlayerController::LookAt(const AMonsterCharacter& Rival)
 	if (Mine && Mine->GetData())
 	{
 		const FMonsterCameraStats& Camera = Mine->GetData()->Camera;
-		SetControlRotation(FRotator(Camera.RestPitch, (Rival.GetActorLocation() - Mine->GetActorLocation()).Rotation().Yaw - Camera.LockOn.Aside, 0.0));
+		const FVector To = Rival.GetActorLocation() - Mine->GetActorLocation();
+		// Without the lock-on, ahead is where the view looks, and that shouldn't be the next house.
+		const double Past = IsLockedOn() ? KaijuCamera::PastRival(Camera.LockOn, To.Size2D() / Kaiju::Metre, Camera.Distance) : SlightlyPast;
+		SetControlRotation(FRotator(Camera.RestPitch, To.Rotation().Yaw - Past, 0.0));
 	}
 }
 
@@ -239,7 +245,15 @@ void AKaijuPlayerController::OnMove(const FInputActionValue& Value)
 	if (APawn* Monster = GetPawn())
 	{
 		const FVector2D Stick = Value.Get<FVector2D>();
-		const FRotationMatrix View(FRotator(0.0, GetControlRotation().Yaw, 0.0));
+		double Yaw = GetControlRotation().Yaw;
+		const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+		const AMonsterCharacter* Mine = GetWatched();
+		const AMonsterCharacter* Rival = Match && Mine ? Match->RivalOf(Mine) : nullptr;
+		if (Rival && Rival != Mine && IsLockedOn())
+		{
+			Yaw = KaijuCamera::Ahead(Mine->GetData()->Camera.LockOn, Yaw, FVector2D(Rival->GetActorLocation() - Mine->GetActorLocation()) / Kaiju::Metre, Untouched);
+		}
+		const FRotationMatrix View(FRotator(0.0, Yaw, 0.0));
 		Monster->AddMovementInput(View.GetUnitAxis(EAxis::X) * Stick.Y + View.GetUnitAxis(EAxis::Y) * Stick.X);
 	}
 }
@@ -286,6 +300,9 @@ void AKaijuPlayerController::OnPress(EMonsterMove Which)
 	{
 		Held |= 1 << (int32)Which;
 		Monster->GetMonsterMovement()->PressMove(Which);
+		const FMonsterFight& Fight = Monster->GetMonsterMovement()->GetFight();
+		UE_LOG(LogKaiju, Verbose, TEXT("Player %d presses move %d with %s: state %d, busy with %d, ultimate %.2f"), GetIndex(), (int32)Which, *Monster->GetName(), (int32)Fight.State,
+			Fight.IsBusy() ? (int32)Fight.Move : -1, Monster->GetUltimate());
 	}
 }
 

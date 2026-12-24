@@ -63,6 +63,7 @@ bool UKaijuViewport::InputKey(const FInputKeyEventArgs& Args)
 	const bool bPad = Args.Key.IsGamepadKey();
 	if (bDown)
 	{
+		Pads.SetJoining(Menu.GetPage() == EMenuPage::Join);
 		Pads.Hear(Args.InputDevice, Args.Key, true);
 	}
 	const bool bWithSystemKey = Args.Key == EKeys::Enter && FSlateApplication::Get().GetModifierKeys().IsAltDown();
@@ -92,6 +93,7 @@ bool UKaijuViewport::InputAxis(const FInputKeyEventArgs& Args)
 {
 	if (Args.Key.IsGamepadKey())
 	{
+		Pads.SetJoining(Menu.GetPage() == EMenuPage::Join);
 		Pads.Hear(Args.InputDevice, Args.Key, FMath::Abs(Args.AmountDepressed) > Meant);
 		AKaijuPlayerController* Player = Menu.IsOpen() ? nullptr : GetPlayer(Pads.PlayerOf(Args.InputDevice, Args.Key));
 		return Player && Player->InputKey(Args);
@@ -168,7 +170,9 @@ void UKaijuViewport::PostRender(UCanvas* Canvas)
 	{
 		return;
 	}
-	FKaijuInk Ink(*Canvas->Canvas, Canvas->SizeX, Canvas->SizeY);
+	// The canvas still has the size of the last player's part of a split screen.
+	const FIntPoint Whole = Viewport ? Viewport->GetSizeXY() : FIntPoint(Canvas->SizeX, Canvas->SizeY);
+	FKaijuInk Ink(*Canvas->Canvas, Whole.X, Whole.Y);
 	UKaijuMatchSubsystem* Match = GetWorld() ? GetWorld()->GetSubsystem<UKaijuMatchSubsystem>() : nullptr;
 	if (Match)
 	{

@@ -162,8 +162,7 @@ void FMatchOverlay::DrawWords(FKaijuInk& Ink, float Dt)
 	Big.Shadow = 0.85f;
 	const float Half = FMath::Max(260.f, Ink.Measure(Title, Big) * 0.5f + 140.f);
 	const float Top = Y - Big.Size * 0.95f, Tall = Big.Size * (Line.IsEmpty() ? 1.2f : 1.25f) + (Line.IsEmpty() ? 0.f : 44.f);
-	Ink.Fade(X - Half, Top, Half, Tall, Fade(Night, 0.f), Fade(Night, 0.55f * Seen));
-	Ink.Fade(X, Top, Half, Tall, Fade(Night, 0.55f * Seen), Fade(Night, 0.f));
+	Ink.Cloud(X - Half - 60.f, Top - 70.f, Half * 2.f + 120.f, Tall + 140.f, Fade(Night, 0.6f * Seen));
 	Ink.Write(Title, X, Y, Big);
 	if (!Line.IsEmpty())
 	{

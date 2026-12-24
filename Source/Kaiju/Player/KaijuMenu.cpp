@@ -39,10 +39,16 @@ namespace
 	/** Dark behind the words on the left, and nothing on the right, where the monsters are. */
 	void Shade(FKaijuInk& Ink, float Wide, float Dark)
 	{
-		const float Middle = Wide * 0.55f;
-		Ink.Fade(0.f, 0.f, Middle, Ink.GetHigh(), Fade(Night, Dark), Fade(Night, Dark * 0.8f));
-		Ink.Fade(Middle, 0.f, Wide - Middle, Ink.GetHigh(), Fade(Night, Dark * 0.8f), Fade(Night, 0.f));
+		// In a few steps along a soft curve: a single straight one ends in an edge that shows against a bright sky.
+		constexpr int32 Steps = 8;
+		const float Step = Wide * 1.35f / Steps;
+		const auto At = [Dark](int32 I) { return Fade(Night, Dark * (1.f - FMath::SmoothStep(0.f, 1.f, (float)I / Steps))); };
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			Ink.Fade(I * Step, 0.f, Step, Ink.GetHigh(), At(I), At(I + 1));
+		}
 	}
+
 
 	FString Clock(double Seconds)
 	{

@@ -51,7 +51,7 @@ private:
 		double AimHeight = 25.0;
 	};
 
-	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw) const;
+	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, const AMonsterCharacter* Other = nullptr) const;
 	void FindFlight(const UWorld& World, const AMonsterCharacter* const (&Monsters)[2]);
 	/** Share runs from 0 to 1 along the arc. Aside turns the view, so that the monster stands beside the middle. */
 	void LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const;

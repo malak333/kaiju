@@ -22,6 +22,8 @@ public:
 	/** What a player held last, for the names of its buttons */
 	EKaijuDevice DeviceOf(int32 Player) const { return InHand[Player]; }
 
+	/** While a second player is asked to press a button, that press must not make the controller the first player's. */
+	void SetJoining(bool bNow) { bJoining = bNow; }
 	/** Gives a controller to the second player. False if it is the one the first player uses, and there is another. */
 	bool Join(FInputDeviceId Device);
 	void ForgetSecond();
@@ -48,5 +50,6 @@ private:
 	FInputDeviceId Second = INPUTDEVICEID_NONE;
 	EKaijuDevice InHand[2] = { EKaijuDevice::Keyboard, EKaijuDevice::Xbox };
 	int32 Missing = INDEX_NONE;
+	bool bJoining = false;
 	FDelegateHandle Watching;
 };

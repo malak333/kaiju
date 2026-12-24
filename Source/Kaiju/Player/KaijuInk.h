@@ -57,6 +57,8 @@ public:
 	void Frame(float X, float Y, float W, float H, float Thick, const FLinearColor& Color);
 	void Line(const FVector2f& From, const FVector2f& To, float Thick, const FLinearColor& Color);
 	/** Any shape without dents */
+	/** A patch that is thickest in the middle and has no edge anywhere, to put behind words */
+	void Cloud(float X, float Y, float W, float H, const FLinearColor& Color);
 	void Shape(TConstArrayView<FVector2f> Corners, const FLinearColor& Color);
 	void Disc(const FVector2f& Center, float Radius, const FLinearColor& Color);
 	/** Part of a ring, clockwise from the top */

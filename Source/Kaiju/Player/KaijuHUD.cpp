@@ -373,9 +373,7 @@ void AKaijuHUD::DrawHint(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt
 	const float Button = Ink.ButtonWidth(Control, GetDevice(), 46.f);
 	const float Wide = Button + 16.f + Ink.Measure(Words, Style);
 	const float X = (Ink.GetWide() - Wide) * 0.5f, Y = Ink.GetHigh() * 0.79f;
-	Ink.Fade(X - 90.f, Y - 32.f, 90.f, 64.f, Fade(Night, 0.f), Fade(Night, 0.5f * HintSeen));
-	Ink.Box(X, Y - 32.f, Wide, 64.f, Fade(Night, 0.5f * HintSeen));
-	Ink.Fade(X + Wide, Y - 32.f, 90.f, 64.f, Fade(Night, 0.5f * HintSeen), Fade(Night, 0.f));
+	Ink.Cloud(X - 160.f, Y - 75.f, Wide + 320.f, 150.f, Fade(Night, 0.65f * HintSeen));
 	Ink.Button(Control, GetDevice(), X + (46.f - Size) * 0.5f, Y, Size, HintSeen);
 	Ink.Write(Words, X + Button + 16.f, Y + 10.f, Style);
 }
@@ -392,7 +390,7 @@ void AKaijuHUD::DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, cons
 	const float Right = Ink.GetWide() - Edge;
 	const float Step = 46.f;
 	float Y = Ink.GetHigh() - 78.f - Step * 7.f;
-	Ink.Fade(Right - 420.f, 0.f, 420.f + Edge, Ink.GetHigh(), Fade(Night, 0.f), Fade(Night, 0.55f * Seen));
+	Ink.Cloud(Right - 420.f, Y - 130.f, 420.f + Edge * 5.f, Step * 8.f + 260.f, Fade(Night, 0.6f * Seen));
 	const EMonsterKind Kind = IsGolem(Mine) ? EMonsterKind::Golem : EMonsterKind::Fenrir;
 	for (int32 I = 0; I < 8; ++I, Y += Step)
 	{

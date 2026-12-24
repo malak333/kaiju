@@ -17,10 +17,31 @@ namespace KaijuCamera
 		return Stats.FieldOfView + Stats.Widen * FMath::Square(FMath::Clamp(Speed / Stats.FullSpeed, 0.0, 1.0));
 	}
 
+	double FitDistance(double Aspect)
+	{
+		return FMath::Clamp(FMath::Pow((16.0 / 9.0) / FMath::Max(Aspect, 0.1), 0.45), 1.0, 1.5);
+	}
+
 	double FitFieldOfView(double FieldOfView, double Aspect)
 	{
 		const double Narrower = Aspect / (16.0 / 9.0);
 		return Narrower >= 0.99 ? FieldOfView : FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5)) * FMath::Sqrt(Narrower)));
+	}
+
+	double PastRival(const FLockOnStats& Stats, double Distance, double Behind)
+	{
+		const double Sine = FMath::Min(1.0, Behind / FMath::Max(Distance, 1.0) * FMath::Sin(FMath::DegreesToRadians(Stats.Aside)));
+		return FMath::Min((double)Stats.MostAside, Stats.Aside + FMath::RadiansToDegrees(FMath::Asin(Sine)));
+	}
+
+	double Ahead(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Untouched)
+	{
+		constexpr double FadesOver = 30.0;
+		const double Off = FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(ToRival.Y, ToRival.X)));
+		const double Close = FMath::SmoothStep((double)Stats.Near, (double)Stats.Far, ToRival.Size());
+		const double Free = FMath::SmoothStep((double)Stats.Waits, (double)(Stats.Waits + Stats.ComesBack), Untouched);
+		const double Seen = 1.0 - FMath::SmoothStep((double)Stats.MostAside, Stats.MostAside + FadesOver, FMath::Abs(Off));
+		return Yaw + Off * Close * Free * Seen;
 	}
 
 	double LockOn(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Behind, double Untouched, bool bFlying, double Dt)
@@ -35,8 +56,7 @@ namespace KaijuCamera
 		}
 		// How far to the right of the view the line to the rival goes, and how far it may go to be seen Aside of the middle.
 		const double Off = FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(ToRival.Y, ToRival.X)));
-		const double Sine = FMath::Min(1.0, Behind / FMath::Max(Distance, 1.0) * FMath::Sin(FMath::DegreesToRadians(Stats.Aside)));
-		const double Most = FMath::Min((double)Stats.MostAside, Stats.Aside + FMath::RadiansToDegrees(FMath::Asin(Sine)));
+		const double Most = PastRival(Stats, Distance, Behind);
 		// Anywhere between hidden behind the own monster and out at the side is fine, so small steps don't move the picture.
 		const double Side = Off >= 0.0 ? 1.0 : -1.0;
 		const double Wanted = Side * FMath::Clamp(FMath::Abs(Off), Most * 0.7, Most);

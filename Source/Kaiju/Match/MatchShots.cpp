@@ -55,7 +55,7 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 		const int32 Who = View == EMatchView::Knockout ? (Winner == 0 ? 1 : 0) : FMath::Max(0, Winner);
 		const FVector Between = Monsters[1 - Who]->GetFeet() - Monsters[Who]->GetFeet();
 		const double Wanted = View == EMatchView::Knockout ? Between.Rotation().Yaw + 65.0 : Monsters[Who]->GetActorRotation().Yaw + 25.0;
-		Last = FindArc(World, Monsters[Who], View == EMatchView::Knockout ? 2.6 : 2.1, Wanted);
+		Last = FindArc(World, Monsters[Who], View == EMatchView::Knockout ? 2.6 : 2.1, Wanted, Monsters[1 - Who]);
 		return;
 	}
 	for (int32 I = 0; I < 2; ++I)
@@ -64,7 +64,7 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 	}
 }
 
-FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw) const
+FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, const AMonsterCharacter* Other) const
 {
 	FArc Arc;
 	Arc.Who = Who;
@@ -84,6 +84,13 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 		const FVector To = Feet + Way * Arc.Distance + FVector(0, 0, Arc.Height);
 		FHitResult Hit;
 		Room[I] = InTheWay(World, From, To, 3.0, Hit) ? Hit.Time : 1.0;
+		if (Other)
+		{
+			// Nobody wants to see the back of the winner instead of the loser.
+			const FVector2D At = FVector2D(Other->GetFeet()) / Kaiju::Metre;
+			const double Covers = FMath::Sqrt(FMath::PointDistToSegmentSquared(FVector(At, 0.0), FVector(FVector2D(Feet), 0.0), FVector(FVector2D(To), 0.0)));
+			Room[I] = FMath::Min(Room[I], FMath::GetMappedRangeValueClamped(FVector2D(10.0, 24.0), FVector2D(0.2, 1.0), Covers - Other->GetData()->Radius));
+		}
 	}
 	double Best = -1e9;
 	for (int32 I = 0; I < Ways; ++I)

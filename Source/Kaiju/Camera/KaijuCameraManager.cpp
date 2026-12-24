@@ -11,6 +11,9 @@
 
 namespace
 {
+	/** Share of a frame the shutter is open, and percent of the screen a blur may be long */
+	constexpr float Blur = 0.25f;
+	constexpr float MostBlur = 2.f;
 	/** Metres. Soft keeps the camera comfortably off the street, hard is never broken. */
 	constexpr double SoftClearance = 4.0;
 	constexpr double HardClearance = 1.5;
@@ -102,7 +105,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	FRotator Control = PCOwner->GetControlRotation();
 	Control.Yaw += TestYaw;
 	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
-	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * TestDistance * Kaiju::Metre;
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * TestDistance * KaijuCamera::FitDistance(Aspect()) * Kaiju::Metre;
 
 	const double Ground = GroundBelow(*Monster, Camera);
 	const double WantedLift = FMath::Max(0.0, Ground + SoftClearance * Kaiju::Metre - Camera.Z);
@@ -127,6 +130,12 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	// The field of view above is meant for 16:9. The engine assumes 4:3 unless told.
 	OutVT.POV.AspectRatio = 16.f / 9.f;
 	OutVT.POV.PerspectiveNearClipPlane = 50.f;
+	// Streets rush past close to the camera, and at the engine's strength that hides the fight.
+	OutVT.POV.PostProcessBlendWeight = 1.f;
+	OutVT.POV.PostProcessSettings.bOverride_MotionBlurAmount = true;
+	OutVT.POV.PostProcessSettings.MotionBlurAmount = Blur;
+	OutVT.POV.PostProcessSettings.bOverride_MotionBlurMax = true;
+	OutVT.POV.PostProcessSettings.MotionBlurMax = MostBlur;
 }
 
 double AKaijuCameraManager::Aspect() const

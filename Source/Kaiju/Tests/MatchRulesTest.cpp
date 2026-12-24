@@ -180,6 +180,9 @@ bool FLockOnTest::RunTest(const FString&)
 		Fastest = FMath::Max(Fastest, FMath::Abs(Next - Now) * 60.0);
 		Now = Next;
 	}
+	TestEqual(TEXT("Straight ahead leads to the rival, not past it"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(100.0, 0.0), 10.0), 0.0, 0.01);
+	TestEqual(TEXT("But where the player looks, if they just did"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(100.0, 0.0), 0.1), -20.0, 0.01);
+	TestEqual(TEXT("And past someone right here"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(12.0, 0.0), 10.0), -20.0, 0.01);
 	TestTrue(TEXT("It never swings wildly"), Fastest <= Stats.FastestTurn + 0.1);
 	return true;
 }

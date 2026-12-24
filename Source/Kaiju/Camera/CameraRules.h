@@ -108,12 +108,23 @@ namespace KaijuCamera
 
 	/** The same picture for a part of the screen: a narrower one shows less to the sides and more above and below. */
 	KAIJU_API double FitFieldOfView(double FieldOfView, double Aspect);
+	/** How many times as far away the camera has to stand to keep a whole monster and some street in a narrower picture */
+	KAIJU_API double FitDistance(double Aspect);
 
 	/**
 	 * The view's new yaw. ToRival goes from the own monster to the other one. Untouched is how long ago the player last turned
 	 * the view. Behind is how far the camera stands behind its monster.
 	 */
 	KAIJU_API double LockOn(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Behind, double Untouched, bool bFlying, double Dt);
+
+	/** Degrees from the view to the line between the two monsters at which the rival is seen Aside of the middle */
+	KAIJU_API double PastRival(const FLockOnStats& Stats, double Distance, double Behind);
+
+	/**
+	 * Where a monster goes when its player pushes the stick straight ahead while the view is locked on: at the rival, although
+	 * the view looks past it. Fades out as the rival comes close or leaves the picture, so the way never jumps.
+	 */
+	KAIJU_API double Ahead(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Untouched);
 
 	/** Camera position relative to the monster's feet, in metres. */
 	KAIJU_API FVector Offset(const FMonsterCameraStats& Stats, double Yaw, double Pitch, double FieldOfView);

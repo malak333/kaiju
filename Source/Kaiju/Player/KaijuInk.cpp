@@ -180,6 +180,25 @@ void FKaijuInk::Polygon(TConstArrayView<FVector2f> Corners, const FLinearColor& 
 	}
 }
 
+void FKaijuInk::Cloud(float X, float Y, float W, float H, const FLinearColor& Color)
+{
+	constexpr int32 Across = 12;
+	constexpr int32 Down = 8;
+	const auto Place = [&](int32 I, int32 J) { return Px(X + W * I / Across, Y + H * J / Down); };
+	const auto Thick = [&](int32 I, int32 J)
+	{
+		const auto Edge = [](float Share) { return FMath::SmoothStep(0.f, 0.55f, 1.f - FMath::Abs(Share * 2.f - 1.f)); };
+		return KaijuPaint::Fade(Color, Edge((float)I / Across) * Edge((float)J / Down));
+	};
+	for (int32 I = 0; I < Across; ++I)
+	{
+		for (int32 J = 0; J < Down; ++J)
+		{
+			Quad(Place(I, J), Place(I + 1, J), Place(I + 1, J + 1), Place(I, J + 1), Thick(I, J), Thick(I + 1, J), Thick(I + 1, J + 1), Thick(I, J + 1));
+		}
+	}
+}
+
 void FKaijuInk::Shape(TConstArrayView<FVector2f> Corners, const FLinearColor& Color)
 {
 	TArray<FVector2f, TInlineAllocator<32>> Pixels;

@@ -53,6 +53,15 @@ void FKaijuPads::Hear(FInputDeviceId Device, const FKey& Key, bool bStrong)
 	}
 	const bool bPad = Key.IsGamepadKey();
 	const int32 Player = PlayerOf(Device, Key);
+	if (Player == 0 && (bJoining || Missing == 1) && (bPad || Key == EKeys::Mouse2D))
+	{
+		// Whose it is gets decided in Join. A mouse that was only touched decides nothing.
+		if (bPad)
+		{
+			Known.AddUnique(Device);
+		}
+		return;
+	}
 	InHand[Player] = bPad ? TypeOf(Device) : EKaijuDevice::Keyboard;
 	if (bPad)
 	{

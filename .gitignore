@@ -1,0 +1,20 @@
+# Unreal build output and caches
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Packaged/
+# IDE files
+.vs/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.vcxproj*
+# Local only: assets whose license forbids sharing the raw files, and private notes
+Content/LocalOnly/
+Private/
+# System
+.DS_Store
+Thumbs.db

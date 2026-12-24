@@ -1,6 +1,7 @@
 #include "Player/KaijuViewport.h"
 #include "AudioDevice.h"
 #include "Camera/KaijuCameraManager.h"
+#include "EngineGlobals.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -35,6 +36,8 @@ void UKaijuViewport::Init(FWorldContext& WorldContext, UGameInstance* OwningGame
 {
 	Super::Init(WorldContext, OwningGameInstance, bCreateNewAudioDevice);
 	Pads.Start();
+	// The engine's own remarks, such as shaders being prepared, don't belong over a fight. KaijuDebug brings them back.
+	GAreScreenMessagesEnabled = false;
 }
 
 void UKaijuViewport::BeginDestroy()

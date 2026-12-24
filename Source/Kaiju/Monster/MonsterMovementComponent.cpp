@@ -13,7 +13,7 @@
 namespace
 {
 	/** m/s, for a body in someone's hands or jaws */
-	constexpr double FastestSwing = 170.0;
+	constexpr double FastestSwing = 220.0;
 	/** Degrees per second that a body comes round in a grip, and in its own leap */
 	constexpr double SwingTurn = 300.0;
 	constexpr double LeapTurn = 900.0;

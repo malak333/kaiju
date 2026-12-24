@@ -7,6 +7,7 @@
 
 class ADestructibleBuilding;
 class AMonsterCharacter;
+class ARubblePile;
 class UMonsterData;
 
 /** A monster ran or was thrown into something solid. */
@@ -65,6 +66,8 @@ public:
 	/** Whom it has in its grip, and in whose grip it is */
 	AMonsterCharacter* GetRival() const { return Rival.Get(); }
 	AMonsterCharacter* GetHolder() const { return Holder.Get(); }
+	/** The rubble it is rebuilding from, or was last */
+	const ARubblePile* GetPile() const { return Pile.Get(); }
 	/** Seconds left of Unchained, 0 when it isn't */
 	double GetUnchained() const { return Fight.Unchained; }
 	/** Curled up and on its way */
@@ -161,6 +164,7 @@ private:
 	void FindWall(const FMonsterSpecial& Special);
 	void KickOff(const FMonsterSpecial& Special);
 	void Pounce(const FMonsterSpecial& Special);
+	ARubblePile* NearestPile(const FMonsterSpecial& Special) const;
 	void Rebuild(const FMonsterSpecial& Special);
 	/** What a move leaves of its speed and turning */
 	void LimitInput(FMonsterMoveInput& Input) const;
@@ -186,4 +190,5 @@ private:
 	FVector WallPoint = FVector::ZeroVector;
 	FVector2D WallNormal = FVector2D(1.0, 0.0);
 	TWeakObjectPtr<ADestructibleBuilding> Wall;
+	TWeakObjectPtr<ARubblePile> Pile;
 };

@@ -126,7 +126,7 @@ void UKaijuEffects::ReactToBody(const AMonsterCharacter& Monster, const FBodyEve
 		Slides.Add(&Monster, Feet);
 	}
 	const bool bSliding = Movement.IsMovingOnGround() && Velocity.Size2D() > 8.0
-		&& (Movement.GetFight().State == EMonsterState::Launched || Movement.GetFight().State == EMonsterState::Shoved);
+		&& (Movement.GetFight().State == EMonsterState::Launched || Movement.GetFight().State == EMonsterState::Shoved || Movement.GetFight().State == EMonsterState::Staggered);
 	FVector& Last = Slides.FindOrAdd(&Monster, Feet);
 	if (!bSliding)
 	{

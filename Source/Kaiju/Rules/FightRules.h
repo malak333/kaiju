@@ -322,7 +322,7 @@ struct KAIJU_API FBraceStats
 
 	/** Whoever runs into him is thrown back this fast and is open this long. */
 	UPROPERTY(EditAnywhere, Category = "Brace")
-	float Rebound = 14.f;
+	float Rebound = 21.f;
 
 	UPROPERTY(EditAnywhere, Category = "Brace")
 	float OpenTime = 1.1f;

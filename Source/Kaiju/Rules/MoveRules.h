@@ -75,6 +75,8 @@ struct FMonsterMoveInput
 	/** Shares of its speed and of its turn rate that whatever it is doing leaves it */
 	double SpeedShare = 1.0;
 	double TurnShare = 1.0;
+	/** Times its braking, for one that digs its feet in */
+	double Firmness = 1.0;
 	/** The last gear, whatever happens, and twice the push to get there */
 	bool bUnchained = false;
 };

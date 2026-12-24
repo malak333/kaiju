@@ -182,13 +182,14 @@ void FKaijuInk::Polygon(TConstArrayView<FVector2f> Corners, const FLinearColor& 
 
 void FKaijuInk::Cloud(float X, float Y, float W, float H, const FLinearColor& Color)
 {
-	constexpr int32 Across = 12;
-	constexpr int32 Down = 8;
+	constexpr int32 Across = 16;
+	constexpr int32 Down = 10;
 	const auto Place = [&](int32 I, int32 J) { return Px(X + W * I / Across, Y + H * J / Down); };
 	const auto Thick = [&](int32 I, int32 J)
 	{
-		const auto Edge = [](float Share) { return FMath::SmoothStep(0.f, 0.55f, 1.f - FMath::Abs(Share * 2.f - 1.f)); };
-		return KaijuPaint::Fade(Color, Edge((float)I / Across) * Edge((float)J / Down));
+		// Round, not square: corners would show as a box.
+		const float U = FMath::Abs(2.f * I / Across - 1.f), V = FMath::Abs(2.f * J / Down - 1.f);
+		return KaijuPaint::Fade(Color, 1.f - FMath::SmoothStep(0.25f, 1.f, FMath::Sqrt(U * U + V * V)));
 	};
 	for (int32 I = 0; I < Across; ++I)
 	{

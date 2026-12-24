@@ -138,7 +138,7 @@ namespace KaijuRules
 		const double Target = bPushing ? Top * Push * Aligned * Input.SpeedShare : 0.0;
 
 		const double Accel = Stats.Acceleration() * (Input.bUnchained ? UnchainedPush : 1.0);
-		const double Brake = Stats.Braking();
+		const double Brake = Stats.Braking() * Input.Firmness;
 		Ahead = Approach(Ahead, Target, (Ahead < 0.0 || Ahead > Target ? Brake : Accel) * Dt);
 		Side = Approach(Side * FMath::Exp(-Stats.Grip * Dt), 0.0, Brake * 0.25 * Dt);
 		State.Velocity = Forward * Ahead + Right * Side;

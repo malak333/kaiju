@@ -91,7 +91,7 @@ namespace KaijuRoster
 		Strike.Recovery = 0.25f;
 		Strike.Hold = 1.f;
 		Strike.Steering = 1.f;
-		Strike.HoldPose = Both(FVector(2.5, 0, -6), { { TEXT("pelvis"), { -8, 0, 0 } }, { TEXT("spine"), { -14, 0, 0 } }, { TEXT("chest"), { -10, 0, 0 } }, { TEXT("head"), { 14, 0, 0 } } },
+		Strike.HoldPose = Both(FVector(2.5, 0, -8.5), { { TEXT("pelvis"), { -10, 0, 0 } }, { TEXT("spine"), { -16, 0, 0 } }, { TEXT("chest"), { -10, 0, 0 } }, { TEXT("head"), { 16, 0, 0 } } },
 			{ { TEXT("upperarm"), { 92, -38, 0 } }, { TEXT("forearm"), { 78, 0, 0 } } });
 		Strike.WindUpPose = Strike.HoldPose;
 		return Move;
@@ -153,8 +153,9 @@ namespace KaijuRoster
 		Strike.Steering = 1.f;
 		Strike.WindUpPose = Both(FVector(1, 0, -9), { { TEXT("pelvis"), { -14, 0, 0 } }, { TEXT("spine"), { -34, 0, 0 } }, { TEXT("chest"), { -30, 0, 0 } }, { TEXT("head"), { -26, 0, 0 } } },
 			{ { TEXT("upperarm"), { 52, -20, 0 } }, { TEXT("forearm"), { 64, 0, 0 } } });
-		Strike.HoldPose = Both(FVector::ZeroVector, { { TEXT("spine"), { -52, 0, 0 } }, { TEXT("chest"), { -58, 0, 0 } }, { TEXT("head"), { -48, 0, 0 } } },
-			{ { TEXT("upperarm"), { 66, -24, 0 } }, { TEXT("forearm"), { 84, 0, 0 } }, { TEXT("thigh"), { 108, 0, 0 } }, { TEXT("shin"), { -122, 0, 0 } }, { TEXT("foot"), { -30, 0, 0 } } });
+		// As round as his joints allow, which was worked out by trying many.
+		Strike.HoldPose = Both(FVector::ZeroVector, { { TEXT("spine"), { -60, 0, 0 } }, { TEXT("chest"), { -58, 0, 0 } }, { TEXT("head"), { -55, 0, 0 } } },
+			{ { TEXT("upperarm"), { 48, -20, 14 } }, { TEXT("forearm"), { 102, 0, 0 } }, { TEXT("thigh"), { 101, 0, 0 } }, { TEXT("shin"), { -119, 0, 0 } }, { TEXT("foot"), { 20, 0, 0 } } });
 		return Move;
 	}
 
@@ -535,8 +536,8 @@ namespace KaijuRoster
 			{ TEXT("thigh_l"), { 26, 0, 10 } }, { TEXT("shin_l"), { -44, 0, 0 } }, { TEXT("thigh_r"), { 4, 0, -12 } }, { TEXT("shin_r"), { -10, 0, 0 } } });
 		Stats.AngryPose = Both(FVector(0.5, 0, -1.5), { { TEXT("spine"), { -7, 0, 0 } }, { TEXT("chest"), { -8, 0, 0 } }, { TEXT("head"), { 12, 0, 0 } } },
 			{ { TEXT("upperarm"), { 8, 0, -15 } }, { TEXT("forearm"), { 26, 0, 0 } } });
-		Stats.BallMiddle = FVector(8.0, 0.0, 27.0);
-		Stats.BallRadius = 15.f;
+		Stats.BallMiddle = FVector(6.5, 0.0, 22.0);
+		Stats.BallRadius = 13.f;
 		Stats.LiftTilt = 80.f;
 		Stats.DragTilt = 86.f;
 		Stats.FlyingTilt = 72.f;

@@ -19,7 +19,7 @@ namespace KaijuCamera
 
 	double FitDistance(double Aspect)
 	{
-		return FMath::Clamp(FMath::Pow((16.0 / 9.0) / FMath::Max(Aspect, 0.1), 0.45), 1.0, 1.5);
+		return FMath::Clamp(FMath::Pow((16.0 / 9.0) / FMath::Max(Aspect, 0.1), 0.35), 1.0, 1.5);
 	}
 
 	double FitFieldOfView(double FieldOfView, double Aspect)

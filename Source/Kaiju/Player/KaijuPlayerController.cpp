@@ -3,6 +3,9 @@
 #include "Bot/KaijuBotController.h"
 #include "Camera/CameraRules.h"
 #include "Camera/KaijuCameraManager.h"
+#include "City/BuildingData.h"
+#include "City/DestructibleBuilding.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Effects/KaijuEffects.h"
 #include "EngineUtils.h"
 #if GAME_INPUT_SUPPORT
@@ -336,7 +339,7 @@ void AKaijuPlayerController::KaijuDebug()
 {
 	if (AKaijuHUD* Mine = Cast<AKaijuHUD>(MyHUD))
 	{
-		Mine->bShowNumbers = !Mine->bShowNumbers;
+		GAreScreenMessagesEnabled = Mine->bShowNumbers = !Mine->bShowNumbers;
 	}
 }
 
@@ -354,7 +357,7 @@ void AKaijuPlayerController::KaijuClock(float Seconds)
 	GetWorld()->GetSubsystem<UKaijuMatchSubsystem>()->SetClock(Seconds);
 }
 
-void AKaijuPlayerController::KaijuHurt(const FString& Kind, float Damage)
+void AKaijuPlayerController::KaijuWound(const FString& Kind, float Damage)
 {
 	if (AMonsterCharacter* Monster = Named(this, Kind))
 	{
@@ -392,12 +395,101 @@ void AKaijuPlayerController::KaijuPlace(float X, float Y, float Yaw)
 	}
 }
 
+AMonsterCharacter* AKaijuPlayerController::FindRival() const
+{
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It != GetPawn())
+		{
+			return *It;
+		}
+	}
+	return nullptr;
+}
+
+void AKaijuPlayerController::KaijuPress(EMonsterMove Button)
+{
+	if (const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->GetMonsterMovement()->PressMove(Button);
+	}
+}
+
+void AKaijuPlayerController::KaijuRelease(EMonsterMove Button)
+{
+	if (const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->GetMonsterMovement()->ReleaseMove(Button);
+	}
+}
+
+void AKaijuPlayerController::KaijuRivalPress(EMonsterMove Button)
+{
+	if (const AMonsterCharacter* Rival = FindRival())
+	{
+		Rival->GetMonsterMovement()->PressMove(Button);
+	}
+}
+
+void AKaijuPlayerController::KaijuRivalRelease(EMonsterMove Button)
+{
+	if (const AMonsterCharacter* Rival = FindRival())
+	{
+		Rival->GetMonsterMovement()->ReleaseMove(Button);
+	}
+}
+
+void AKaijuPlayerController::KaijuRivalPlace(float X, float Y, float Yaw)
+{
+	if (AMonsterCharacter* Rival = FindRival())
+	{
+		Rival->SetActorLocation(FVector(X * Kaiju::Metre, Y * Kaiju::Metre, Rival->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+		Rival->GetMonsterMovement()->SetHeading(Yaw);
+	}
+}
+
+void AKaijuPlayerController::KaijuMeter(float Share)
+{
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		It->SetUltimate(Share);
+	}
+}
+
+void AKaijuPlayerController::KaijuHurt(float Damage)
+{
+	if (AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->Hurt(Damage);
+	}
+}
+
+void AKaijuPlayerController::KaijuEnrage()
+{
+	if (AMonsterCharacter* Monster = Cast<AMonsterCharacter>(GetPawn()))
+	{
+		Monster->Fall();
+		Monster->Rise(1.0);
+	}
+}
+
+void AKaijuPlayerController::KaijuHouse(float X, float Y, int32 Class, bool bDown)
+{
+	const EBuildingClass Type = (EBuildingClass)FMath::Clamp(Class, 0, 2);
+	const double Tall = Type == EBuildingClass::Weak ? 30.0 : Type == EBuildingClass::Medium ? 90.0 : 200.0;
+	ADestructibleBuilding* House = ADestructibleBuilding::Spawn(*GetWorld(), *UBuildingData::MakeBlock(Type, FVector2D(34.0, 44.0), Tall, Tall * 0.15), FVector(X, Y, 0.0) * Kaiju::Metre);
+	if (UKaijuCitySubsystem* City = bDown ? GetWorld()->GetSubsystem<UKaijuCitySubsystem>() : nullptr)
+	{
+		City->Hit(*House, FBuildingHit(), true);
+	}
+}
+
 void AKaijuPlayerController::KaijuHold(FName Key)
 {
 	KaijuPadHold(0, Key);
 }
 
-void AKaijuPlayerController::KaijuRelease(FName Key)
+void AKaijuPlayerController::KaijuLetGo(FName Key)
 {
 	if (UKaijuViewport* Screen = UKaijuViewport::Of(this))
 	{

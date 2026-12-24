@@ -3,11 +3,13 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "KaijuUnits.h"
 #include "Match/KaijuMatchSubsystem.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
+#include "Monster/MonsterMovementComponent.h"
 
 namespace
 {
@@ -28,6 +30,18 @@ namespace
 	/** m/s down for the strongest jolt, and degrees for each metre. */
 	constexpr double JoltSpeed = 14.0;
 	constexpr double JoltTurn = 0.8;
+	/** In a rival's grip the camera stays mostly with whoever holds it, and comes and goes at this rate per second. */
+	constexpr double HolderShare = 0.7;
+	constexpr double GripRate = 7.0;
+	/** Two bodies need more room than one: the share it steps back by while gripped. */
+	constexpr double GripRoom = 0.4;
+	/** Metres back for each metre a body reaches ahead of its feet, when it comes at the camera at full speed. */
+	constexpr double ComingRoom = 0.9;
+	/** The share it steps back by for arms or a head raised as high as they go. */
+	constexpr double ReachRoom = 0.3;
+	constexpr double RoomRate = 5.0;
+	/** A body is this much wider than its radius for a camera that goes through it: arms, and the lens itself. */
+	constexpr double LensRoom = 1.6;
 }
 
 void AKaijuCameraManager::BeginPlay()
@@ -79,13 +93,14 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	}
 
 	const FMonsterCameraStats& Stats = Monster->GetData()->Camera;
-	const FVector Feet = Monster->GetFeet();
+	const FVector Feet = FeetToFollow(*Monster, DeltaTime);
 	if (Following != Monster || FVector::Dist(Feet, LastFeet) > SnapDistance * Kaiju::Metre)
 	{
 		Fade.Clear();
 		Following = Monster;
 		Pivot = LastFeet = Feet;
 		Lift = 0.0;
+		Room = 0.0;
 		Fov = Stats.FieldOfView;
 		ViewPitchMin = Stats.PitchMin;
 		ViewPitchMax = Stats.PitchMax;
@@ -99,13 +114,15 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	Pivot = Feet + (Pivot - Feet).GetClampedToMaxSize(Stats.LagMax * Kaiju::Metre);
 	LastFeet = Feet;
 
-	const double WantedFov = KaijuCamera::WantedFieldOfView(Stats, Monster->GetVelocity().Size2D() / Kaiju::Metre);
+	const double WantedFov = KaijuCamera::WantedFieldOfView(Stats, Monster->GetMonsterMovement()->GetHolder() ? 0.0 : Monster->GetVelocity().Size2D() / Kaiju::Metre);
 	Fov = FMath::Lerp(WantedFov, Fov, FMath::Exp(-Stats.WidenRate * DeltaTime));
 
 	FRotator Control = PCOwner->GetControlRotation();
 	Control.Yaw += TestYaw;
 	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
-	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * TestDistance * KaijuCamera::FitDistance(Aspect()) * Kaiju::Metre;
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * (TestDistance * KaijuCamera::FitDistance(Aspect()) * (1.0 + GripRoom * Gripped)) * Kaiju::Metre;
+
+	Camera -= FRotator(0.0, Control.Yaw, 0.0).Vector() * StepBack(*Monster, Feet, Control.Yaw, DeltaTime);
 
 	const double Ground = GroundBelow(*Monster, Camera);
 	const double WantedLift = FMath::Max(0.0, Ground + SoftClearance * Kaiju::Metre - Camera.Z);
@@ -123,6 +140,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	Camera.Z += FMath::Max(Jolt.At * Kaiju::Metre, Ground + HardClearance * Kaiju::Metre - Camera.Z);
 
 	Fade.Update(*Monster, Camera, DeltaTime);
+	HideAround(*Monster, Camera);
 
 	OutVT.POV.Location = Camera;
 	OutVT.POV.Rotation = FRotator(Pitch + Noise(4) * Now * ShakeTurn + Jolt.At * JoltTurn, Control.Yaw + Noise(5) * Now * ShakeTurn, Noise(6) * Now * ShakeTurn);
@@ -148,6 +166,52 @@ double AKaijuCameraManager::Aspect() const
 	}
 	const FVector2D Part = Player ? Screen * Player->Size : Screen;
 	return Part.X > 1.0 && Part.Y > 1.0 ? Part.X / Part.Y : 16.0 / 9.0;
+}
+
+FVector AKaijuCameraManager::FeetToFollow(const AMonsterCharacter& Monster, float DeltaTime)
+{
+	const AMonsterCharacter* Holder = Monster.GetMonsterMovement()->GetHolder();
+	const double Wanted = Holder ? HolderShare : 0.0;
+	Gripped = Following == &Monster ? FMath::Lerp(Wanted, Gripped, FMath::Exp(-GripRate * DeltaTime)) : Wanted;
+	LastHolder = Holder ? Holder->GetFeet() : LastHolder;
+	return Gripped > 0.001 ? FMath::Lerp(Monster.GetFeet(), LastHolder, Gripped) : Monster.GetFeet();
+}
+
+double AKaijuCameraManager::StepBack(const AMonsterCharacter& Monster, const FVector& Feet, double Yaw, float DeltaTime)
+{
+	const UMonsterData& Body = *Monster.GetData();
+	const UMonsterMovementComponent& Movement = *Monster.GetMonsterMovement();
+	const FVector Away = FRotator(0.0, Yaw, 0.0).Vector();
+	const double Coming = Movement.GetHolder() ? 0.0 : FMath::Clamp(-(Monster.GetVelocity() | Away) / Kaiju::Metre / Body.Camera.FullSpeed, 0.0, 1.0);
+	const bool bReaches = Movement.GetFight().Doing(Movement.GetFightStats(), EMoveKind::Landslide) || Movement.GetFight().Doing(Movement.GetFightStats(), EMoveKind::Unchained);
+	const double Wanted = (Coming * Body.Front * ComingRoom + (bReaches ? Body.Camera.Distance * ReachRoom : 0.0)) * Kaiju::Metre;
+	Room = FMath::Lerp(Wanted, Room, FMath::Exp(-RoomRate * DeltaTime));
+	// Trailing behind is weight when a monster runs away from the camera. When it comes closer it would only cut off its head.
+	return Room + FMath::Max(0.0, (Pivot - Feet) | Away);
+}
+
+void AKaijuCameraManager::HideAround(const AMonsterCharacter& Monster, const FVector& Camera)
+{
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		bool bInside = false;
+		if (*It != &Monster && It->GetData())
+		{
+			const FVector Feet = It->GetFeet();
+			const FVector Along = It->GetActorForwardVector() * Kaiju::Metre;
+			const FVector Level(Camera.X, Camera.Y, Feet.Z);
+			bInside = FMath::PointDistToSegment(Level, Feet - Along * It->GetData()->Back, Feet + Along * It->GetData()->Front) < It->GetData()->Radius * LensRoom * Kaiju::Metre
+				&& Camera.Z < Feet.Z + It->GetData()->Height * Kaiju::Metre;
+		}
+		if (bInside)
+		{
+			PCOwner->HiddenActors.AddUnique(*It);
+		}
+		else
+		{
+			PCOwner->HiddenActors.Remove(*It);
+		}
+	}
 }
 
 double AKaijuCameraManager::GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const

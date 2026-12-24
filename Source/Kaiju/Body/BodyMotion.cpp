@@ -2,6 +2,8 @@
 
 namespace
 {
+	/** Metres of rock around the joints of a curled body */
+	constexpr double BallFlesh = 4.5;
 	/** A body that moved further than this in one frame was put there, in metres. */
 	constexpr double Jumped = 30.0;
 
@@ -131,6 +133,20 @@ void FBodyMotion::Step(const FMonsterBodyStats& Stats, const FMonsterFightStats&
 
 	const FTransform Root = RootOf(Stats, Input);
 	KaijuRules::SolveStance(Rig, Stats, Layer, Root, Feet, OnFeet, Stance);
+	if (Curl > 0.0)
+	{
+		// He isn't quite round: whatever is lowest right now is what he rolls over.
+		double Lowest = 1e9;
+		for (int32 I = 1; I < Stance.Joints.Num(); ++I)
+		{
+			Lowest = FMath::Min(Lowest, Stance.Joints[I].Z - BallFlesh);
+		}
+		const double Rise = -Lowest * FMath::Min(1.0, Curl * 3.0) * (1.0 - OnFeet);
+		for (FVector& Joint : Stance.Joints)
+		{
+			Joint.Z += Rise;
+		}
+	}
 }
 
 void FBodyMotion::StepAction(const FMonsterBodyStats& Stats, const FMonsterFightStats& FightStats, const FMonsterFight& Fight, const FBodyInput& Input, double Dt, FBodyEvents& Events)
@@ -265,7 +281,7 @@ void FBodyMotion::StepMove(const FMonsterFightStats& FightStats, const FMonsterF
 		if (Kind == EMoveKind::Hurl)
 		{
 			// Back over the head a little further, and then down and through.
-			Action = KaijuRules::BlendLayers(Action, Layer(Special->EndPose), FMath::Pow(Share(Fight.HoldTime, Strike.Hold * 0.76, Strike.Hold), 1.6));
+			Action = KaijuRules::BlendLayers(Action, Layer(Special->EndPose), FMath::Pow(Share(Fight.HoldTime, Strike.Hold * 0.62, Strike.Hold), 1.6));
 		}
 		else if (Input.bLeaps && !Special->EndPose.Bones.IsEmpty())
 		{
@@ -329,6 +345,9 @@ void FBodyMotion::StepRoot(const FMonsterBodyStats& Stats, const FMonsterFightSt
 	const bool bRears = Fight.Doing(FightStats, EMoveKind::WallKick) && !Fight.bHolding && !Input.bOnGround;
 	const double Along = FMath::RadiansToDegrees(FMath::Atan2(Input.Velocity.Z, FMath::Max(10.0, Input.Velocity.Size2D())));
 	Pitch.Step(bRears ? (double)Stats.WallPitch : Input.bLeaps ? Along * Stats.LeapPitch : 0.0, bRears ? 3.5 : 2.5, 0.8, Dt);
+	// A leap to the side leans that way.
+	const double Aside = FRotator(0.0, Input.Yaw, 0.0).UnrotateVector(Input.Velocity).Y;
+	Bank.Step(Input.bLeaps ? FMath::Clamp(Aside / 50.0, -1.0, 1.0) * Stats.LeapBank : 0.0, 3.0, 0.75, Dt);
 }
 
 FTransform FBodyMotion::RootOf(const FMonsterBodyStats& Stats, const FBodyInput& Input) const
@@ -348,9 +367,9 @@ FTransform FBodyMotion::RootOf(const FMonsterBodyStats& Stats, const FBodyInput&
 		const FVector Middle = FMath::Lerp(Stats.BallMiddle, FVector(0.0, 0.0, Stats.BallRadius), Curl);
 		return FTransform(Over, Middle - Over.RotateVector(Stats.BallMiddle));
 	}
-	if (FMath::Abs(Pitch.At) > 0.01)
+	if (FMath::Abs(Pitch.At) > 0.01 || FMath::Abs(Bank.At) > 0.01)
 	{
-		const FQuat Over = FRotator(Pitch.At, 0.0, 0.0).Quaternion();
+		const FQuat Over = FRotator(Pitch.At, 0.0, Bank.At).Quaternion();
 		const FVector Middle(0.0, 0.0, Input.Height * 0.6);
 		return FTransform(Over, Middle - Over.RotateVector(Middle));
 	}
@@ -399,7 +418,8 @@ void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightSt
 		Tilt *= FMath::Exp(-8.0 * Dt);
 	}
 
-	const bool bCurls = Fight.Doing(FightStats, EMoveKind::Roll) && (Fight.bHolding || Curl > 0.3);
+	const FMonsterSpecial* Roll = Fight.Doing(FightStats, EMoveKind::Roll);
+	const bool bCurls = Roll && (Fight.bHolding || (Curl > 0.3 && Fight.StrikeTime >= Roll->Strike.WindUp));
 	const bool bInAir = (Fight.State == EMonsterState::Launched && !Fight.bTouchedDown) || Input.bLeaps || Input.bLifted || Input.bDragged || bCurls;
 	const double Wanted = bInAir ? 0.0 : 1.0 - FMath::Clamp(Tilt / 45.0, 0.0, 1.0);
 	OnFeet += FMath::Clamp(Wanted - OnFeet, -10.0 * Dt, 5.0 * Dt);

@@ -140,6 +140,10 @@ struct KAIJU_API FMonsterBodyStats
 	UPROPERTY(EditAnywhere, Category = "Moves")
 	float LeapPitch = 0.8f;
 
+	/** Degrees it leans into a leap straight to the side. */
+	UPROPERTY(EditAnywhere, Category = "Moves")
+	float LeapBank = 20.f;
+
 	/** Degrees it rears up against a wall it is about to kick off. */
 	UPROPERTY(EditAnywhere, Category = "Moves")
 	float WallPitch = 50.f;

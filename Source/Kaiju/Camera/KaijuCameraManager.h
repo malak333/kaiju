@@ -29,6 +29,12 @@ protected:
 private:
 	double GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const;
 
+	/** How far the camera gives way to a monster that comes at it or reaches up. Centimetres. */
+	double StepBack(const AMonsterCharacter& Monster, const FVector& Feet, double Yaw, float DeltaTime);
+
+	/** A rival the camera is inside of is not drawn for this player, or there would be nothing but the inside of a rock to see. */
+	void HideAround(const AMonsterCharacter& Monster, const FVector& Camera);
+
 	FCameraFade Fade;
 	TWeakObjectPtr<const AMonsterCharacter> Following;
 	/** What the camera follows: the monster's feet, but calmer while a rival swings it about. Centimetres, in the world. */
@@ -40,6 +46,7 @@ private:
 	FVector Pivot = FVector::ZeroVector;
 	FVector LastFeet = FVector::ZeroVector;
 	double Lift = 0.0;
+	double Room = 0.0;
 	double Fov = 75.0;
 	double Shaking = 0.0;
 	double ShakeTime = 0.0;

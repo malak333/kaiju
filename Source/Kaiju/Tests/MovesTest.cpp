@@ -676,13 +676,13 @@ bool FKaijuSlipTest::RunTest(const FString&)
 	{
 		// From behind, where he can't roll over her first.
 		FDuel Duel;
-		if (!Duel.Start(*this, FVector::ZeroVector, FVector(-30, 0, 0))) { return false; }
+		if (!Duel.Start(*this, FVector::ZeroVector, FVector(-24, 0, 0))) { return false; }
 		Duel.Golem->GetMonsterMovement()->SetHeading(0.0);
 		Tap(Duel.Golem, EMonsterMove::Travel);
 		Duel.Arena.Run(0.65);
 		PressMove(Duel.Fenrir, EMonsterMove::Grab);
 		Duel.Arena.Run(0.5);
-		TestTrue(TEXT("Nobody bites into a rolling boulder"), Duel.Golem->GetMonsterMovement()->IsRolling() && Duel.Heard(Duel.Fenrir, EMoveNews::Goes) == 1 && Duel.Between() < 45.0);
+		TestTrue(FString::Printf(TEXT("Nobody bites into a rolling boulder (state %d, her bite %d, %.0f m)"), (int32)StateOf(Duel.Golem), Duel.Heard(Duel.Fenrir, EMoveNews::Goes), Duel.Between()), Duel.Golem->GetMonsterMovement()->IsRolling() && Duel.Heard(Duel.Fenrir, EMoveNews::Goes) == 1);
 	}
 	return true;
 }

@@ -123,6 +123,17 @@ bool FKaijuCameraTest::RunTest(const FString&)
 		const double Shrink = (Height(Data->Height, Stats.RestPitch, Fast) - Height(0.0, Stats.RestPitch, Fast))
 			/ (Height(Data->Height, Stats.RestPitch, Stats.FieldOfView) - Height(0.0, Stats.RestPitch, Stats.FieldOfView));
 		TestTrue(FString::Printf(TEXT("Still big at full speed: %.2f"), Shrink), Fast > Stats.FieldOfView && Shrink > 0.8);
+
+		// Her head is far ahead of her feet when she turns towards the camera, and whoever is held up is high above.
+		const double HalfView = KaijuCamera::HalfViewUp(Stats.FieldOfView, 16.0 / 9.0);
+		for (const FVector& Head : { FVector(0.0, 0, Data->Height), FVector(-Data->Front, 0, Data->Height + 3.0), FVector(20.0, 0, 78.0) })
+		{
+			const FVector At = Head - KaijuCamera::Offset(Stats, 0.0, Stats.RestPitch, Stats.FieldOfView);
+			const FHeadRoom Room = KaijuCamera::HeadRoom({ FVector2D(At.X, At.Z) }, Stats.RestPitch, HalfView);
+			const double Seen = FMath::Tan(FMath::Atan2(At.Z, At.X + Room.Back) - FMath::DegreesToRadians(Stats.RestPitch + Room.Tilt)) / FMath::Tan(FMath::DegreesToRadians(HalfView));
+			TestTrue(FString::Printf(TEXT("%s: a head at %.0f, %.0f stays in the picture at %.2f with %.0f degrees and %.0f m"), *Data->DisplayName.ToString(), Head.X, Head.Z, Seen, Room.Tilt, Room.Back),
+				Seen < 0.86 && Room.Tilt <= 8.0 && Room.Back < 45.0);
+		}
 	}
 
 	double At[2] = {};

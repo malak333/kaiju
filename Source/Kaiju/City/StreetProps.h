@@ -64,6 +64,8 @@ public:
 
 	/** How much of a look at something this wide and tall the standing trees and the like hide: 0 nothing, 1 all of it. Feet are where it stands. Metres. */
 	static double Hides(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall);
+	/** Takes the trees away that Hides() would count, for good: for scenes that show one monster and nothing else. */
+	static void ClearView(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall);
 	/** Takes lamps, signs and the like away from in front of a lens, for good. Leaves dissolve by themselves. Metres. */
 	static void ClearLens(const UWorld& World, const FVector& Eye, double Radius);
 
@@ -87,6 +89,9 @@ private:
 		double Speed = 0.6;
 	};
 
+	/** Calls Do for everything bulky in front of something this wide and tall: which thing it is, and the shares of width and height it hides. */
+	template <typename TDo>
+	static void ForHiding(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall, TDo&& Do);
 	void Build();
 	/** Everything within a radius, in metres, goes over, away from a point. */
 	void TipAround(const FVector2D& From, double Radius, double Speed);

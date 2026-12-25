@@ -60,6 +60,8 @@ private:
 		double Distance = 100.0;
 		double Height = 10.0;
 		double AimHeight = 25.0;
+		/** From the feet to the middle of the body, where it is heading */
+		double AimAhead = 0.0;
 	};
 
 	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, const FSide& Side, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;

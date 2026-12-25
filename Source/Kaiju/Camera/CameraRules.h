@@ -98,6 +98,14 @@ struct KAIJU_API FMonsterCameraStats
 	FLockOnStats LockOn;
 };
 
+/** What a camera gives so that a body stays in the picture */
+struct FHeadRoom
+{
+	/** Degrees up, and metres back */
+	double Tilt = 0.0;
+	double Back = 0.0;
+};
+
 namespace KaijuCamera
 {
 	/** Follows a target that moved steadily from From to To during the frame. Gives the same path at any frame rate. */
@@ -126,6 +134,15 @@ namespace KaijuCamera
 	 * the view looks past it. Fades out as the rival comes close or leaves the picture, so the way never jumps.
 	 */
 	KAIJU_API double Ahead(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Untouched);
+
+	/**
+	 * Room for the highest of some points. Each is given by how far it is ahead of the camera and how far above it. HalfView goes
+	 * from the middle of the picture to its upper edge, in degrees.
+	 */
+	KAIJU_API FHeadRoom HeadRoom(TConstArrayView<FVector2D> Points, double Pitch, double HalfView);
+
+	/** From the middle of the picture to its upper edge, for a field of view from side to side */
+	KAIJU_API double HalfViewUp(double FieldOfView, double Aspect);
 
 	/** Camera position relative to the monster's feet, in metres. */
 	KAIJU_API FVector Offset(const FMonsterCameraStats& Stats, double Yaw, double Pitch, double FieldOfView);

@@ -39,8 +39,10 @@ private:
 	double Aspect() const;
 	double GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const;
 
-	/** How far the camera gives way to a monster that comes at it or reaches up. Centimetres. */
-	double StepBack(const AMonsterCharacter& Monster, const FVector& Feet, double Yaw, float DeltaTime);
+	/** Degrees the camera looks down more than its player wants, to see over a rival who stands in front of the own monster */
+	double LookOver(const AMonsterCharacter& Monster, const FVector& Camera, float DeltaTime);
+	/** Makes room for heads and raised arms, of the own monster and of a rival who belongs in the picture. */
+	void KeepWhole(const AMonsterCharacter& Monster, const AMonsterCharacter* Rival, const FVector& Camera, const FRotator& View, float DeltaTime);
 
 	/** A rival the camera is inside of is not drawn for this player, or there would be nothing but the inside of a rock to see. */
 	void HideAround(const AMonsterCharacter& Monster, const FVector& Camera);
@@ -57,7 +59,8 @@ private:
 	FVector Pivot = FVector::ZeroVector;
 	FVector LastFeet = FVector::ZeroVector;
 	double Lift = 0.0;
-	double Room = 0.0;
+	FHeadRoom Room;
+	double Climb = 0.0;
 	double Fov = 75.0;
 	double Shaking = 0.0;
 	double ShakeTime = 0.0;

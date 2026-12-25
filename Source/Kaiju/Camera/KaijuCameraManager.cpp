@@ -82,6 +82,14 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 			Following = nullptr;
 			Scene = Match->GetShots().GetView();
 			SetGameCameraCutThisFrame();
+			for (TActorIterator<AMonsterCharacter> It(GetWorld()); It && PCOwner; ++It)
+			{
+				PCOwner->HiddenActors.Remove(*It);
+			}
+		}
+		if (const AMonsterCharacter* Focus = Match->GetShots().GetFocus())
+		{
+			Fade.Update(*Focus, OutVT.POV.Location, DeltaTime);
 		}
 		return;
 	}

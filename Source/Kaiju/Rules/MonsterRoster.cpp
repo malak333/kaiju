@@ -627,6 +627,14 @@ namespace KaijuRoster
 		Stats.FlyingTilt = 58.f;
 		// She lands on her feet.
 		Stats.DownTilt = 0.f;
+		// But out of health she lies on her side, legs slack and her head on the street.
+		Stats.FallenTilt = 86.f;
+		Stats.FallenPose = Pose(FVector::ZeroVector, {
+			{ TEXT("spine"), { -4, 6, 0 } }, { TEXT("chest"), { -4, 4, 0 } }, { TEXT("neck"), { -22, 6, 0 } }, { TEXT("head"), { -8, 6, 0 } }, { TEXT("jaw"), { -14, 0, 0 } },
+			{ TEXT("upperarm_l"), { 22, 0, 4 } }, { TEXT("forearm_l"), { -18, 0, 0 } }, { TEXT("paw_l"), { -34, 0, 0 } },
+			{ TEXT("upperarm_r"), { 4, 0, 0 } }, { TEXT("forearm_r"), { -30, 0, 0 } }, { TEXT("paw_r"), { -40, 0, 0 } },
+			{ TEXT("thigh_l"), { -8, 0, 4 } }, { TEXT("shin_l"), { -12, 0, 0 } }, { TEXT("hock_l"), { 10, 0, 0 } },
+			{ TEXT("thigh_r"), { 10, 0, 0 } }, { TEXT("shin_r"), { -20, 0, 0 } }, { TEXT("hock_r"), { 14, 0, 0 } }, { TEXT("tail_1"), { -24, 8, 0 } } });
 		Stats.Thickness = 7.f;
 		// Her light blow sounds of teeth meeting.
 		Stats.SwingPeak = FVector2D(0.05, 0.18);

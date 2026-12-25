@@ -2,6 +2,7 @@
 #include "Camera/CameraTypes.h"
 #include "Engine/World.h"
 #include "KaijuUnits.h"
+#include "Match/FallDanger.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 
@@ -15,6 +16,8 @@ namespace
 	constexpr double RoundTime = 150.0;
 	/** Seconds the intro stays with each monster */
 	constexpr double IntroShot = 1.2;
+	/** Share of the wanted distance that has to be free for a picture from the street */
+	constexpr double TooClose = 0.6;
 
 	/** How far the camera can go to both sides of a way, in degrees */
 	double Widest(const double (&Room)[Ways], int32 I)
@@ -51,11 +54,11 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 	}
 	if (View == EMatchView::Knockout || View == EMatchView::Result)
 	{
-		// Falling: from the side, so that both are in the picture. Afterwards: whoever stands.
+		// Falling: from the side and from above, where houses don't hide someone who lies in the street. Afterwards: whoever stands.
 		const int32 Who = View == EMatchView::Knockout ? (Winner == 0 ? 1 : 0) : FMath::Max(0, Winner);
 		const FVector Between = Monsters[1 - Who]->GetFeet() - Monsters[Who]->GetFeet();
 		const double Wanted = View == EMatchView::Knockout ? Between.Rotation().Yaw + 65.0 : Monsters[Who]->GetActorRotation().Yaw + 25.0;
-		Last = FindArc(World, Monsters[Who], View == EMatchView::Knockout ? 2.6 : 2.1, Wanted, Monsters[1 - Who]);
+		Last = FindArc(World, Monsters[Who], View == EMatchView::Knockout ? 2.6 : 2.1, Wanted, View == EMatchView::Knockout ? 1.15 : 0.16, Monsters[1 - Who]);
 		return;
 	}
 	for (int32 I = 0; I < 2; ++I)
@@ -64,7 +67,7 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 	}
 }
 
-FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, const AMonsterCharacter* Other) const
+FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, double Up, const AMonsterCharacter* Other) const
 {
 	FArc Arc;
 	Arc.Who = Who;
@@ -72,18 +75,30 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	const double Size = FMath::Max<double>(Who->GetData()->Height, Who->GetData()->Front * 2.0 + 6.0);
 	const FVector Feet = Who->GetFeet() / Kaiju::Metre;
 	Arc.Distance = Size * Far;
-	Arc.Height = FMath::Max(6.0, Size * 0.16);
+	Arc.Height = FMath::Max(6.0, Size * Up);
 	// Her head is well above her shoulders.
-	Arc.AimHeight = Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
+	Arc.AimHeight = Up > 0.5 ? Who->GetData()->Height * 0.3 : Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
 
 	double Room[Ways];
 	for (int32 I = 0; I < Ways; ++I)
 	{
 		const FVector Way = FRotator(0.0, 360.0 * I / Ways, 0.0).Vector();
-		const FVector From = Feet + FVector(0, 0, Arc.AimHeight);
+		// Someone who lies against a wall is still seen from above.
+		const FVector From = Feet + FVector(0, 0, FMath::Max(Arc.AimHeight, Size * 0.4));
+		const FVector Low = Feet + FVector(0, 0, 4.0);
 		const FVector To = Feet + Way * Arc.Distance + FVector(0, 0, Arc.Height);
 		FHitResult Hit;
-		Room[I] = InTheWay(World, From, To, 3.0, Hit) ? Hit.Time : 1.0;
+		Room[I] = InTheWay(World, From, To, Up > 0.5 ? 0.5 : 3.0, Hit) ? Hit.Time : 1.0;
+		if (Up > 0.5 && InTheWay(World, Low, To, 0.5, Hit))
+		{
+			// A roof can hide someone who lies in the street although it wouldn't hide them standing.
+			Room[I] = FMath::Min<double>(Room[I], Hit.Time);
+		}
+		if (KaijuFalls::DangerAt(World, FVector2D(To), 12.0, Arc.Height))
+		{
+			// A house is on its way down to this place.
+			Room[I] *= 0.3;
+		}
 		if (Other)
 		{
 			// Nobody wants to see the back of the winner instead of the loser.
@@ -92,19 +107,25 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 			Room[I] = FMath::Min(Room[I], FMath::GetMappedRangeValueClamped(FVector2D(10.0, 24.0), FVector2D(0.2, 1.0), Covers - Other->GetData()->Radius));
 		}
 	}
-	double Best = -1e9;
+	double Best = -1e9, Clear = 0.0;
 	for (int32 I = 0; I < Ways; ++I)
 	{
 		const double Least = FMath::Min3(Room[I], Room[(I + 1) % Ways], Room[(I + Ways - 1) % Ways]);
 		const double Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(WantedYaw, 360.0 * I / Ways));
-		const double Value = Least * 3.0 - Turned / 90.0;
+		const double Value = Least * (Up > 0.5 ? 8.0 : 3.0) - Turned / 90.0;
 		if (Value > Best)
 		{
 			Best = Value;
+			Clear = Least;
 			Arc.Yaw = 360.0 * I / Ways;
 			Arc.Swing = Least > 0.99 ? Widest(Room, I) : 3.0;
 			Arc.Distance = Size * Far * FMath::Clamp(Least, 0.45, 1.0);
 		}
+	}
+	if (Clear < TooClose && Up < 0.5)
+	{
+		// Walled in on every side: then from above the roofs.
+		return FindArc(World, Who, Far, WantedYaw, 1.0, Other);
 	}
 	return Arc;
 }

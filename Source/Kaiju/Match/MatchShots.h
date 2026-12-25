@@ -31,6 +31,8 @@ public:
 	void Advance(double Dt) { Time += Dt; }
 	EMatchView GetView() const { return View; }
 	double GetTime() const { return Time; }
+	/** Someone who has to be seen whatever stands in the way: the loser going down, the winner afterwards. Otherwise nobody. */
+	const AMonsterCharacter* GetFocus() const { return View == EMatchView::Knockout || View == EMatchView::Result ? Last.Who.Get() : nullptr; }
 
 	/** False if everyone sees their own monster right now. Fade is how far the picture is black. */
 	bool Look(FMinimalViewInfo& Out, double& Fade) const;
@@ -51,7 +53,7 @@ private:
 		double AimHeight = 25.0;
 	};
 
-	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, const AMonsterCharacter* Other = nullptr) const;
+	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;
 	void FindFlight(const UWorld& World, const AMonsterCharacter* const (&Monsters)[2]);
 	/** Share runs from 0 to 1 along the arc. Aside turns the view, so that the monster stands beside the middle. */
 	void LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const;

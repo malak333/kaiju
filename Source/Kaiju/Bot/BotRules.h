@@ -71,6 +71,8 @@ struct FBotBody
 	{
 		return State == EMonsterState::Launched || State == EMonsterState::GettingUp || State == EMonsterState::Pinned || State == EMonsterState::Held || State == EMonsterState::Fallen;
 	}
+	/** Beaten, even if the last blow still carries it through the air */
+	bool IsOut() const { return State == EMonsterState::Fallen || Health <= 0.0; }
 	/** Can't answer for a moment, but can be hit */
 	bool IsOpen() const { return State == EMonsterState::Staggered || State == EMonsterState::Pinned; }
 	bool Does(EMoveKind Kind) const { return bBusy && Doing == Kind; }

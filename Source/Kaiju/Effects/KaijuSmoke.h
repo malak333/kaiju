@@ -44,7 +44,7 @@ private:
 		FVector2D Out;
 		double Wall;
 		double Age = 0.0;
-		/** When the fire went out. What has already risen drifts off. */
+		/** When the fire went out. What has already risen thins out. */
 		double OutAt = 1e9;
 		/** 0 while a camera looks through the building */
 		double Seen = 1.0;

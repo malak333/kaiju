@@ -43,6 +43,8 @@ namespace
 	constexpr int32 FlamesEach = 4;
 	/** Times a second it goes while its building is looked through, and comes back */
 	constexpr double GoesIn = 3.0;
+	/** Seconds until all of it has thinned out when the fire is out. Left alone, the last puffs would hang in the sky as balls. */
+	constexpr double ThinsIn = 4.0;
 	constexpr double FireLight = 3.0e4;
 
 	double Rise(double Time) { return CoolRise * Time + HotRise * Cools * (1.0 - FMath::Exp(-Time / Cools)); }
@@ -183,6 +185,7 @@ void UKaijuSmoke::Draw(FColumn& One)
 	{
 		return;
 	}
+	const double Gone = FMath::Clamp((One.Age - One.OutAt) / ThinsIn, 0.0, 1.0);
 	const double Seen = FMath::SmoothStep(0.0, 1.0, One.Seen), Burns = FMath::Clamp((One.OutAt - One.Age) * 2.0 + 1.0, 0.0, 1.0) * FMath::Min(1.0, One.Age);
 	if (One.Fire.IsValid())
 	{
@@ -215,7 +218,7 @@ void UKaijuSmoke::Draw(FColumn& One)
 	for (int32 I = First; I <= Last; ++I)
 	{
 		FRandomStream Luck(I * 7919 + (int32)One.Foot.X * 31);
-		const double Time = One.Age - I * PuffEvery, Old = Time / PuffLife, Worn = I % 2 ? Time / ShortLife : Old;
+		const double Time = One.Age - I * PuffEvery, Old = Time / PuffLife, Worn = FMath::Lerp(I % 2 ? Time / ShortLife : Old, 1.0, Gone);
 		if (Worn >= 1.0)
 		{
 			continue;
@@ -264,7 +267,7 @@ void UKaijuSmoke::Tick(float DeltaTime)
 			One.OutAt = FMath::Min(One.OutAt, One.Age);
 		}
 		One.Seen = FMath::Clamp(One.Seen + (Building && Building->IsSeenThrough() ? -GoesIn : GoesIn) * DeltaTime, 0.0, 1.0);
-		if (One.Age > One.OutAt + PuffLife)
+		if (One.Age > One.OutAt + ThinsIn)
 		{
 			if (One.Puffs.IsValid())
 			{

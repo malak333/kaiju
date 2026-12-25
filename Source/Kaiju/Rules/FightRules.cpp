@@ -204,7 +204,10 @@ void FMonsterFight::Begin(const FMonsterFightStats& Stats, EMonsterMove Wanted, 
 void FMonsterFight::DropMove(const FMonsterFightStats* Stats)
 {
 	const FMonsterSpecial* Special = Stats && IsBusy() ? Stats->Special(Move) : nullptr;
-	if (Special)
+	// A hop that was knocked out of her before it took her anywhere may be tried again at once. Otherwise whoever only swings his fists
+	// could keep her on the spot for ever.
+	const bool bStillThere = Special && Special->Kind == EMoveKind::Sidestep && !bHeld && StrikeTime < Special->Strike.WindUp;
+	if (Special && !bStillThere)
 	{
 		Cooldowns[(int32)Move] = Special->Cooldown;
 	}

@@ -322,10 +322,10 @@ void AKaijuBotController::Follow(const AMonsterCharacter& Mine, const AMonsterCh
 		Stick = ((Way.IsEmpty() ? Goal : Way[0]) - Here).GetSafeNormal();
 	}
 
-	// Round the rival, unless the rival is where it is going.
+	// Round the rival, unless the rival is where it is going, or comes along in her jaws.
 	const FVector2D ToRival = Sight.Rival.At - Here;
 	const double Away = ToRival.Size();
-	if (Away < 48.0 && Away > 1.0 && FVector2D::Distance(Goal, Sight.Rival.At) > 30.0 && (Stick | ToRival / Away) > 0.5)
+	if (!Mine.GetMonsterMovement()->GetRival() && Away < 48.0 && Away > 1.0 && FVector2D::Distance(Goal, Sight.Rival.At) > 30.0 && (Stick | ToRival / Away) > 0.5)
 	{
 		const FVector2D Side(-ToRival.Y, ToRival.X);
 		Stick = (Side / Away * ((Stick | Side) >= 0.0 ? 1.0 : -1.0) + Stick * 0.35).GetSafeNormal();

@@ -40,7 +40,7 @@ struct KAIJU_API FBotSkill
 	UPROPERTY(EditAnywhere, Category = "Bot")
 	float Misjudges = 8.f;
 
-	/** Presses a second while pinned */
+	/** Presses a second while pinned or held, once it has noticed */
 	UPROPERTY(EditAnywhere, Category = "Bot")
 	float Mashing = 5.f;
 };
@@ -174,6 +174,8 @@ struct KAIJU_API FBotMind
 	double NextPress = 0.0;
 	int32 Bites = 0;
 	double NextChance = 0.0;
+	/** How long it has been pinned or held */
+	double CaughtFor = 0.0;
 	/** How wrong its eye is at the moment, -1 to 1, and for how long still */
 	double Wrong = 0.0;
 	double WrongFor = 0.0;

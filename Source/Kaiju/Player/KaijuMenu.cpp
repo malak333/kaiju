@@ -335,8 +335,10 @@ void FKaijuMenu::Set(EItem What, int32 Option)
 	case EItem::Vibration: Save.bVibration = Option == 1; break;
 	case EItem::FullScreen: Owner.SetFullScreen(Option == 1); break;
 	case EItem::Detail:
+		// Not the window: what the engine remembers of it isn't how this game was started.
 		Screen->SetOverallScalabilityLevel(Option);
-		Screen->ApplySettings(false);
+		Screen->ApplyNonResolutionSettings();
+		Screen->SaveSettings();
 		break;
 	default: break;
 	}

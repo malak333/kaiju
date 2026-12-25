@@ -122,6 +122,40 @@ bool FBotFenrirTest::RunTest(const FString&)
 		TestTrue(TEXT("And away from him"), Orders.Goal.IsSet() && Orders.Goal->X < -30.0);
 	}
 	{
+		// Her ram has just thrown her at him, and she isn't on her feet yet.
+		FBotMind Mind;
+		Mind.Plan = EBotPlan::Bite;
+		FBotSight Ram = Sight;
+		Ram.Me.Velocity = FVector2D::ZeroVector;
+		Ram.Me.State = EMonsterState::Attacking;
+		Ram.Me.bBusy = Ram.Me.bHeavy = true;
+		Ram.Rival.At = FVector2D(35.0, 0.0);
+		TestEqual(TEXT("She begins nothing that would have to wait"), (int32)Watch(Mind, Skill, Ram, false, 1.0), 0);
+		Ram.Me.State = EMonsterState::Free;
+		Ram.Me.bBusy = Ram.Me.bHeavy = false;
+		const uint8 Buttons = Watch(Mind, Skill, Ram, false, 0.5);
+		TestTrue(TEXT("And then she does"), Pressed(Buttons, EMonsterMove::Light) || Pressed(Buttons, EMonsterMove::Grab));
+	}
+	{
+		// She goes for his shoulder.
+		FBotMind Mind;
+		Mind.Plan = EBotPlan::Bite;
+		Mind.Bites = 3;
+		FBotSight Bite = Sight;
+		Bite.Me.Velocity = FVector2D::ZeroVector;
+		Bite.Me.State = EMonsterState::Attacking;
+		Bite.Me.bBusy = Bite.Me.bHeavy = true;
+		Bite.Me.Doing = EMoveKind::Drag;
+		Bite.Me.ToBlow = 0.3;
+		Bite.Rival.At = FVector2D(35.0, 0.0);
+		FBotOrders Orders;
+		Watch(Mind, Skill, Bite, false, 0.3, &Orders);
+		TestTrue(TEXT("She stays turned to him until her jaws have closed"), Orders.Goal.IsSet() && Orders.Goal->X > 30.0);
+		Bite.Me.ToBlow = 0.0;
+		Watch(Mind, Skill, Bite, false, 0.1, &Orders);
+		TestTrue(TEXT("And then takes him along, past where he stood"), Orders.Goal.IsSet() && Orders.Goal->X > 60.0);
+	}
+	{
 		FBotMind Mind;
 		FBotSight Far = Sight;
 		Far.Rival.At = FVector2D(30.0, 0.0);
@@ -164,13 +198,16 @@ bool FBotSurvivesTest::RunTest(const FString&)
 			FBotMind Under;
 			int32 Presses = 0;
 			bool bDown = false;
+			double Noticed = -1.0;
 			for (double Time = 0.0; Time < 2.0; Time += KaijuBot::ThinkStep)
 			{
 				const bool bNow = KaijuBot::Think(Skill, Under, Stuck, bGolem).Buttons != 0;
 				Presses += bNow && !bDown ? 1 : 0;
+				Noticed = bNow && Noticed < 0.0 ? Time : Noticed;
 				bDown = bNow;
 			}
 			TestTrue(TEXT("It struggles free, as fast as a person could"), Presses >= 5 && Presses <= 14);
+			TestEqual(TEXT("But has to notice first"), Noticed, (double)Skill.Reaction, 0.06);
 		}
 	}
 

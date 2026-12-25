@@ -14,6 +14,8 @@ namespace
 	constexpr double JudgeTime = 0.8;
 	/** m/s of the rival at which it is twice as easy to misjudge */
 	constexpr double Dazzling = 25.0;
+	/** One chain of bites, and she is gone again */
+	constexpr int32 MostBites = 3;
 
 	/** One thought, with short names for everything it looks at. */
 	struct FThought
@@ -94,6 +96,7 @@ void FThought::Remember()
 	Mind.Resting = FMath::Max(0.0, Mind.Resting - Dt);
 	Mind.NextPress = FMath::Max(0.0, Mind.NextPress - Dt);
 	Mind.NextChance = FMath::Max(0.0, Mind.NextChance - Dt);
+	Mind.CaughtFor = See.Me.State == EMonsterState::Pinned || See.Me.State == EMonsterState::Held ? Mind.CaughtFor + Dt : 0.0;
 	if ((Mind.WrongFor -= Dt) <= 0.0)
 	{
 		Mind.WrongFor = JudgeTime;
@@ -124,7 +127,7 @@ bool FThought::Helpless()
 		return false;
 	}
 	Mind.bBlowSeen = false;
-	if ((See.Me.State == EMonsterState::Pinned || See.Me.State == EMonsterState::Held) && Mind.NextPress <= 0.0)
+	if (Mind.CaughtFor > Skill.Reaction && Mind.NextPress <= 0.0)
 	{
 		Tap(EMonsterMove::Light);
 		Mind.NextPress = 1.0 / FMath::Max(1.f, Skill.Mashing);
@@ -503,12 +506,19 @@ void FThought::Fenrir()
 
 	case EBotPlan::Bite:
 	{
-		if (bOut || Mind.PlanFor > 3.2 || Mind.Bites >= 4)
+		if (See.Me.Does(EMoveKind::Drag) && See.Me.ToBlow > 0.0)
 		{
-			// Out of his reach first, and only then round for another run.
+			// Her jaws close on what is in front of her, so she stays turned to him until they have.
+			MoveTo(See.Rival.At, Gap > 25.0, true);
+			return;
+		}
+		if (bOut || Mind.PlanFor > 3.2 || Mind.Bites >= MostBites)
+		{
+			// Out of his reach first, and only then round for another run. With him in her jaws that is straight on, past where he stood.
+			const FVector2D Away = See.Me.Does(EMoveKind::Drag) ? Way : -Way.GetRotated(Mind.Wrong > 0.0 ? 35.0 : -35.0);
 			RestAWhile();
 			Go(EBotPlan::Evade);
-			Mind.EvadeTo = See.Me.At - Way.GetRotated(Mind.Wrong > 0.0 ? 35.0 : -35.0) * 80.0;
+			Mind.EvadeTo = See.Me.At + Away * 80.0;
 			MoveTo(Mind.EvadeTo, true, true);
 			if (Gap < 40.0)
 			{
@@ -521,11 +531,12 @@ void FThought::Fenrir()
 		const FVector2D Behind = See.Rival.At + FVector2D(FMath::Cos(Back), FMath::Sin(Back)) * (See.RivalReach.Radius + 8.0);
 		const bool bInReach = Gap < See.MyReach.Light - 1.0;
 		MoveTo(bInReach ? See.Rival.At : Behind, Gap > 25.0, Distance < 45.0);
-		if (bInReach && Off < 35.0 && Mind.Resting <= 0.0)
+		// What she begins with she decides once she is free to do it. A grab that had to wait would only close behind him.
+		if (bInReach && Off < 35.0 && Mind.Resting <= 0.0 && (Mind.Bites > 0 || See.Me.State == EMonsterState::Free))
 		{
-			if (Mind.Bites == 0 && Chance(Skill.Bold * 0.25) && Tap(EMonsterMove::Grab, 1.4))
+			if (Mind.Bites == 0 && !See.Rival.IsDown() && Chance(Skill.Bold * 0.075) && Tap(EMonsterMove::Grab, 1.4))
 			{
-				Mind.Bites = 4;
+				Mind.Bites = MostBites;
 			}
 			else if (Chance(Skill.Bold * 0.5) && Tap(EMonsterMove::Light))
 			{

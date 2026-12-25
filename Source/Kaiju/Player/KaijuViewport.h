@@ -39,6 +39,9 @@ public:
 	void SetInMenu(bool bInMenu, bool bPause);
 	/** Shows the volume, shake and so on that the player set. */
 	void ApplySettings();
+	/** Whether the game has the whole screen now, whoever gave it: the settings, Alt+Enter or the way it was started */
+	bool IsFullScreen() const { return Viewport && Viewport->IsFullscreen(); }
+	void SetFullScreen(bool bFull);
 
 	/** Runs something later, on the clock of the game loop: it goes on in menus and over a level change. */
 	void After(float Seconds, TUniqueFunction<void()> What);
@@ -65,6 +68,8 @@ private:
 		float Next;
 	};
 
+	/** Remembers the whole screen or the window for the next start. */
+	void KeepFullScreen(bool bFull);
 	/** Whether a button that repeats is still held from a menu, or a menu is open now. Menus repeat in their own rhythm. */
 	bool IsMenuRepeat(const FInputKeyEventArgs& Args);
 	void RepeatHeldKeys(float Dt);
@@ -78,5 +83,9 @@ private:
 	TArray<FHeldKey> HeldKeys;
 	/** Buttons that went down while a menu was open, until they come up again */
 	TArray<TPair<FInputDeviceId, FKey>> DownInMenu;
+	/** Another program came to the front, and the fight hasn't been stopped for it yet. */
+	bool bAway = false;
+	/** Whether the first level has already brought back the whole screen */
+	bool bScreenSet = false;
 	double LastDraw = 0.0;
 };

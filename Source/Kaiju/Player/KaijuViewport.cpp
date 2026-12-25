@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/Console.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Match/KaijuMatchSubsystem.h"
@@ -40,6 +41,8 @@ void UKaijuViewport::Init(FWorldContext& WorldContext, UGameInstance* OwningGame
 {
 	Super::Init(WorldContext, OwningGameInstance, bCreateNewAudioDevice);
 	Pads.Start();
+	FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(this, [this](bool bActive) { bAway = !bActive; });
+	OnToggleFullscreen().AddUObject(this, &UKaijuViewport::KeepFullScreen);
 	// The engine's own remarks, such as shaders being prepared, don't belong over a fight. KaijuDebug brings them back.
 	GAreScreenMessagesEnabled = false;
 }
@@ -173,6 +176,12 @@ void UKaijuViewport::Tick(float DeltaTime)
 		{
 			Menu.Open(EMenuPage::PadLost);
 		}
+		else if (bPlaying && !Menu.IsOpen() && bAway && !GetGameInstance()->GetSubsystem<UKaijuSession>()->AreBots())
+		{
+			// Nobody is beaten while they answer a message. Only once each time, so that it can never keep anyone from playing.
+			bAway = false;
+			Menu.Open(EMenuPage::Pause);
+		}
 	}
 	Menu.Tick(Dt);
 	Pads.KeepFocus();
@@ -258,11 +267,39 @@ void UKaijuViewport::SetInMenu(bool bInMenu, bool bPause)
 	}
 }
 
+void UKaijuViewport::SetFullScreen(bool bFull)
+{
+	UGameUserSettings* Screen = GEngine->GetGameUserSettings();
+	if (Screen && bFull != IsFullScreen())
+	{
+		Screen->SetFullscreenMode(bFull ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+		Screen->SetScreenResolution(bFull ? Screen->GetDesktopResolution() : Screen->GetDesktopResolution() * 2 / 3);
+		Screen->ApplySettings(false);
+	}
+	KeepFullScreen(bFull);
+}
+
+void UKaijuViewport::KeepFullScreen(bool bFull)
+{
+	UKaijuSession& Session = *GetGameInstance()->GetSubsystem<UKaijuSession>();
+	Session.GetSave().bFullScreen = bFull;
+	Session.Store();
+	Menu.Refresh();
+}
+
 void UKaijuViewport::ApplySettings()
 {
 	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
 	if (Session)
 	{
+		if (!bScreenSet && !FApp::IsUnattended())
+		{
+			bScreenSet = true;
+			if (Session->GetSave().bFullScreen)
+			{
+				SetFullScreen(true);
+			}
+		}
 		if (FAudioDeviceHandle Audio = GetWorld() ? GetWorld()->GetAudioDevice() : FAudioDeviceHandle())
 		{
 			Audio->SetTransientPrimaryVolume(Session->GetSave().Volume);

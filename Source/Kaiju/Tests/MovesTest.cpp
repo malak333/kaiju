@@ -269,6 +269,41 @@ bool FKaijuDragTest::RunTest(const FString&)
 	return true;
 }
 
+KAIJU_WORLD_TEST(FKaijuDragCrashTest, "Move.DragCrash")
+
+bool FKaijuDragCrashTest::RunTest(const FString&)
+{
+	// Past a tower that she misses and he doesn't. How hard he hits it is up to her, and not to the computer the game runs on.
+	double Smooth = 0.0;
+	for (const float Rate : { 120.f, 60.f, 45.f, 30.f, 20.f })
+	{
+		FDuel Duel;
+		Duel.Arena.Frame = 1.f / Rate;
+		// He stands a little to her right, so that is the side he hangs on.
+		if (!Duel.Start(*this, FVector(0, 4, 0), FVector(-230, 0, 0))) { return false; }
+		Duel.Fenrir->GetMonsterMovement()->SetHeading(0.0);
+		Put(Duel.Arena, EBuildingClass::Strong, FVector(45, 32, 0));
+		double Hardest = 0.0;
+		Duel.Golem->GetMonsterMovement()->OnCrash.AddLambda([&](const FMonsterCrash& Crash) { Hardest = FMath::Max(Hardest, Crash.Speed); });
+		Duel.RunUp();
+		// Early enough that her jaws close before she runs into him.
+		Duel.Arena.TimeUntil([&] { return Duel.Between() < 70.0; }, [&] { FDuel::Run(Duel.Fenrir); });
+		PressMove(Duel.Fenrir, EMonsterMove::Grab);
+		Duel.Arena.TimeUntil([&] { return StateOf(Duel.Golem) == EMonsterState::Held; }, [&] { FDuel::Run(Duel.Fenrir); });
+		const double Before = Duel.Golem->GetHealth();
+		Duel.Arena.TimeUntil([&] { return StateOf(Duel.Golem) != EMonsterState::Held; }, [&] { FDuel::Run(Duel.Fenrir); });
+		const double Cost = Before - Duel.Golem->GetHealth();
+		AddInfo(FString::Printf(TEXT("At %.0f frames per second he hits it with %.0f m/s, which costs him %.0f"), Rate, Hardest, Cost));
+		TestTrue(TEXT("He hits it"), Hardest > 20.0);
+		if (Rate == 120.f)
+		{
+			Smooth = Hardest;
+		}
+		TestEqual(FString::Printf(TEXT("As hard at %.0f frames per second as at 120"), Rate), Hardest, Smooth, Smooth * 0.2);
+	}
+	return true;
+}
+
 KAIJU_WORLD_TEST(FKaijuRollTest, "Move.Avalanche")
 
 bool FKaijuRollTest::RunTest(const FString&)

@@ -257,7 +257,7 @@ void FKaijuMenu::Build()
 		AddOptions(EItem::Vibration, TEXT("VIBRATION"), { TEXT("Off"), TEXT("On") }, Save.bVibration ? 1 : 0);
 		if (UGameUserSettings* Screen = GEngine->GetGameUserSettings())
 		{
-			AddOptions(EItem::FullScreen, TEXT("FULL SCREEN"), { TEXT("Off"), TEXT("On") }, Screen->GetFullscreenMode() == EWindowMode::Windowed ? 0 : 1);
+			AddOptions(EItem::FullScreen, TEXT("FULL SCREEN"), { TEXT("Off"), TEXT("On") }, Owner.IsFullScreen() ? 1 : 0);
 			AddSlide(EItem::Sharpness, TEXT("SHARPNESS"), (Save.Sharpness - LeastSharp) / (1.f - LeastSharp), Percent(Save.Sharpness));
 			AddOptions(EItem::Detail, TEXT("DETAIL"), { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") }, Screen->GetOverallScalabilityLevel() < 0 ? 3 : Screen->GetOverallScalabilityLevel());
 		}
@@ -330,11 +330,7 @@ void FKaijuMenu::Set(EItem What, int32 Option)
 	case EItem::Level: Choice.Level = (EBotLevel)Option; break;
 	case EItem::Invert: Save.bInvertLook = Option == 1; break;
 	case EItem::Vibration: Save.bVibration = Option == 1; break;
-	case EItem::FullScreen:
-		Screen->SetFullscreenMode(Option == 1 ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
-		Screen->SetScreenResolution(Option == 1 ? Screen->GetDesktopResolution() : Screen->GetDesktopResolution() * 2 / 3);
-		Screen->ApplySettings(false);
-		break;
+	case EItem::FullScreen: Owner.SetFullScreen(Option == 1); break;
 	case EItem::Detail:
 		Screen->SetOverallScalabilityLevel(Option);
 		Screen->ApplySettings(false);

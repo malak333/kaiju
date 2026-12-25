@@ -80,6 +80,9 @@ public:
 	/** 0 pulls its cable out, 1 plugs it in again. */
 	UFUNCTION(Exec)
 	void KaijuPadCable(int32 Pad, int32 In);
+	/** 1 puts another program in front of the game, as Alt+Tab does, and 0 brings the game back. */
+	UFUNCTION(Exec)
+	void KaijuAway(int32 Away);
 	/** The button of any move goes down, and comes up again: Light, Heavy, Guard, Grab, Travel, Signature, Ultimate. */
 	UFUNCTION(Exec)
 	void KaijuPress(EMonsterMove Button);

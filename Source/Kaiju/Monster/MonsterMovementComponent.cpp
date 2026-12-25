@@ -70,8 +70,9 @@ void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bo
 {
 	if (Fight.State == EMonsterState::Held && Holder.IsValid())
 	{
-		// Wherever the hands go, but never faster than a body can be swung.
-		const FVector To = (HeldAt() - UpdatedComponent->GetComponentLocation() / Kaiju::Metre) / FMath::Max(DeltaTime, MIN_TICK_TIME);
+		// Wherever the hands go, but never faster than a body can be swung. The hands are there already, after a whole frame, and it
+		// takes as long, or it would hit a wall twice as hard whenever a long frame comes in two parts.
+		const FVector To = (HeldAt() - UpdatedComponent->GetComponentLocation() / Kaiju::Metre) / FMath::Max3((double)DeltaTime, (double)MIN_TICK_TIME, FrameLeft);
 		const FVector Swung = (IsFalling() ? FVector(To.X, To.Y, 0.0) : To).GetClampedToMaxSize(FastestSwing) * Kaiju::Metre;
 		Velocity = IsFlying() ? Swung : FVector(Swung.X, Swung.Y, 0.0);
 		return;
@@ -156,6 +157,7 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 	const int32 Parts = FMath::CeilToInt(Step / (MaxSimulationTimeStep * 0.99));
 	for (int32 I = 0; I < Parts; ++I)
 	{
+		FrameLeft = Step * (Parts - I) / Parts;
 		Fight.bTouchedDown |= Fight.State == EMonsterState::Launched && IsMovingOnGround();
 		Fight.Advance(FightStats, Sense(), Step / Parts);
 		ActOnFight(Step / Parts);

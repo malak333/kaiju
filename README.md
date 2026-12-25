@@ -16,7 +16,8 @@ knockout is final.
 
 ## Play it
 
-After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen and Alt+F4 quits.
+After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen, which the game remembers, and Alt+F4 quits. Switching
+to another window pauses the fight.
 
 | | Keyboard and mouse | Xbox controller | PlayStation controller | Golem | Fenrir |
 |---|---|---|---|---|---|

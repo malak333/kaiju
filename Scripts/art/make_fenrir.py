@@ -955,13 +955,13 @@ def skin_material(segs):
     col = N.mix(foot, col, fcol)
     height = m("ADD", m("MULTIPLY", height, m("SUBTRACT", 1.0, foot)), m("MULTIPLY", m("MULTIPLY", relief, 0.070), foot))
 
-    # leather of nose and pads
+    # leather of nose and pads. The game takes whatever is as rough as fur for fur, which a low sun doesn't gild: a nose and scars are halfway there.
     cells = N.new("ShaderNodeTexVoronoi", {"Vector": P, "Scale": 15.0}, 0, feature="DISTANCE_TO_EDGE")
     peb = N.ramp(cells, 0.0, 0.22)
     lc = N.mix(peb, (0.014, 0.013, 0.013), N.mix(N.noise(P, 2.0, 4.0), (0.019, 0.018, 0.018), (0.034, 0.031, 0.031)))
     col, height = N.mix(leather, col, lc), m("ADD", m("MULTIPLY", height, m("SUBTRACT", 1.0, leather)), m("MULTIPLY", m("MULTIPLY", peb, 0.006), leather))
     nose = N.ramp(N.split(P)[2], 20.0, 25.0)
-    rough = N.new("ShaderNodeMix", {0: leather, 2: rough, 3: N.new("ShaderNodeMix", {0: nose, 2: 0.80, 3: 0.58})})
+    rough = N.new("ShaderNodeMix", {0: leather, 2: rough, 3: N.new("ShaderNodeMix", {0: nose, 2: 0.80, 3: 0.70})})
 
     # gums, palate and tongue (loc = 1 on the tongue)
     wx = N.split(P)
@@ -1016,7 +1016,7 @@ def skin_material(segs):
     core = m("MULTIPLY", m("MULTIPLY", N.ramp(m("ADD", dist, m("MULTIPLY", m("SUBTRACT", pucker, 0.5), 0.5)), 0.62, 0.34), bare), N.ramp(N.noise(P, 0.9, 2.0), 0.30, 0.42))
     sc = N.mix(N.ramp(pucker, 0.35, 0.65), (0.024, 0.020, 0.020), (0.043, 0.035, 0.035))
     col = N.mix(core, N.mix(bed, col, sc), N.mix(pucker, (0.050, 0.043, 0.043), (0.090, 0.078, 0.078)))
-    rough = N.new("ShaderNodeMix", {0: bed, 2: rough, 3: 0.55})
+    rough = N.new("ShaderNodeMix", {0: bed, 2: rough, 3: 0.70})
     ridge = m("ADD", m("MULTIPLY", N.ramp(dist, 1.5, 0.8), -0.07), m("MULTIPLY", core, 0.10))
     height = m("ADD", m("MULTIPLY", height, m("SUBTRACT", 1.0, bed)), m("MULTIPLY", m("ADD", ridge, m("MULTIPLY", m("MULTIPLY", pucker, bed), 0.03)), bare))
 

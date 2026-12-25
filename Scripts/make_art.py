@@ -32,7 +32,7 @@ def body_material():
         samples[name].set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, kind))
     own = [f"/Game/Monsters/{name}/T_{name}_ORM" for name in ("Golem", "Fenrir")]
     samples["ORM"].set_editor_property("texture", assets.load_asset(next(path for path in own if assets.does_asset_exist(path))))
-    # Eyes, teeth and a wet nose are no coat.
+    # Eyes, teeth and claws are no coat, and a nose and scars are half of one.
     coat = g.code("return saturate((Rough - 0.6) / 0.15);", 1, Rough=(samples["ORM"], "G"))
     color, skin = (samples["Color"], "RGB"), g.node("VertexNormalWS")
     straight = g.node("VectorParameter", parameter_name="Straight", default_value=unreal.LinearColor(1, 1, 1, 1))

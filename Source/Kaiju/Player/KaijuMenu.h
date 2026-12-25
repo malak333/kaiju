@@ -20,15 +20,18 @@ class KAIJU_API FKaijuMenu
 public:
 	explicit FKaijuMenu(UKaijuViewport& InOwner) : Owner(InOwner) {}
 
-	void Open(EMenuPage InPage);
+	/** By is the player who asked for it. The menu shows the names of that player's buttons. */
+	void Open(EMenuPage InPage, int32 By = 0);
 	void Close();
 	bool IsOpen() const { return Page != EMenuPage::None; }
 	EMenuPage GetPage() const { return Page; }
 
-	/** A key went down, or repeats. */
-	void Press(const FKey& Key, FInputDeviceId Device, bool bRepeat);
+	/** A key went down. A direction that is held repeats by itself, because every device does that differently. */
+	void Press(const FKey& Key, FInputDeviceId Device, bool bRepeat = false);
+	void Release(const FKey& Key, FInputDeviceId Device);
 	void MouseTo(const FVector2f& Pixels, bool bMoved);
 	/** Seconds of the player's own time */
+	void Tick(float Dt);
 	void Draw(FKaijuInk& Ink, float Dt);
 
 private:
@@ -60,7 +63,10 @@ private:
 	UKaijuMatchSubsystem* Match() const;
 	AKaijuGameMode* Game() const;
 	EKaijuDevice Device() const;
+	bool CameFrom(EMenuPage Which) const;
 	bool IsOverFight() const;
+	/** Whether it throws away a fight that isn't over yet */
+	bool EndsFight(EItem What) const;
 
 	void Go(EMenuPage To);
 	void Back();
@@ -89,13 +95,20 @@ private:
 
 	UKaijuViewport& Owner;
 	EMenuPage Page = EMenuPage::None;
-	/** Where Back leads */
-	TArray<EMenuPage, TInlineAllocator<4>> Before;
+	/** Where Back leads, and what was selected there */
+	TArray<TPair<EMenuPage, int32>, TInlineAllocator<4>> Before;
 	TArray<FItem> Items;
 	int32 Selected = 0;
+	/** The player who used the menu last */
+	int32 User = 0;
+	/** What throws a fight away only does so when it is chosen twice. */
+	bool bSure = false;
+	/** The last key that went down and is still held, and seconds until it counts again */
+	FKey HeldKey;
+	FInputDeviceId HeldBy = INPUTDEVICEID_NONE;
+	float Again = 0.f;
 	/** Seconds this page is open */
 	float Time = 0.f;
-	float LastDt = 0.f;
 	FVector2f Mouse = FVector2f(-1.f, -1.f);
 	float Scale = 1.f;
 	/** The monster the page about the controls shows */
@@ -103,5 +116,4 @@ private:
 	bool bWrongPad = false;
 	/** Seconds until the fight starts, once the second player has joined */
 	float StartsIn = -1.f;
-	TMap<EItem, int32> Remembered;
 };

@@ -99,7 +99,7 @@ bool FEarlyFallTest::RunTest(const FString&)
 	Trial.Run(5.0);
 	Trial.Health[1] = 0.0;
 	Trial.Run(3.2);
-	TestEqual(TEXT("The second time with an eighth"), Trial.Health[1], 0.125);
+	TestEqual(TEXT("The second time, too"), Trial.Health[1], 0.25);
 	TestTrue(TEXT("The match goes on"), Trial.Match.Phase == EMatchPhase::Fight);
 
 	// Down when the bell rings: she still gets up, because she fell before it.

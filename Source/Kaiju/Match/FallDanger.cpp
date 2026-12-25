@@ -21,13 +21,13 @@ namespace
 	}
 }
 
-FFallDanger KaijuFalls::DangerAt(const UWorld& World, const FVector2D& At, double Radius, double Height)
+FFallDanger KaijuFalls::DangerAt(const UWorld& World, const FVector2D& At, double Radius, double Height, const AActor* Who)
 {
 	FFallDanger Danger;
 	const UKaijuCitySubsystem* City = World.GetSubsystem<UKaijuCitySubsystem>();
 	for (const ADestructibleBuilding* Building : City ? City->GetBuildings() : TConstArrayView<TObjectPtr<ADestructibleBuilding>>())
 	{
-		if (!Building || Building->GetState() != EBuildingState::Falling)
+		if (!Building || Building->GetState() != EBuildingState::Falling || (Who && Building->IsDoneWith(*Who)))
 		{
 			continue;
 		}

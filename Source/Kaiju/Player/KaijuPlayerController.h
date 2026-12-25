@@ -27,8 +27,6 @@ public:
 	/** Lets go of every button, for when a menu takes over. */
 	void LetGo();
 
-	/** Seconds since the player last turned the view */
-	double GetUntouched() const { return Untouched; }
 	bool IsLockedOn() const;
 	/** 0 for the first player, 1 for the second */
 	int32 GetIndex() const;
@@ -72,7 +70,12 @@ public:
 	UFUNCTION(Exec)
 	void KaijuPadHold(int32 Pad, FName Key);
 	UFUNCTION(Exec)
+	void KaijuPadLetGo(int32 Pad, FName Key);
+	UFUNCTION(Exec)
 	void KaijuPadStick(int32 Pad, FName Key, float Value);
+	/** 0 pulls its cable out, 1 plugs it in again. */
+	UFUNCTION(Exec)
+	void KaijuPadCable(int32 Pad, int32 In);
 	/** The button of any move goes down, and comes up again: Light, Heavy, Guard, Grab, Travel, Signature, Ultimate. */
 	UFUNCTION(Exec)
 	void KaijuPress(EMonsterMove Button);
@@ -181,9 +184,10 @@ private:
 
 	/** One bit for each move whose button is down */
 	uint8 Held = 0;
+	/** Seconds since the player last turned the view */
 	double Untouched = 100.0;
 	/** What the controller's motors were told last */
 	FForceFeedbackValues Told;
-	/** What the player chose with the button. Until then it is on for controllers and off for the mouse. */
+	/** What the player chose with the button. Until then it is on in a match, and off without one. */
 	TOptional<bool> bWantsLock;
 };

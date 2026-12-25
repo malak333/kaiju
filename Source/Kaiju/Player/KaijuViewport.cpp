@@ -23,6 +23,9 @@ namespace
 	constexpr float Meant = 0.35f;
 	/** While loading, the clock of the game loop doesn't run ahead of the world. */
 	constexpr float LongestFrame = 0.4f;
+	/** Held buttons repeat like this on a real controller. */
+	constexpr float RepeatAfter = 0.2f;
+	constexpr float RepeatEvery = 0.1f;
 }
 
 UKaijuViewport::UKaijuViewport() = default;
@@ -61,8 +64,33 @@ bool UKaijuViewport::IsSplit() const
 	return Game && Game->GetNumLocalPlayers() > 1 && GetCurrentSplitscreenConfiguration() != ESplitScreenType::None;
 }
 
+bool UKaijuViewport::IsMenuRepeat(const FInputKeyEventArgs& Args)
+{
+	const TPair<FInputDeviceId, FKey> Button(Args.InputDevice, Args.Key);
+	if (Args.Event == IE_Repeat)
+	{
+		return Menu.IsOpen() || DownInMenu.Contains(Button);
+	}
+	DownInMenu.Remove(Button);
+	if (Args.Event == IE_Released)
+	{
+		Menu.Release(Args.Key, Args.InputDevice);
+	}
+	else if (Menu.IsOpen())
+	{
+		DownInMenu.Add(Button);
+	}
+	return false;
+}
+
 bool UKaijuViewport::InputKey(const FInputKeyEventArgs& Args)
 {
+	const bool bConsole = ViewportConsole && ViewportConsole->ConsoleActive();
+	if (IsMenuRepeat(Args) && !bConsole)
+	{
+		// Or the button that says "go on" would start a move in the fight that it leads to.
+		return true;
+	}
 	const bool bDown = Args.Event == IE_Pressed || Args.Event == IE_DoubleClick;
 	const bool bPad = Args.Key.IsGamepadKey();
 	if (bDown)
@@ -75,17 +103,16 @@ bool UKaijuViewport::InputKey(const FInputKeyEventArgs& Args)
 		UE_LOG(LogKaiju, Verbose, TEXT("Controller %d %s %s: player %d, menu page %d"), Args.InputDevice.GetId(), bDown ? TEXT("presses") : TEXT("lets go of"), *Args.Key.ToString(), Pads.PlayerOf(Args.InputDevice, Args.Key), (int32)Menu.GetPage());
 	}
 	const bool bWithSystemKey = Args.Key == EKeys::Enter && FSlateApplication::Get().GetModifierKeys().IsAltDown();
-	const bool bConsole = ViewportConsole && ViewportConsole->ConsoleActive();
 	if (Menu.IsOpen() && !bConsole && !bWithSystemKey)
 	{
-		if (bDown || Args.Event == IE_Repeat)
+		if (bDown)
 		{
 			// The key that opens the console, and function keys, stay the engine's.
 			if (!bPad && (Args.Key == EKeys::Tilde || Args.Key.ToString().StartsWith(TEXT("F1")) || Args.Key == EKeys::F9))
 			{
 				return Super::InputKey(Args);
 			}
-			Menu.Press(Args.Key, Args.InputDevice, Args.Event == IE_Repeat);
+			Menu.Press(Args.Key, Args.InputDevice);
 			return true;
 		}
 	}
@@ -125,6 +152,7 @@ void UKaijuViewport::Tick(float DeltaTime)
 		}
 		++I;
 	}
+	RepeatHeldKeys(Dt);
 	for (const TTuple<FKey, float, FInputDeviceId>& Stick : HeldSticks)
 	{
 		InputAxis(FInputKeyEventArgs(Viewport, Stick.Get<2>(), Stick.Get<0>(), Stick.Get<1>(), Dt, 1, FPlatformTime::Cycles64()));
@@ -146,6 +174,7 @@ void UKaijuViewport::Tick(float DeltaTime)
 			Menu.Open(EMenuPage::PadLost);
 		}
 	}
+	Menu.Tick(Dt);
 	Pads.KeepFocus();
 	Pads.LookAgain(Dt, Menu.IsOpen());
 	if (Menu.IsOpen())
@@ -257,7 +286,30 @@ void UKaijuViewport::After(float Seconds, TUniqueFunction<void()> What)
 void UKaijuViewport::Simulate(const FKey& Key, EInputEvent Event, int32 Pad)
 {
 	const FInputDeviceId Device = Key.IsGamepadKey() ? SimulatedPad(Pad) : IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+	HeldKeys.RemoveAll([&](const FHeldKey& One) { return One.Key == Key && One.Device == Device; });
+	if (Event == IE_Pressed && !Key.IsMouseButton())
+	{
+		HeldKeys.Add({ Key, Device, RepeatAfter });
+	}
 	InputKey(FInputKeyEventArgs(Viewport, Device, Key, Event, Event == IE_Released ? 0.f : 1.f, false, FPlatformTime::Cycles64()));
+}
+
+void UKaijuViewport::RepeatHeldKeys(float Dt)
+{
+	for (int32 I = 0; I < HeldKeys.Num(); ++I)
+	{
+		FHeldKey& One = HeldKeys[I];
+		if ((One.Next -= Dt) <= 0.f)
+		{
+			One.Next += RepeatEvery;
+			InputKey(FInputKeyEventArgs(Viewport, One.Device, One.Key, IE_Repeat, 1.f, false, FPlatformTime::Cycles64()));
+		}
+	}
+}
+
+void UKaijuViewport::SimulateCable(bool bIn, int32 Pad)
+{
+	Pads.OnConnection(bIn ? EInputDeviceConnectionState::Connected : EInputDeviceConnectionState::Disconnected, PLATFORMUSERID_NONE, SimulatedPad(Pad));
 }
 
 void UKaijuViewport::SimulateAxis(const FKey& Key, float Value, int32 Pad)

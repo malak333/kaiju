@@ -47,6 +47,9 @@ public:
 	void FightAgain();
 	void ChooseAgain();
 
+	/** Whether each player's view keeps the rival in the picture. Remembered as long as the game runs. */
+	bool bLockOn[2] = { true, true };
+
 	/** Both monsters belong to the computer: Golem's level first, then Fenrir's. */
 	bool AreBots() const { return bBots; }
 	EBotLevel BotLevel(EMonsterKind Kind) const { return Bots[(int32)Kind]; }

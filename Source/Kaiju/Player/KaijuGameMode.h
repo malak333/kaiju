@@ -6,6 +6,7 @@
 #include "KaijuGameMode.generated.h"
 
 class AMonsterCharacter;
+class UKaijuViewport;
 enum class EMatchEvent : uint8;
 
 /**
@@ -31,6 +32,8 @@ public:
 	void StartFight();
 
 private:
+	/** The second player still has to join with a controller. */
+	bool NeedsSecond(UKaijuViewport& Screen) const;
 	AActor* FindStart(EMonsterKind Kind) const;
 	UMonsterData* LoadData(EMonsterKind Kind) const;
 	AMonsterCharacter* SpawnMonster(EMonsterKind Kind, const FTransform& Where);

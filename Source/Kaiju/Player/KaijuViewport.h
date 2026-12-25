@@ -42,10 +42,12 @@ public:
 
 	/** Runs something later, on the clock of the game loop: it goes on in menus and over a level change. */
 	void After(float Seconds, TUniqueFunction<void()> What);
-	/** Presses or releases a key as if a device had. Controllers that don't exist are numbered from 0. */
+	/** Presses or releases a key as if a device had, and repeats it while it is held. Controllers that don't exist are numbered from 0. */
 	void Simulate(const FKey& Key, EInputEvent Event, int32 Pad = 0);
 	/** Holds a stick in one direction. 0 lets go. */
 	void SimulateAxis(const FKey& Key, float Value, int32 Pad = 0);
+	/** Pulls or plugs in the cable of a controller that doesn't exist. */
+	void SimulateCable(bool bIn, int32 Pad = 0);
 
 private:
 	struct FLater
@@ -53,7 +55,17 @@ private:
 		float Seconds;
 		TUniqueFunction<void()> What;
 	};
+	struct FHeldKey
+	{
+		FKey Key;
+		FInputDeviceId Device;
+		/** Seconds until it repeats */
+		float Next;
+	};
 
+	/** Whether a button that repeats is still held from a menu, or a menu is open now. Menus repeat in their own rhythm. */
+	bool IsMenuRepeat(const FInputKeyEventArgs& Args);
+	void RepeatHeldKeys(float Dt);
 	FInputDeviceId SimulatedPad(int32 Pad) const { return FInputDeviceId::CreateFromInternalId(900 + Pad); }
 
 	FKaijuMenu Menu { *this };
@@ -61,5 +73,8 @@ private:
 	FMatchOverlay Overlay;
 	TArray<FLater> Laters;
 	TArray<TTuple<FKey, float, FInputDeviceId>> HeldSticks;
+	TArray<FHeldKey> HeldKeys;
+	/** Buttons that went down while a menu was open, until they come up again */
+	TArray<TPair<FInputDeviceId, FKey>> DownInMenu;
 	double LastDraw = 0.0;
 };

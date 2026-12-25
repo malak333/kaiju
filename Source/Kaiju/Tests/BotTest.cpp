@@ -96,7 +96,7 @@ bool FBotMapTest::RunTest(const FString&)
 KAIJU_WORLD_TEST(FPadsTest, "Controllers")
 bool FPadsTest::RunTest(const FString&)
 {
-	const FInputDeviceId One = FInputDeviceId::CreateFromInternalId(910), Two = FInputDeviceId::CreateFromInternalId(911);
+	const FInputDeviceId One = FInputDeviceId::CreateFromInternalId(910), Two = FInputDeviceId::CreateFromInternalId(911), Three = FInputDeviceId::CreateFromInternalId(912);
 	const FKey Button = EKeys::Gamepad_FaceButton_Bottom;
 	{
 		FKaijuPads Pads;
@@ -128,6 +128,62 @@ bool FPadsTest::RunTest(const FString&)
 		Pads.SetJoining(true);
 		Pads.Hear(One, Button, true);
 		TestFalse(TEXT("The first player's own controller doesn't join while there is another"), Pads.Join(One));
+	}
+	const auto Plug = [](FKaijuPads& Pads, FInputDeviceId Device, bool bIn)
+	{
+		Pads.OnConnection(bIn ? EInputDeviceConnectionState::Connected : EInputDeviceConnectionState::Disconnected, PLATFORMUSERID_NONE, Device);
+	};
+	{
+		// The second player's cable comes out.
+		FKaijuPads Pads;
+		Pads.Hear(One, Button, true);
+		Pads.Hear(Two, Button, false);
+		Pads.Join(Two);
+		Plug(Pads, Two, false);
+		TestEqual(TEXT("The second player's controller is missed"), Pads.GetMissing(), 1);
+		Pads.Hear(One, Button, true);
+		TestTrue(TEXT("The first player's is still theirs, so it doesn't take its place"), Pads.IsFirst(One));
+		Pads.Hear(Three, Button, true);
+		TestFalse(TEXT("A third one may"), Pads.IsFirst(Three));
+		Plug(Pads, Two, true);
+		TestEqual(TEXT("Back again"), Pads.GetMissing(), INDEX_NONE);
+		TestEqual(TEXT("With the same player"), Pads.PlayerOf(Two, Button), 1);
+
+		// And stays out: they go on without it, until another one is plugged in.
+		Plug(Pads, Two, false);
+		Pads.ForgetMissing();
+		TestEqual(TEXT("They go on without it"), Pads.GetMissing(), INDEX_NONE);
+		Plug(Pads, Three, true);
+		TestEqual(TEXT("A new controller brings the question back"), Pads.GetMissing(), 1);
+		Pads.Hear(Three, Button, true);
+		TestTrue(TEXT("It joins"), Pads.Join(Three));
+		TestEqual(TEXT("Nobody misses anything then"), Pads.GetMissing(), INDEX_NONE);
+		TestEqual(TEXT("It drives the second player"), Pads.PlayerOf(Three, Button), 1);
+		TestEqual(TEXT("And the first one the first, all the time"), Pads.PlayerOf(One, Button), 0);
+	}
+	{
+		// Both cables come out at once, as from a hub.
+		FKaijuPads Pads;
+		Pads.Hear(One, Button, true);
+		Pads.Join(Two);
+		Plug(Pads, One, false);
+		Plug(Pads, Two, false);
+		Plug(Pads, Two, true);
+		TestEqual(TEXT("The first player's is still missed"), Pads.GetMissing(), 0);
+		Plug(Pads, One, true);
+		TestEqual(TEXT("Until it is back, too"), Pads.GetMissing(), INDEX_NONE);
+	}
+	{
+		FKaijuPads Pads;
+		Pads.Hear(One, Button, true);
+		Plug(Pads, One, false);
+		Pads.Hear(One, EKeys::Mouse2D, true);
+		TestEqual(TEXT("A mouse that was only touched is no controller"), Pads.GetMissing(), 0);
+		Plug(Pads, One, true);
+		TestEqual(TEXT("And doesn't keep it from being found again"), Pads.GetMissing(), INDEX_NONE);
+		Plug(Pads, One, false);
+		Pads.Hear(One, EKeys::W, true);
+		TestEqual(TEXT("But whoever plays on with the keyboard misses nothing"), Pads.GetMissing(), INDEX_NONE);
 	}
 	FKaijuPads Pads;
 	Pads.Hear(One, Button, true);

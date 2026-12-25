@@ -28,18 +28,22 @@ public:
 	bool Join(FInputDeviceId Device);
 	void ForgetSecond();
 	bool HasSecond() const { return Second.IsValid(); }
+	/** The controller the first player plays with, if it isn't the keyboard */
+	bool IsFirst(FInputDeviceId Device) const { return First.IsValid() && Device == First; }
 
-	/** The player whose controller went away, or nobody. Stays until it is back or someone picks up another device. */
-	int32 GetMissing() const { return Missing; }
-	void ForgetMissing() { Missing = INDEX_NONE; }
+	/** The player whose controller went away, or nobody. Stays until it is back, or that player uses something else. */
+	int32 GetMissing() const { return bGone[1] && !bGoesOn ? 1 : bGone[0] ? 0 : INDEX_NONE; }
+	/** The game goes on without it. */
+	void ForgetMissing() { bGone[0] = false; bGoesOn = true; }
 
 	/** The second player's controller can only reach the game while its user looks at the game window. */
 	void KeepFocus() const;
 	/** Looks for controllers that were plugged in, once a second. Only for menus: empty sockets are slow to ask. */
 	void LookAgain(float Dt, bool bMenu);
+	/** A cable went in or out. Public for tests, which have no cable to pull. */
+	void OnConnection(EInputDeviceConnectionState State, FPlatformUserId User, FInputDeviceId Device);
 
 private:
-	void OnConnection(EInputDeviceConnectionState State, FPlatformUserId User, FInputDeviceId Device);
 	/** Tells the engine whose controller it is, so that vibration goes to the right one. */
 	void Give(FInputDeviceId Device, int32 Player) const;
 	/** Asks the engine once for each controller: sticks report every frame. */
@@ -51,7 +55,10 @@ private:
 	FInputDeviceId First = INPUTDEVICEID_NONE;
 	FInputDeviceId Second = INPUTDEVICEID_NONE;
 	EKaijuDevice InHand[2] = { EKaijuDevice::Keyboard, EKaijuDevice::Xbox };
-	int32 Missing = INDEX_NONE;
+	/** For each player: their controller went away and isn't back. */
+	bool bGone[2] = { false, false };
+	/** The second player's stays away, and everyone knows. */
+	bool bGoesOn = false;
 	bool bJoining = false;
 	float SinceLook = 0.f;
 	FDelegateHandle Watching;

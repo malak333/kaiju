@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+class AActor;
 class ADestructibleBuilding;
 class UWorld;
 
@@ -20,8 +21,8 @@ struct FFallDanger
 
 namespace KaijuFalls
 {
-	/** The next building that will come down on a body of this size standing at a place, if any. */
-	KAIJU_API FFallDanger DangerAt(const UWorld& World, const FVector2D& At, double Radius, double Height);
+	/** The next building that will come down on a body of this size standing at a place, if any. What already hit Who, or spares it, is none. */
+	KAIJU_API FFallDanger DangerAt(const UWorld& World, const FVector2D& At, double Radius, double Height, const AActor* Who = nullptr);
 
 	/** Whether a building that is tipped over in this direction would come down on a place. */
 	KAIJU_API bool WouldCover(const ADestructibleBuilding& Building, const FVector2D& Direction, const FVector2D& At, double Margin);

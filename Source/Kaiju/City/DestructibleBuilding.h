@@ -47,6 +47,8 @@ public:
 	EBuildingState GetState() const { return State; }
 	double GetHealth() const { return Health; }
 	const FBuildingFall& GetFall() const { return Fall; }
+	/** It already hit this one on its way down, or never will. */
+	bool IsDoneWith(const AActor& Who) const;
 	const FFallingPiece& GetPiece() const { return Piece; }
 	/** Still something a blow or a body can hit */
 	bool IsSolid() const { return State != EBuildingState::Rubble || bStump; }

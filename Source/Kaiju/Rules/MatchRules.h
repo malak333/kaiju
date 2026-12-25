@@ -45,7 +45,7 @@ struct KAIJU_API FMatchStats
 
 	/** Health it rises with after its first fall, its second, and so on. The last entry counts for all after it. */
 	UPROPERTY(EditAnywhere, Category = "Falls")
-	TArray<float> RiseShares = { 0.25f, 0.125f };
+	TArray<float> RiseShares = { 0.25f };
 
 	/** Two final knockouts this close together are one double knockout. */
 	UPROPERTY(EditAnywhere, Category = "End")

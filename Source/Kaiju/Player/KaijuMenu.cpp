@@ -20,6 +20,11 @@ namespace
 	constexpr float OptionsFrom = 300.f;
 	constexpr float SlideWidth = 240.f;
 	constexpr float JoinPause = 1.2f;
+	/** A page that opens by itself doesn't listen at once: whoever is still fighting would press it away unseen. */
+	constexpr float NotYet = 0.6f;
+	/** A held direction moves on after this long, and then this often. */
+	constexpr float RepeatAfter = 0.4f;
+	constexpr float RepeatEvery = 0.12f;
 	/** One step of a slider */
 	constexpr float SlideStep = 0.1f;
 	constexpr float SlowestLook = 0.3f;
@@ -64,17 +69,35 @@ namespace
 UKaijuSession& FKaijuMenu::Session() const { return *Owner.GetGameInstance()->GetSubsystem<UKaijuSession>(); }
 UKaijuMatchSubsystem* FKaijuMenu::Match() const { return Owner.GetWorld() ? Owner.GetWorld()->GetSubsystem<UKaijuMatchSubsystem>() : nullptr; }
 AKaijuGameMode* FKaijuMenu::Game() const { return Owner.GetWorld() ? Owner.GetWorld()->GetAuthGameMode<AKaijuGameMode>() : nullptr; }
-EKaijuDevice FKaijuMenu::Device() const { return Owner.GetPads().DeviceOf(0); }
+EKaijuDevice FKaijuMenu::Device() const
+{
+	const FKaijuPads& Pads = Owner.GetPads();
+	return Pads.GetMissing() == User ? EKaijuDevice::Keyboard : Pads.DeviceOf(User);
+}
+
+bool FKaijuMenu::CameFrom(EMenuPage Which) const
+{
+	return Before.ContainsByPredicate([Which](const TPair<EMenuPage, int32>& One) { return One.Key == Which; });
+}
 
 bool FKaijuMenu::IsOverFight() const
 {
-	return Page == EMenuPage::Pause || Page == EMenuPage::PadLost || Before.Contains(EMenuPage::Pause);
+	return Page == EMenuPage::Pause || Page == EMenuPage::PadLost || CameFrom(EMenuPage::Pause);
 }
 
-void FKaijuMenu::Open(EMenuPage InPage)
+bool FKaijuMenu::EndsFight(EItem What) const
+{
+	return IsOverFight() && (What == EItem::Restart || What == EItem::Change || What == EItem::Quit);
+}
+
+void FKaijuMenu::Open(EMenuPage InPage, int32 By)
 {
 	Before.Reset();
 	Page = InPage;
+	User = By;
+	bSure = false;
+	// What was pressed before the menu was there isn't meant for it.
+	HeldKey = FKey();
 	Time = 0.f;
 	StartsIn = -1.f;
 	bWrongPad = false;
@@ -96,10 +119,11 @@ void FKaijuMenu::Close()
 
 void FKaijuMenu::Go(EMenuPage To)
 {
-	Before.Push(Page);
+	Before.Emplace(Page, Selected);
 	Page = To;
 	Time = 0.f;
 	Selected = 0;
+	bSure = false;
 	bWrongPad = false;
 	StartsIn = -1.f;
 	Items.Reset();
@@ -120,13 +144,14 @@ void FKaijuMenu::Back()
 	}
 	if (!Before.IsEmpty())
 	{
-		Page = Before.Pop();
+		// Back on what led here.
+		const TPair<EMenuPage, int32> Last = Before.Pop();
+		Page = Last.Key;
+		Selected = Last.Value;
 		Time = 0.f;
-		Selected = 0;
 		StartsIn = -1.f;
 		Items.Reset();
 		Build();
-		// Back on what led there.
 		ShowChosen();
 	}
 	else if (Page == EMenuPage::Pause || Page == EMenuPage::PadLost)
@@ -134,16 +159,16 @@ void FKaijuMenu::Back()
 		Owner.GetPads().ForgetMissing();
 		Close();
 	}
-	else if (Page == EMenuPage::Choose)
+	else if (Page == EMenuPage::Choose || Page == EMenuPage::Join)
 	{
-		Open(EMenuPage::Title);
+		Open(Page == EMenuPage::Choose ? EMenuPage::Title : EMenuPage::Choose);
 	}
 }
 
 void FKaijuMenu::ShowChosen() const
 {
 	UKaijuMatchSubsystem* Now = Match();
-	if (!Now || IsOverFight() || Page == EMenuPage::Result || Before.Contains(EMenuPage::Result))
+	if (!Now || IsOverFight() || Page == EMenuPage::Result || CameFrom(EMenuPage::Result))
 	{
 		return;
 	}
@@ -250,6 +275,11 @@ void FKaijuMenu::Build()
 		Items[I].Lit = Lit[I];
 	}
 	Selected = FMath::Clamp(Selected, 0, FMath::Max(0, Items.Num() - 1));
+	if (bSure && Items.IsValidIndex(Selected))
+	{
+		const EItem What = Items[Selected].What;
+		Items[Selected].Label = What == EItem::Quit ? TEXT("QUIT THE GAME?") : What == EItem::Restart ? TEXT("RESTART THIS FIGHT?") : TEXT("LEAVE THIS FIGHT?");
+	}
 }
 
 void FKaijuMenu::Select(int32 Index)
@@ -257,6 +287,11 @@ void FKaijuMenu::Select(int32 Index)
 	if (Items.IsValidIndex(Index) && Index != Selected)
 	{
 		Selected = Index;
+		if (bSure)
+		{
+			bSure = false;
+			Build();
+		}
 		if (UKaijuMatchSubsystem* Now = Match())
 		{
 			Now->Play(Now->GetData().MenuMove);
@@ -366,6 +401,12 @@ void FKaijuMenu::Accept()
 		}
 		return;
 	}
+	if (EndsFight(Item.What) && !bSure)
+	{
+		bSure = true;
+		Build();
+		return;
+	}
 	switch (Item.What)
 	{
 	case EItem::Fight:
@@ -387,7 +428,12 @@ void FKaijuMenu::Accept()
 	case EItem::Continue: Owner.GetPads().ForgetMissing(); Close(); break;
 	case EItem::Again:
 	case EItem::Restart: Close(); Session().FightAgain(); break;
-	case EItem::Change: Close(); Session().ChooseAgain(); break;
+	case EItem::Change:
+		// Who plays, and with which controller, is asked again.
+		Owner.GetPads().ForgetSecond();
+		Close();
+		Session().ChooseAgain();
+		break;
 	case EItem::Back: Back(); break;
 	case EItem::Quit: UKismetSystemLibrary::QuitGame(Owner.GetWorld(), Owner.GetPlayer(0), EQuitPreference::Quit, false); break;
 	default: break;
@@ -406,13 +452,25 @@ void FKaijuMenu::StartFight()
 
 void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 {
+	if (!bRepeat)
+	{
+		HeldKey = Key;
+		HeldBy = Pressing;
+		Again = RepeatAfter;
+	}
+	if (Time < NotYet && (Page == EMenuPage::Result || Page == EMenuPage::PadLost))
+	{
+		return;
+	}
 	FKaijuPads& Pads = Owner.GetPads();
+	User = Pads.PlayerOf(Pressing, Key);
 	const bool bPadKey = Key.IsGamepadKey();
 	const bool bStick = Key == EKeys::Gamepad_LeftStick_Up || Key == EKeys::Gamepad_LeftStick_Down || Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right
 		|| Key == EKeys::Gamepad_RightStick_Up || Key == EKeys::Gamepad_RightStick_Down || Key == EKeys::Gamepad_RightStick_Left || Key == EKeys::Gamepad_RightStick_Right;
 
 	const bool bBack = Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right;
-	if (Page == EMenuPage::Join && bPadKey && !bStick && !bRepeat && !(bBack && Pads.PlayerOf(Pressing, Key) == 0 && Pads.DeviceOf(0) != EKaijuDevice::Keyboard && StartsIn < 0.f && bWrongPad))
+	// Any button joins, except the first player's own way back.
+	if (Page == EMenuPage::Join && bPadKey && !bStick && !bRepeat && !(bBack && Pads.IsFirst(Pressing)))
 	{
 		if (StartsIn < 0.f)
 		{
@@ -421,9 +479,9 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 		}
 		return;
 	}
-	if (Page == EMenuPage::PadLost && bPadKey && !bStick && !bRepeat && Pads.GetMissing() == 1)
+	if (Page == EMenuPage::PadLost && bPadKey && !bStick && !bRepeat && Pads.GetMissing() == 1 && !Pads.IsFirst(Pressing))
 	{
-		// Another controller can take the place of the lost one.
+		// Another controller can take the place of the lost one. The first player keeps theirs.
 		Pads.Join(Pressing);
 	}
 
@@ -478,6 +536,7 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 			{
 				continue;
 			}
+			bSure &= Selected == I;
 			Selected = I;
 			if (Item.Slide >= 0.f)
 			{
@@ -510,6 +569,33 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 	}
 }
 
+void FKaijuMenu::Release(const FKey& Key, FInputDeviceId Device)
+{
+	if (Key == HeldKey && Device == HeldBy)
+	{
+		HeldKey = FKey();
+	}
+}
+
+void FKaijuMenu::Tick(float Dt)
+{
+	if (!IsOpen())
+	{
+		return;
+	}
+	Time += Dt;
+	if (StartsIn > 0.f && (StartsIn -= Dt) <= 0.f)
+	{
+		StartFight();
+		return;
+	}
+	if (HeldKey.IsValid() && (Again -= Dt) <= 0.f)
+	{
+		Again = RepeatEvery;
+		Press(HeldKey, HeldBy, true);
+	}
+}
+
 void FKaijuMenu::MouseTo(const FVector2f& Pixels, bool bMoved)
 {
 	Mouse = Pixels;
@@ -517,6 +603,7 @@ void FKaijuMenu::MouseTo(const FVector2f& Pixels, bool bMoved)
 	{
 		return;
 	}
+	User = 0;
 	for (int32 I = 0; I < Items.Num(); ++I)
 	{
 		if (Items[I].Area.IsInside(Mouse / Scale))
@@ -529,18 +616,11 @@ void FKaijuMenu::MouseTo(const FVector2f& Pixels, bool bMoved)
 void FKaijuMenu::Draw(FKaijuInk& Ink, float Dt)
 {
 	Scale = Ink.GetScale();
-	LastDt = Dt;
-	Time += Dt;
-	if (StartsIn > 0.f && (StartsIn -= Dt) <= 0.f)
-	{
-		StartFight();
-		return;
-	}
 	for (int32 I = 0; I < Items.Num(); ++I)
 	{
 		Items[I].Lit = FMath::FInterpTo(Items[I].Lit, I == Selected ? 1.f : 0.f, Dt, 14.f);
 	}
-	if (IsOverFight() || Before.Contains(EMenuPage::Result))
+	if (IsOverFight() || CameFrom(EMenuPage::Result))
 	{
 		Ink.Box(0, 0, Ink.GetWide(), Ink.GetHigh(), Fade(Night, 0.62f));
 	}
@@ -717,8 +797,8 @@ void FKaijuMenu::DrawJoin(FKaijuInk& Ink)
 		: bWrongPad ? TEXT("That one is player one's. Press a button on the other controller.")
 		: TEXT("With only one controller, player two takes it and player one plays with keyboard and mouse.");
 	Ink.Write(Note, Middle, H * 0.5f + 190.f, Text(EInkFace::Regular, 24.f, bWrongPad ? Flame : Fog, EInkAlign::Center));
-	const float Wide = Ink.ButtonWidth(EKaijuControl::Back, EKaijuDevice::Keyboard, 34.f);
-	Ink.Button(EKaijuControl::Back, EKaijuDevice::Keyboard, Middle - 45.f - Wide * 0.5f, H - 72.f, 34.f);
+	const float Wide = Ink.ButtonWidth(EKaijuControl::Back, Pads.DeviceOf(0), 34.f);
+	Ink.Button(EKaijuControl::Back, Pads.DeviceOf(0), Middle - 45.f - Wide * 0.5f, H - 72.f, 34.f);
 	Ink.Write(TEXT("Back"), Middle + Wide * 0.5f - 30.f, H - 65.f, Text(EInkFace::Regular, 20.f, Fog));
 }
 
@@ -796,7 +876,7 @@ void FKaijuMenu::DrawPadLost(FKaijuInk& Ink)
 	const int32 Who = Owner.GetPads().GetMissing();
 	Shade(Ink, 1300.f, 0.85f);
 	DrawHeading(Ink, TEXT("CONTROLLER LOST"), Margin, H * 0.5f - 190.f);
-	Ink.Write(Who == 1 ? TEXT("Player two's controller is gone.") : Who == 0 ? TEXT("The controller is gone.") : TEXT("The controller is back."), Margin, H * 0.5f - 120.f, Text(EInkFace::Bold, 44.f, Paper));
+	Ink.Write(Who == 1 ? TEXT("Player two's controller is gone.") : Who == 0 ? TEXT("The controller is gone.") : TEXT("Ready again."), Margin, H * 0.5f - 120.f, Text(EInkFace::Bold, 44.f, Paper));
 	Ink.Write(Who == 1 ? TEXT("Connect it again, or press a button on another one.") : Who == 0 ? TEXT("Connect it again, or go on with keyboard and mouse.") : TEXT("Go on when everyone is ready."), Margin, H * 0.5f - 70.f, Text(EInkFace::Light, 27.f, Fog));
 	DrawItems(Ink, Margin, H * 0.5f + 40.f, 520.f, 66.f);
 	DrawPrompts(Ink, Margin);

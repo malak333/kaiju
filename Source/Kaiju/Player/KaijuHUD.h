@@ -7,6 +7,7 @@
 class AMonsterCharacter;
 class FKaijuInk;
 class UKaijuMatchSubsystem;
+enum class EMoveNews : uint8;
 struct FFallDanger;
 
 /** What one player needs in a fight, on that player's part of the screen. What everyone shares is drawn by FMatchOverlay. */
@@ -18,6 +19,9 @@ class KAIJU_API AKaijuHUD : public AHUD
 public:
 	virtual void BeginPlay() override;
 	virtual void DrawHUD() override;
+
+	/** A few words about a button that was just pressed. They stay for a moment. */
+	void Note(EKaijuControl Button, const TCHAR* Words, const FLinearColor& Color);
 
 	/** The numbers behind the fight, for tuning. The console command KaijuDebug turns them on. */
 	bool bShowNumbers = false;
@@ -38,9 +42,15 @@ private:
 	void DrawUltimate(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y, float Wide, float Dt);
 	void DrawGears(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y) const;
 	void DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float Dt);
-	void DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival) const;
+	void DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival, float Dt);
+	/** Buildings hide it from this player. */
+	bool IsCovered(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival) const;
 	void DrawDanger(FKaijuInk& Ink, const AMonsterCharacter& Mine);
 	void DrawHint(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt);
+	/** A button that does nothing says why, or it would seem broken. */
+	void Explain(EMonsterMove Button, EMoveNews What);
+	/** A button and a few words, low in the middle */
+	void DrawWords(FKaijuInk& Ink, EKaijuControl Control, const TCHAR* Words, const FLinearColor& Color, float Seen, float Grown) const;
 	void DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const;
 	void DrawNumbers(const AMonsterCharacter& Mine);
 	void Write(const FString& Text, float X, float Y);
@@ -55,5 +65,12 @@ private:
 	float ReadyFor = 0.f;
 	bool bReadyTold = false;
 	float HintSeen = 0.f;
+	/** 0 to 1: how much the mark over a hidden rival shows */
+	float Covered = 0.f;
+	const TCHAR* NoteWords = TEXT("");
+	EKaijuControl NoteButton = EKaijuControl::Light;
+	FLinearColor NoteColor = FLinearColor::White;
+	/** Seconds since the note came up */
+	float NoteAge = 10.f;
 	FString LastHit;
 };

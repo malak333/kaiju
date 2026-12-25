@@ -204,7 +204,7 @@ void AKaijuBotController::LookAtCity(const AMonsterCharacter& Mine, const AMonst
 		return;
 	}
 	const UMonsterData& Data = *Mine.GetData();
-	const FFallDanger Danger = KaijuFalls::DangerAt(*GetWorld(), Sight.Me.At, Data.Radius + 3.0, Data.Height);
+	const FFallDanger Danger = KaijuFalls::DangerAt(*GetWorld(), Sight.Me.At, Data.Radius + 3.0, Data.Height, &Mine);
 	const bool bNoticed = Danger && Danger.Building->GetFall().Time > Skill.Reaction;
 	Sight.DangerId = bNoticed ? Danger.Building->GetUniqueID() : 0;
 	Sight.DangerIn = Danger.TimeLeft;

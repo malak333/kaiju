@@ -54,20 +54,23 @@ void FKaijuPads::Hear(FInputDeviceId Device, const FKey& Key, bool bStrong)
 	}
 	const bool bPad = Key.IsGamepadKey();
 	const int32 Player = PlayerOf(Device, Key);
-	if (Player == 0 && (bJoining || Missing == 1) && (bPad || Key == EKeys::Mouse2D))
-	{
-		// Whose it is gets decided in Join. A mouse that was only touched decides nothing.
-		if (bPad)
-		{
-			Known.AddUnique(Device);
-		}
-		return;
-	}
-	InHand[Player] = bPad ? TypeOf(Device) : EKaijuDevice::Keyboard;
 	if (bPad)
 	{
 		Known.AddUnique(Device);
 	}
+	if (Player == 0 && (bJoining || GetMissing() == 1) && (bPad || Key == EKeys::Mouse2D))
+	{
+		// Whose it is gets decided in Join. A mouse that was only touched decides nothing.
+		return;
+	}
+	InHand[Player] = bPad ? TypeOf(Device) : EKaijuDevice::Keyboard;
+	if (Key == EKeys::Mouse2D)
+	{
+		// It changes the names of the buttons, but it may just have been touched.
+		return;
+	}
+	// Whatever was lost, this player holds something again.
+	bGone[Player] = false;
 	if (Player == 0)
 	{
 		First = bPad ? Device : INPUTDEVICEID_NONE;
@@ -108,7 +111,7 @@ void FKaijuPads::ForgetSecond()
 		Give(Second, 0);
 		Second = INPUTDEVICEID_NONE;
 	}
-	Missing = INDEX_NONE;
+	bGone[1] = false;
 }
 
 void FKaijuPads::Give(FInputDeviceId Device, int32 Player) const
@@ -169,11 +172,16 @@ void FKaijuPads::OnConnection(EInputDeviceConnectionState State, FPlatformUserId
 		{
 			// The engine hands every controller it finds to the first player.
 			Give(Device, 1);
-			Missing = Missing == 1 ? INDEX_NONE : Missing;
+			bGone[1] = false;
 		}
 		else if (Device == First)
 		{
-			Missing = Missing == 0 ? INDEX_NONE : Missing;
+			bGone[0] = false;
+		}
+		else if (bGone[1])
+		{
+			// Plugged in somewhere else it is another controller, so ask once more whose it is.
+			bGoesOn = false;
 		}
 	}
 	else if (State == EInputDeviceConnectionState::Disconnected)
@@ -183,11 +191,12 @@ void FKaijuPads::OnConnection(EInputDeviceConnectionState State, FPlatformUserId
 		Known.Remove(Device);
 		if (Device == Second)
 		{
-			Missing = 1;
+			bGone[1] = true;
+			bGoesOn = false;
 		}
 		else if (Device == First)
 		{
-			Missing = 0;
+			bGone[0] = true;
 		}
 	}
 }

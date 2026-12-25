@@ -241,6 +241,11 @@ void ADestructibleBuilding::BreakWindows(double Share)
 	}
 }
 
+bool ADestructibleBuilding::IsDoneWith(const AActor& Who) const
+{
+	return Met.ContainsByPredicate([&Who](const TWeakObjectPtr<AActor>& One) { return One.Get() == &Who; });
+}
+
 bool ADestructibleBuilding::TopIsBetween(const FVector& From, const FVector& To) const
 {
 	if (!Top || !Top->GetStaticMesh())

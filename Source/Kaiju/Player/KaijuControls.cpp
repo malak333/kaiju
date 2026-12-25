@@ -30,7 +30,7 @@ const FKaijuMoveText& KaijuControls::TextOf(EMonsterKind Kind, EMonsterMove Move
 		{ TEXT("Stone jabs"), TEXT("Two slow punches. The second one shoves.") },
 		{ TEXT("Wrecking arm"), TEXT("A wide swing that launches. Hold to put more into it.") },
 		{ TEXT("Brace"), TEXT("Hold: nothing from the front can throw him, but he can't move.") },
-		{ TEXT("Hurl"), TEXT("Lifts a rival and throws her where you push the stick.") },
+		{ TEXT("Hurl"), TEXT("Lifts a rival and throws her the way you steer.") },
 		{ TEXT("Avalanche"), TEXT("Curls up and rolls through anything weak. Hard to steer.") },
 		{ TEXT("Rebuild"), TEXT("Eats a pile of rubble to heal. Any hit interrupts it.") },
 		{ TEXT("Landslide"), TEXT("Damaged buildings around him fall away from him.") }

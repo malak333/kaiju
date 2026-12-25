@@ -33,6 +33,7 @@
 #include "Misc/Paths.h"
 #include "Player/KaijuControls.h"
 #include "Player/KaijuHUD.h"
+#include "Player/KaijuInk.h"
 #include "Player/KaijuViewport.h"
 #include "UnrealClient.h"
 
@@ -44,6 +45,8 @@ namespace
 	constexpr float StickYaw = 140.f;
 	constexpr float StickPitch = 80.f;
 	constexpr float MouseTurn = 0.07f;
+	/** Seconds. A mouse is at rest while its player still looks where it pointed the view, so the lock-on waits longer for it. */
+	constexpr double MouseStays = 1.5;
 }
 
 AKaijuPlayerController::AKaijuPlayerController()
@@ -191,8 +194,8 @@ bool AKaijuPlayerController::IsLockedOn() const
 		return *bWantsLock;
 	}
 	// Nobody steers the view of a player who only watches.
-	UKaijuViewport* Screen = UKaijuViewport::Of(this);
-	return !GetPawn() || (IsInMatch() && Screen && Screen->GetPads().DeviceOf(GetIndex()) != EKaijuDevice::Keyboard);
+	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
+	return !GetPawn() || (IsInMatch() && Session && Session->bLockOn[GetIndex()]);
 }
 
 void AKaijuPlayerController::PlayerTick(float DeltaTime)
@@ -303,6 +306,7 @@ void AKaijuPlayerController::OnLookMouse(const FInputActionValue& Value)
 	if (!Mouse.IsNearlyZero())
 	{
 		Turn(Mouse.X * MouseTurn, Mouse.Y * MouseTurn);
+		Untouched = -MouseStays;
 	}
 }
 
@@ -339,6 +343,16 @@ void AKaijuPlayerController::OnLockOn()
 {
 	bWantsLock = !IsLockedOn();
 	Untouched = 100.0;
+	UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
+	if (Session && IsInMatch())
+	{
+		Session->bLockOn[GetIndex()] = *bWantsLock;
+	}
+	if (AKaijuHUD* Mine = Cast<AKaijuHUD>(MyHUD))
+	{
+		// A thumb presses the stick by accident sooner or later, and should learn what changed.
+		Mine->Note(EKaijuControl::LockOn, *bWantsLock ? TEXT("Keeps the rival in view") : TEXT("Free view"), KaijuPaint::Paper);
+	}
 }
 
 void AKaijuPlayerController::OnPause()
@@ -348,7 +362,7 @@ void AKaijuPlayerController::OnPause()
 	const bool bOver = Match && Match->GetMatch().Phase >= EMatchPhase::Over;
 	if (Screen && !bOver)
 	{
-		Screen->GetMenu().Open(EMenuPage::Pause);
+		Screen->GetMenu().Open(EMenuPage::Pause, GetIndex());
 	}
 }
 
@@ -508,10 +522,7 @@ void AKaijuPlayerController::KaijuHold(FName Key)
 
 void AKaijuPlayerController::KaijuLetGo(FName Key)
 {
-	if (UKaijuViewport* Screen = UKaijuViewport::Of(this))
-	{
-		Screen->Simulate(FKey(Key), IE_Released);
-	}
+	KaijuPadLetGo(0, Key);
 }
 
 void AKaijuPlayerController::KaijuClick(float X, float Y)
@@ -550,6 +561,22 @@ void AKaijuPlayerController::KaijuPadTap(int32 Pad, FName Key)
 				Screen->Simulate(FKey(Key), IE_Released, Pad);
 			}
 		});
+	}
+}
+
+void AKaijuPlayerController::KaijuPadLetGo(int32 Pad, FName Key)
+{
+	if (UKaijuViewport* Screen = UKaijuViewport::Of(this))
+	{
+		Screen->Simulate(FKey(Key), IE_Released, Pad);
+	}
+}
+
+void AKaijuPlayerController::KaijuPadCable(int32 Pad, int32 In)
+{
+	if (UKaijuViewport* Screen = UKaijuViewport::Of(this))
+	{
+		Screen->SimulateCable(In != 0, Pad);
 	}
 }
 

@@ -88,15 +88,22 @@ void AKaijuGameMode::StartPlay()
 	{
 		Screen->ApplySettings();
 	}
-	if (Start == EKaijuStart::Fight)
+	if (Start == EKaijuStart::Fight && !(Screen && NeedsSecond(*Screen)))
 	{
 		StartFight();
 	}
 	else if (Start != EKaijuStart::FreePlay && Screen)
 	{
 		Match->Halt(true);
-		Screen->GetMenu().Open(Start == EKaijuStart::Title ? EMenuPage::Title : EMenuPage::Choose);
+		Screen->GetMenu().Open(Start == EKaijuStart::Title ? EMenuPage::Title : Start == EKaijuStart::Fight ? EMenuPage::Join : EMenuPage::Choose);
 	}
+}
+
+bool AKaijuGameMode::NeedsSecond(UKaijuViewport& Screen) const
+{
+	const UKaijuSession& Session = *GetGameInstance()->GetSubsystem<UKaijuSession>();
+	// Straight into a fight of two, nobody has said yet which controller is whose. In pictures and tests nobody could.
+	return !Session.AreBots() && Session.GetChoice().Opponent == EKaijuOpponent::SecondPlayer && !Screen.GetPads().HasSecond() && !FApp::IsUnattended();
 }
 
 void AKaijuGameMode::StartFight()
@@ -152,6 +159,11 @@ void AKaijuGameMode::StartFight()
 		else
 		{
 			AKaijuBotController::Take(*Other, Choice.Level, (int32)(FPlatformTime::Cycles64() & 0xffff));
+			if (Screen)
+			{
+				// Every controller is the first player's again.
+				Screen->GetPads().ForgetSecond();
+			}
 		}
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)

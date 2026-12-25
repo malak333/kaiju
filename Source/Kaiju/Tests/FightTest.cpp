@@ -101,6 +101,8 @@ bool FKaijuShoveTest::RunTest(const FString&)
 	if (!Arena.Start(*this)) { return false; }
 	AMonsterCharacter* Fenrir = Arena.Add(EMonsterKind::Fenrir);
 	AMonsterCharacter* Golem = Arena.Add(EMonsterKind::Golem, FVector(32, 0, 0));
+	// Face to face: his back is weak.
+	Golem->GetMonsterMovement()->SetHeading(180.0);
 	const FVector From = Golem->GetFeet();
 	bool bFlew = false;
 	Fenrir->GetMonsterMovement()->Press(EStrikeClass::Heavy);

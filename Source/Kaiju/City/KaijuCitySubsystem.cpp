@@ -365,7 +365,7 @@ void UKaijuCitySubsystem::StrikeBuildings(AMonsterCharacter& Attacker, const FMo
 	const FVector2D From = FlatFeet(Attacker);
 	const double Facing = Movement.GetMoveState().Yaw;
 	const FVector2D Forward(FRotator(0.0, Facing, 0.0).Vector());
-	const double Arc = FMath::Min(Strike.HalfArc, Data->StrikeArc);
+	const double Arc = Strike.bAllAround ? 180.0 : FMath::Min(Strike.HalfArc, Data->StrikeArc);
 	const double Mass = Attacker.GetData()->Mass;
 	const double Low = Attacker.GetFeet().Z / Kaiju::Metre;
 	for (int32 I = 0; I < Buildings.Num(); ++I)
@@ -382,7 +382,7 @@ void UKaijuCitySubsystem::StrikeBuildings(AMonsterCharacter& Attacker, const FMo
 			continue;
 		}
 		FBuildingHit Blow;
-		Blow.Direction = ((Building->Footprint.Center - From).GetSafeNormal() + Forward * 1.5).GetSafeNormal();
+		Blow.Direction = KaijuRules::WayOf((Building->Footprint.Center - From).GetSafeNormal() + Forward * (Strike.bAllAround ? 0.0 : 1.5));
 		Blow.Damage = Strike.DamageAt(FMath::Max(Movement.GetFight().RunGear, Movement.GetMoveState().Gear));
 		Blow.Push = KaijuRules::LaunchSpeed(FMath::Max(Speed, (double)Data->LightPush), Mass, 1.0);
 		Blow.Height = FMath::Max(0.0, Low - Building->GetGround()) + Attacker.GetData()->Height * 0.6;

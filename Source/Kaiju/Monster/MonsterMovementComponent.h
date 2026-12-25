@@ -5,9 +5,10 @@
 #include "Rules/MoveRules.h"
 #include "MonsterMovementComponent.generated.h"
 
-class UMonsterData;
-
 class ADestructibleBuilding;
+class AMonsterCharacter;
+class ARubblePile;
+class UMonsterData;
 
 /** A monster ran or was thrown into something solid. */
 struct FMonsterCrash
@@ -23,6 +24,7 @@ struct FMonsterCrash
 	bool bThrough = false;
 };
 DECLARE_MULTICAST_DELEGATE_OneParam(FMonsterCrashed, const FMonsterCrash&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FMonsterMoveTold, EMonsterMove, EMoveNews);
 
 /**
  * Unreal's character movement, with KaijuRules::StepMove deciding speed and heading on the ground and FMonsterFight deciding
@@ -50,13 +52,29 @@ public:
 	/** m/s along its heading */
 	double GetForwardSpeed() const;
 
+	/** A short tap on the light or the heavy button */
 	void Press(EStrikeClass Class);
 	/** A button goes down, and comes up again. */
 	void PressMove(EMonsterMove Move);
 	void ReleaseMove(EMonsterMove Move);
-	/** Nothing moves it and nothing it is told counts, before a fight and after it. */
-	void SetHalted(bool bInHalted) { bHalted = bInHalted; }
+	/** Nobody is at the buttons any more. */
+	void ReleaseAll() { Fight.ReleaseAll(); }
+	/** Nothing moves it and nothing it is told counts, before a fight and after it. It drops whatever it was doing. */
+	void SetHalted(bool bInHalted);
 	bool IsHalted() const { return bHalted; }
+
+	/** Whom it has in its grip, and in whose grip it is */
+	AMonsterCharacter* GetRival() const { return Rival.Get(); }
+	AMonsterCharacter* GetHolder() const { return Holder.Get(); }
+	/** The rubble it is rebuilding from, or was last */
+	const ARubblePile* GetPile() const { return Pile.Get(); }
+	/** Seconds left of Unchained, 0 when it isn't */
+	double GetUnchained() const { return Fight.Unchained; }
+	/** Curled up and on its way */
+	bool IsRolling() const { return Fight.bHolding && Fight.Doing(FightStats, EMoveKind::Roll); }
+	/** In the air by its own strength */
+	bool IsLeaping() const;
+	bool IsDragged() const;
 	void Fall();
 	void Rise() { Fight.Rise(FightStats); }
 	/** Seconds this monster has lived, not counting its hit pauses. */
@@ -66,17 +84,39 @@ public:
 	void PushOut(const FVector2D& Out);
 	void ScaleSpeed(double Share) { Velocity *= Share; }
 	void TakeHit(const FStrikeOutcome& Outcome);
+	/** Ran into something that didn't give way: thrown back, and open. Metres per second. */
+	void Rebound(double Seconds, const FVector& Speed);
+
+	/** Takes a rival into its grip. */
+	void Catch(AMonsterCharacter& Victim);
+	/** Lets go without a throw. The one who struggled free leaves it open for a moment. */
+	void LoseGrip(double Open);
+	void BeHeldBy(AMonsterCharacter& NewHolder, double Seconds);
+	/** Out of the grip, and able to move */
+	void BeLetGo();
+	bool TakeThrows() { const bool bWas = Fight.bThrows; Fight.bThrows = false; return bWas; }
+	/** How far it is from where its holder wants it, in metres. A building can keep it back. */
+	double GetTornFrom() const;
+	/** On which side it hangs in a rival's jaws: 1 is right, -1 left */
+	double GetHeldSide() const { return HeldSide; }
+	void EndHold() { Fight.EndHold(); }
+	/** Where the stick points, or straight ahead */
+	FVector2D GetAim() const;
 
 	/** True once for every step in which a blow was landing. */
 	bool TakeStriking() { const bool bWas = Fight.bStriking; Fight.bStriking = false; return bWas; }
 	bool TakeWave() { const bool bWas = Fight.bWave; Fight.bWave = false; return bWas; }
 	/** Remembers a victim. False if this strike already hit it. */
 	bool MarkStruck(uint32 Id);
+	/** This move found its rival, so it doesn't count as a miss. */
+	void MarkConnected() { Fight.bConnected = true; }
 
 	/** A building fell on it. False if it is still protected from the last one. */
 	bool Pin(const FVector2D& Way);
 
 	FMonsterCrashed OnCrash;
+	/** Everything there is to say about its moves, refusals included */
+	FMonsterMoveTold OnMove;
 
 	virtual float GetMaxSpeed() const override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
@@ -94,12 +134,15 @@ private:
 	FMonsterMoveStats Stats;
 	FMonsterMoveState State;
 	bool IsThrown() const { return Fight.State == EMonsterState::Launched || Fight.State == EMonsterState::Shoved; }
+	/** Nobody else may stop it now: it flies from a hit, from its own leap, or hangs in a grip. */
+	bool IsSwept() const { return IsThrown() || IsLeaping() || Fight.State == EMonsterState::Held; }
 
 	FMonsterFightStats FightStats;
 	FMonsterFight Fight;
 	bool bSprint = false;
 	bool bHalted = false;
 	double Lived = 0.0;
+	void LoseGears();
 	/** Looks where this step leads and breaks through whatever gives way, before the engine stops the monster at the wall. */
 	void BreakThrough(double Dt);
 	void StopIgnoringLeftBuildings();
@@ -110,4 +153,42 @@ private:
 	TArray<TWeakObjectPtr<ADestructibleBuilding>> Inside;
 	/** A strong wall ended this step. */
 	bool bStoppedDead = false;
+
+	// What the moves do to its movement, in MonsterMoves.cpp.
+	FFightSenses Sense() const;
+	void TellNews();
+	/** Does what the fight just decided: takes off, starts to roll, heals. */
+	void ActOnFight(double Dt);
+	void Leap(const FVector& Speed);
+	void Hop(const FMonsterSpecial& Special);
+	void FindWall(const FMonsterSpecial& Special);
+	void KickOff(const FMonsterSpecial& Special);
+	void Pounce(const FMonsterSpecial& Special);
+	ARubblePile* NearestPile(const FMonsterSpecial& Special) const;
+	void Rebuild(const FMonsterSpecial& Special);
+	/** What a move leaves of its speed and turning */
+	void LimitInput(FMonsterMoveInput& Input) const;
+	void DropFromGrip();
+	/** Where its holder wants it, in metres */
+	FVector HeldAt() const;
+	double HeldYaw() const;
+	/** Speed that a body inside a building keeps until it is out, and the way out for one that stopped in there. */
+	void LeaveBuildings();
+	void PartFromMonsters();
+
+	TWeakObjectPtr<AMonsterCharacter> Rival;
+	TWeakObjectPtr<AMonsterCharacter> Holder;
+	/** Whoever it held or was held by. They pass through each other until they are apart. */
+	TArray<TWeakObjectPtr<AMonsterCharacter>> Parting;
+	/** Where it was when it was grabbed, seen from its holder, in metres, and on which side it is dragged */
+	FVector HeldFrom = FVector::ZeroVector;
+	double HeldSide = 1.0;
+	/** Speed when the move began, and speed to run on with after a hop. Below 0 there is none. */
+	double RunIn = 0.0;
+	double RunOn = -1.0;
+	bool bWall = false;
+	FVector WallPoint = FVector::ZeroVector;
+	FVector2D WallNormal = FVector2D(1.0, 0.0);
+	TWeakObjectPtr<ADestructibleBuilding> Wall;
+	TWeakObjectPtr<ARubblePile> Pile;
 };

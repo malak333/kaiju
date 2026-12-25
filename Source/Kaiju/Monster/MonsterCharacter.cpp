@@ -103,6 +103,7 @@ void AMonsterCharacter::UnPossessed()
 {
 	Super::UnPossessed();
 	GetMonsterMovement()->SetSprint(false);
+	GetMonsterMovement()->ReleaseAll();
 }
 
 void AMonsterCharacter::FellOutOfWorld(const UDamageType& DamageType)

@@ -12,12 +12,59 @@ namespace
 	/** Nobody slides forever. */
 	constexpr double LongestSlide = 2.5;
 	constexpr double ShoveEnds = 1.0;
+	/** Seconds that a tapped button still holds a move, and how slow a roll may get before it is over. */
+	constexpr double ShortestBrace = 0.1;
+	constexpr double ShortestDrag = 0.35;
+	constexpr double ShortestRoll = 0.6;
+	constexpr double SlowestRoll = 7.0;
+	/** A boulder that comes back hits the same rival again after this long. */
+	constexpr double RollsAgain = 1.5;
+	/** A blow from further round than this comes from behind, in degrees off straight ahead. */
+	constexpr double FromBehind = 120.0;
+	/** A Pounce pins whoever weighs up to this many times as much. */
+	constexpr double PinsUpTo = 1.5;
+	/** Damage that goes by speed is at its lowest at this share of full speed. */
+	constexpr double SlowestShare = 0.35;
+}
+
+double FMonsterStrike::DamageAt(int32 Gear, double AtSpeed) const
+{
+	if (FullSpeed <= 0.f)
+	{
+		return DamageAt(Gear);
+	}
+	const double Share = FMath::Clamp((AtSpeed / FullSpeed - SlowestShare) / (1.0 - SlowestShare), 0.0, 1.0);
+	return FMath::Lerp((double)Damage[0], (double)Damage.Last(), Share);
+}
+
+TConstArrayView<FMonsterStrike> FMonsterFightStats::Strikes(EMonsterMove Move) const
+{
+	const FMonsterSpecial* One = Special(Move);
+	return One ? MakeArrayView(&One->Strike, 1) : Move == EMonsterMove::Light ? MakeArrayView(Light) : MakeArrayView(Heavy);
+}
+
+const FMonsterSpecial* FMonsterFightStats::Special(EMonsterMove Move) const
+{
+	switch (Move)
+	{
+	case EMonsterMove::Guard: return &Guard;
+	case EMonsterMove::Grab: return &Grab;
+	case EMonsterMove::Travel: return &Travel;
+	case EMonsterMove::Signature: return &Signature;
+	case EMonsterMove::Ultimate: return &Ultimate;
+	default: return nullptr;
+	}
 }
 
 const FMonsterStrike* FMonsterFight::Strike(const FMonsterFightStats& Stats) const
 {
-	const TArray<FMonsterStrike>& Strikes = Stats.Strikes(Attack);
-	return State == EMonsterState::Attacking && Strikes.IsValidIndex(StrikeIndex) ? &Strikes[StrikeIndex] : nullptr;
+	const TConstArrayView<FMonsterStrike> Strikes = Stats.Strikes(Move);
+	return IsBusy() && Strikes.IsValidIndex(StrikeIndex) ? &Strikes[StrikeIndex] : nullptr;
+}
+
+const FMonsterSpecial* FMonsterFight::Doing(const FMonsterFightStats& Stats, EMoveKind Kind) const
+{
+	return IsBusy() && Stats.KindOf(Move) == Kind ? Stats.Special(Move) : nullptr;
 }
 
 FFighter FMonsterFight::Snapshot(const FMonsterFightStats& Stats, double Mass, int32 Gear) const
@@ -27,29 +74,66 @@ FFighter FMonsterFight::Snapshot(const FMonsterFightStats& Stats, double Mass, i
 	Fighter.State = State;
 	Fighter.Attack = Attack;
 	Fighter.bSafe = SafeTime > 0.0;
+	Fighter.bPinSafe = CrushSafeTime > 0.0;
+	Fighter.bStaggerSafe = StaggerSafeTime > 0.0;
+	Fighter.WeakBack = Stats.WeakBack;
+	Fighter.Brace = Stats.Brace;
 	Fighter.Gear = Gear;
 	if (const FMonsterStrike* Current = Strike(Stats))
 	{
+		const FMonsterSpecial* Hop = Doing(Stats, EMoveKind::Sidestep);
 		Fighter.Gear = FMath::Max(Gear, RunGear);
-		Fighter.bCommitted = StrikeTime < Current->WindUp + Current->Active;
+		Fighter.bCommitted = (!Stats.Special(Move) || Current->bArmoured) && StrikeTime < Current->WindUp + Current->Active + (bHolding ? 0.001 : 0.0);
+		Fighter.bBraced = Doing(Stats, EMoveKind::Brace) && bHolding;
+		Fighter.bGone = Hop && bHolding && HoldTime < Hop->Lasts;
+		Fighter.Might = Fighter.Force = 1.0 + Current->ChargeBonus * Charge;
 	}
 	return Fighter;
 }
 
-void FMonsterFight::Press(EStrikeClass Class, double Speed, int32 Gear)
+bool FMonsterFight::MayStart(const FMonsterFightStats& Stats, EMonsterMove Button) const
 {
-	if (State == EMonsterState::Free && Pause <= 0.0)
+	if (Pause > 0.0)
 	{
-		Begin(Class, 0, 0.0, Speed, Gear);
-		return;
+		return false;
 	}
-	if (State == EMonsterState::Pinned)
+	// Out of a brace anything starts at once, and out of the end of a light blow the feet can still save it.
+	const FMonsterStrike* Current = Strike(Stats);
+	const bool bOpensBrace = Button != Move && Doing(Stats, EMoveKind::Brace) && bHolding;
+	const bool bSavesItself = Button == EMonsterMove::Guard && Current && Move == EMonsterMove::Light && !bStriking && StrikeTime >= Current->WindUp + Current->Active;
+	return State == EMonsterState::Free || bOpensBrace || bSavesItself;
+}
+
+void FMonsterFight::Press(const FMonsterFightStats& Stats, EMonsterMove Button, const FFightSenses& Now)
+{
+	Down |= 1u << (int32)Button;
+	if (State == EMonsterState::Pinned || State == EMonsterState::Held)
 	{
 		++Mashed;
 		return;
 	}
-	Waiting = Class;
+	if (Button == Move && Doing(Stats, EMoveKind::Roll))
+	{
+		bStop |= bHolding;
+		return;
+	}
+	if (Cooldowns[(int32)Button] > PressMemory)
+	{
+		News.Emplace(Button, EMoveNews::TooSoon);
+		return;
+	}
+	if (MayStart(Stats, Button) && Cooldowns[(int32)Button] <= 0.0)
+	{
+		Try(Stats, Button, Now);
+		return;
+	}
+	Waiting = Button;
 	WaitingFor = 0.0;
+}
+
+void FMonsterFight::Release(EMonsterMove Button)
+{
+	Down &= ~(1u << (int32)Button);
 }
 
 double FMonsterFight::SpendPause(double Dt)
@@ -59,15 +143,72 @@ double FMonsterFight::SpendPause(double Dt)
 	return Dt - Spent;
 }
 
-void FMonsterFight::Begin(EStrikeClass Class, int32 Index, double Time, double Speed, int32 Gear)
+TOptional<EMoveNews> FMonsterFight::Refuses(const FMonsterFightStats& Stats, EMonsterMove Wanted, const FFightSenses& Now) const
 {
-	State = EMonsterState::Attacking;
-	Attack = Class;
+	if (Wanted == EMonsterMove::Ultimate && Now.Ultimate < 1.0)
+	{
+		return EMoveNews::NeedsMeter;
+	}
+	if (Stats.KindOf(Wanted) == EMoveKind::Rebuild && !(Now.bPile && Now.bWounded))
+	{
+		return Now.bPile ? EMoveNews::NeedsWounds : EMoveNews::NeedsRubble;
+	}
+	return {};
+}
+
+void FMonsterFight::Try(const FMonsterFightStats& Stats, EMonsterMove Wanted, const FFightSenses& Now)
+{
+	if (const TOptional<EMoveNews> Why = Refuses(Stats, Wanted, Now))
+	{
+		News.Emplace(Wanted, Why.GetValue());
+		Waiting.Reset();
+		return;
+	}
+	if (IsBusy())
+	{
+		DropMove(&Stats);
+	}
+	Begin(Stats, Wanted, 0, 0.0, Now);
+}
+
+void FMonsterFight::Begin(const FMonsterFightStats& Stats, EMonsterMove Wanted, int32 Index, double Time, const FFightSenses& Now)
+{
+	Move = Wanted;
+	Attack = Move == EMonsterMove::Light ? EStrikeClass::Light : EStrikeClass::Heavy;
 	StrikeIndex = Index;
 	StrikeTime = Time;
-	RunSpeed = Speed;
-	RunGear = Gear;
+	bHolding = bHeld = bStop = bConnected = false;
+	HoldTime = Charge = 0.0;
+	RunSpeed = Now.Speed;
+	RunGear = Now.Gear;
 	Struck.Reset();
+	Waiting.Reset();
+	bBegins = true;
+	bGoes = bThrows = false;
+	switch (Stats.KindOf(Move))
+	{
+	case EMoveKind::Brace:
+	case EMoveKind::Sidestep:
+	case EMoveKind::WallKick:
+	case EMoveKind::Rebuild:
+	case EMoveKind::Unchained:
+		State = EMonsterState::Acting;
+		break;
+	default:
+		State = EMonsterState::Attacking;
+		break;
+	}
+	Tell(EMoveNews::Begins);
+}
+
+void FMonsterFight::DropMove(const FMonsterFightStats* Stats)
+{
+	const FMonsterSpecial* Special = Stats && IsBusy() ? Stats->Special(Move) : nullptr;
+	if (Special)
+	{
+		Cooldowns[(int32)Move] = Special->Cooldown;
+	}
+	bHolding = bStriking = bWave = bBegins = bGoes = bThrows = false;
 	Waiting.Reset();
 }
 
@@ -75,12 +216,137 @@ void FMonsterFight::BeFree()
 {
 	State = EMonsterState::Free;
 	StateTime = 0.0;
+	bHolding = false;
 }
 
-void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32 Gear, bool bOnGround, double Dt)
+bool FMonsterFight::StaysHeld(const FMonsterFightStats& Stats, const FMonsterStrike& Current, const FFightSenses& Now) const
 {
-	SafeTime = FMath::Max(0.0, SafeTime - Dt);
-	CrushSafeTime = FMath::Max(0.0, CrushSafeTime - Dt);
+	const bool bButton = IsPressed(Move);
+	const bool bInTime = HoldTime < Current.Hold;
+	if (Current.ChargeBonus > 0.f)
+	{
+		return bButton && bInTime;
+	}
+	switch (Stats.KindOf(Move))
+	{
+	case EMoveKind::Brace:
+		// A tap still plants the feet for a moment.
+		return bButton || HoldTime < ShortestBrace;
+	case EMoveKind::Sidestep:
+	case EMoveKind::WallKick:
+	case EMoveKind::Pounce:
+		return !Now.bOnGround && bInTime && !bStop;
+	case EMoveKind::Drag:
+		return (bButton || HoldTime < ShortestDrag) && bInTime && !bStop;
+	case EMoveKind::Roll:
+		return bInTime && !bStop && (Now.Speed > SlowestRoll || HoldTime < ShortestRoll);
+	default:
+		return bInTime && !bStop;
+	}
+}
+
+void FMonsterFight::LetGo(const FMonsterFightStats& Stats, const FMonsterStrike& Current)
+{
+	bHolding = false;
+	Charge = Current.ChargeBonus > 0.f ? FMath::Clamp(HoldTime / Current.Hold, 0.0, 1.0) : 0.0;
+	const EMoveKind Kind = Stats.KindOf(Move);
+	if (Kind == EMoveKind::Hurl || Kind == EMoveKind::Drag)
+	{
+		bThrows = true;
+		Tell(EMoveNews::Throws);
+	}
+	else if (Kind == EMoveKind::Pounce && !bConnected)
+	{
+		Tell(EMoveNews::Misses);
+		Stagger(Stats.Special(Move)->OpenTime);
+	}
+}
+
+void FMonsterFight::AdvanceMove(const FMonsterFightStats& Stats, const FFightSenses& Now, double Dt)
+{
+	const FMonsterStrike* Current = Strike(Stats);
+	if (!Current)
+	{
+		BeFree();
+		return;
+	}
+	const EMoveKind Kind = Stats.KindOf(Move);
+	if (bHolding)
+	{
+		HoldTime += Dt;
+		// A boulder or a leap hits for as long as it is on its way, and a boulder that comes back hits again.
+		bStriking |= Kind == EMoveKind::Roll || (Kind == EMoveKind::Pounce && !bConnected);
+		if (Kind == EMoveKind::Roll && FMath::Fmod(HoldTime, RollsAgain) < Dt)
+		{
+			Struck.Reset();
+		}
+		if (StaysHeld(Stats, *Current, Now))
+		{
+			return;
+		}
+		LetGo(Stats, *Current);
+		Dt = 0.0;
+		if (!IsBusy())
+		{
+			return;
+		}
+	}
+
+	const double Before = StrikeTime;
+	StrikeTime += Dt;
+	RunSpeed = FMath::Max(RunSpeed, Now.Speed);
+	RunGear = FMath::Max(RunGear, Now.Gear);
+	const double Stop = Current->HoldsAt();
+	const bool bGrips = Kind == EMoveKind::Hurl || Kind == EMoveKind::Drag;
+	if (Current->Hold > 0.f && !bHeld && !bGrips && StrikeTime >= Stop)
+	{
+		bHeld = true;
+		HoldTime = StrikeTime - Stop;
+		if (Current->ChargeBonus <= 0.f || IsPressed(Move))
+		{
+			bHolding = true;
+			StrikeTime = Stop;
+		}
+	}
+
+	// Counts any part of the step that falls inside the blow, so it lands the same at every frame rate.
+	const bool bBlow = State == EMonsterState::Attacking && Before < Current->WindUp + Current->Active && StrikeTime >= Current->WindUp;
+	bStriking |= bBlow;
+	if (Before < Current->WindUp && StrikeTime >= Current->WindUp)
+	{
+		bGoes = true;
+		bWave |= Current->WaveRadius > 0.f;
+		Tell(EMoveNews::Goes);
+	}
+
+	const double Over = StrikeTime - Current->Length();
+	// On a very long step the blow has to be dealt before the strike may end.
+	if (Over < 0.0 || bStriking || bHolding)
+	{
+		return;
+	}
+	if (ChainWaits(Stats))
+	{
+		Begin(Stats, Move, StrikeIndex + 1, FMath::Min(Over, Stats.Strikes(Move)[StrikeIndex + 1].WindUp * 0.5), Now);
+		return;
+	}
+	Tell(EMoveNews::Ends);
+	const TOptional<EMonsterMove> Next = Waiting;
+	DropMove(&Stats);
+	Waiting = Next;
+	BeFree();
+}
+
+void FMonsterFight::Advance(const FMonsterFightStats& Stats, const FFightSenses& Now, double Dt)
+{
+	for (double* Timer : { &SafeTime, &CrushSafeTime, &GrabSafeTime, &StaggerSafeTime, &Unchained })
+	{
+		*Timer = FMath::Max(0.0, *Timer - Dt);
+	}
+	for (double& Timer : Cooldowns)
+	{
+		Timer = FMath::Max(0.0, Timer - Dt);
+	}
 	WaitingFor += Dt;
 	if (WaitingFor > PressMemory && !ChainWaits(Stats))
 	{
@@ -93,38 +359,12 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 		break;
 
 	case EMonsterState::Attacking:
-	{
-		const FMonsterStrike* Current = Strike(Stats);
-		if (!Current)
-		{
-			BeFree();
-			break;
-		}
-		const double Before = StrikeTime;
-		StrikeTime += Dt;
-		RunSpeed = FMath::Max(RunSpeed, Speed);
-		RunGear = FMath::Max(RunGear, Gear);
-		// Counts any part of the step that falls inside the blow, so it lands the same at every frame rate.
-		bStriking |= Before < Current->WindUp + Current->Active && StrikeTime >= Current->WindUp;
-		bWave |= Current->WaveRadius > 0.f && Before < Current->WindUp && StrikeTime >= Current->WindUp;
-
-		const double Over = StrikeTime - Current->Length();
-		// On a very long step the blow has to be dealt before the strike may end.
-		if (Over >= 0.0 && !bStriking)
-		{
-			if (ChainWaits(Stats))
-			{
-				Begin(Attack, StrikeIndex + 1, FMath::Min(Over, Stats.Strikes(Attack)[StrikeIndex + 1].WindUp * 0.5), Speed, Gear);
-			}
-			else
-			{
-				BeFree();
-			}
-		}
+	case EMonsterState::Acting:
+		AdvanceMove(Stats, Now, Dt);
 		break;
-	}
 
 	case EMonsterState::Flinching:
+	case EMonsterState::Staggered:
 		StateTime -= Dt;
 		if (StateTime <= 0.0)
 		{
@@ -134,17 +374,17 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 
 	case EMonsterState::Shoved:
 		StateTime -= Dt;
-		if (Speed <= ShoveEnds && StateTime <= 0.0)
+		if (Now.Speed <= ShoveEnds && StateTime <= 0.0)
 		{
 			BeFree();
 		}
 		break;
 
 	case EMonsterState::Launched:
-		if (bTouchedDown && bOnGround)
+		if (bTouchedDown && Now.bOnGround)
 		{
 			StateTime += Dt;
-			if (Speed <= Stats.StandUpSpeed || StateTime >= LongestSlide)
+			if (Now.Speed <= Stats.StandUpSpeed || StateTime >= LongestSlide)
 			{
 				State = EMonsterState::GettingUp;
 				StateTime = Stats.GetUpTime;
@@ -166,6 +406,15 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 		Waiting.Reset();
 		break;
 
+	case EMonsterState::Held:
+		StateTime -= Dt + Mashed * Stats.MashGain;
+		Mashed = 0;
+		if (StateTime <= 0.0)
+		{
+			BeLetGo(Stats);
+		}
+		break;
+
 	case EMonsterState::Pinned:
 		StateTime -= Dt + Mashed * Stats.MashGain;
 		Mashed = 0;
@@ -178,9 +427,14 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, double Speed, int32
 		break;
 	}
 
-	if (State == EMonsterState::Free && Waiting.IsSet())
+	if (Waiting.IsSet() && MayStart(Stats, Waiting.GetValue()) && Cooldowns[(int32)Waiting.GetValue()] <= 0.0)
 	{
-		Begin(Waiting.GetValue(), 0, 0.0, Speed, Gear);
+		Try(Stats, Waiting.GetValue(), Now);
+	}
+	else if (State == EMonsterState::Free && IsPressed(EMonsterMove::Guard) && Stats.Guard.Kind == EMoveKind::Brace)
+	{
+		// Still holding the button: he plants himself again.
+		Begin(Stats, EMonsterMove::Guard, 0, 0.0, Now);
 	}
 }
 
@@ -190,23 +444,77 @@ bool FMonsterFight::Pin(const FMonsterFightStats& Stats)
 	{
 		return false;
 	}
+	if (IsBusy())
+	{
+		Tell(EMoveNews::Interrupted);
+	}
+	DropMove(&Stats);
 	State = EMonsterState::Pinned;
 	StateTime = Stats.PinTime;
 	Mashed = 0;
-	bStriking = false;
-	bWave = false;
-	Waiting.Reset();
 	return true;
+}
+
+void FMonsterFight::Stagger(double Seconds)
+{
+	DropMove(nullptr);
+	State = EMonsterState::Staggered;
+	StateTime = Seconds;
+}
+
+bool FMonsterFight::CanBeGrabbed() const
+{
+	return !IsDown() && State != EMonsterState::Held && GrabSafeTime <= 0.0;
+}
+
+void FMonsterFight::BeHeld(double Seconds)
+{
+	if (IsBusy())
+	{
+		Tell(EMoveNews::Interrupted);
+	}
+	DropMove(nullptr);
+	State = EMonsterState::Held;
+	StateTime = Seconds;
+	Mashed = 0;
+}
+
+void FMonsterFight::BeLetGo(const FMonsterFightStats& Stats)
+{
+	GrabSafeTime = Stats.GrabSafeTime;
+	if (State == EMonsterState::Held)
+	{
+		BeFree();
+	}
+}
+
+void FMonsterFight::Catch(const FMonsterFightStats& Stats)
+{
+	StrikeTime = Strike(Stats)->HoldsAt();
+	HoldTime = 0.0;
+	bHolding = bHeld = bConnected = true;
+	bStriking = false;
+	Tell(EMoveNews::Grabs);
+}
+
+bool FMonsterFight::IsGripping(const FMonsterFightStats& Stats) const
+{
+	return bHolding && (Doing(Stats, EMoveKind::Hurl) || Doing(Stats, EMoveKind::Drag));
+}
+
+void FMonsterFight::LoseGrip(double Open)
+{
+	Tell(EMoveNews::LosesGrip);
+	Stagger(Open);
 }
 
 void FMonsterFight::Fall()
 {
+	DropMove(nullptr);
 	State = EMonsterState::Fallen;
 	StateTime = 0.0;
 	Pause = 0.0;
-	bStriking = false;
-	bWave = false;
-	Waiting.Reset();
+	Unchained = 0.0;
 }
 
 void FMonsterFight::Rise(const FMonsterFightStats& Stats)
@@ -219,47 +527,72 @@ void FMonsterFight::Rise(const FMonsterFightStats& Stats)
 	}
 }
 
+void FMonsterFight::Halt()
+{
+	DropMove(nullptr);
+	ReleaseAll();
+	Unchained = 0.0;
+	if (!IsDown())
+	{
+		BeFree();
+	}
+}
+
 bool FMonsterFight::ChainWaits(const FMonsterFightStats& Stats) const
 {
-	return State == EMonsterState::Attacking && Waiting == Attack && Stats.Strikes(Attack).IsValidIndex(StrikeIndex + 1);
+	return State == EMonsterState::Attacking && Waiting == Move && Stats.Strikes(Move).IsValidIndex(StrikeIndex + 1);
 }
 
 double FMonsterFight::Owed(const FMonsterFightStats& Stats) const
 {
-	if (State == EMonsterState::Flinching || State == EMonsterState::Shoved)
+	if (State == EMonsterState::Flinching || State == EMonsterState::Shoved || State == EMonsterState::Staggered)
 	{
 		return FMath::Max(0.0, StateTime);
 	}
 	const FMonsterStrike* Current = Strike(Stats);
-	return Current && StrikeTime >= Current->WindUp + Current->Active ? FMath::Max(0.0, Current->Length() - StrikeTime) : 0.0;
+	return Current && !bHolding && StrikeTime >= Current->WindUp + Current->Active ? FMath::Max(0.0, Current->Length() - StrikeTime) : 0.0;
 }
 
 void FMonsterFight::TakeHit(const FMonsterFightStats& Stats, const FStrikeOutcome& Outcome)
 {
+	if (Outcome.Reaction == EHitReaction::None || Outcome.bBraced || Outcome.bDodged)
+	{
+		return;
+	}
 	// Being hit while open must never set a monster free sooner than being left alone.
 	const double StillOpen = Owed(Stats);
+	const bool bWasOpen = State == EMonsterState::Staggered;
+	if (IsBusy())
+	{
+		Tell(EMoveNews::Interrupted);
+	}
+	DropMove(&Stats);
 	switch (Outcome.Reaction)
 	{
-	case EHitReaction::None:
-		return;
 	case EHitReaction::Flinch:
-		// A flinch doesn't stop a shove that is still going on.
-		State = State == EMonsterState::Shoved ? EMonsterState::Shoved : EMonsterState::Flinching;
+		// A flinch doesn't stop a shove or a stagger that is still going on.
+		State = State == EMonsterState::Shoved || bWasOpen ? State : EMonsterState::Flinching;
 		StateTime = FMath::Max(Outcome.FlinchTime, StillOpen);
 		break;
 	case EHitReaction::Shove:
-		State = EMonsterState::Shoved;
+		State = bWasOpen ? State : EMonsterState::Shoved;
 		StateTime = StillOpen;
 		break;
-	case EHitReaction::Launch:
+	case EHitReaction::Stagger:
+		State = EMonsterState::Staggered;
+		StateTime = FMath::Max(Outcome.FlinchTime, StillOpen);
+		StaggerSafeTime = StateTime + Stats.StaggerSafeTime;
+		break;
+	case EHitReaction::Pin:
+		State = EMonsterState::Free;
+		Pin(Stats);
+		break;
+	default:
 		State = EMonsterState::Launched;
 		StateTime = 0.0;
 		bTouchedDown = false;
 		break;
 	}
-	bStriking = false;
-	bWave = false;
-	Waiting.Reset();
 }
 
 namespace KaijuRules
@@ -268,34 +601,66 @@ namespace KaijuRules
 	{
 		const bool bHeavy = Attacker.Attack == EStrikeClass::Heavy;
 		FStrikeOutcome Outcome;
-		Outcome.Damage = Strike.DamageAt(Attacker.Gear);
+		if (Victim.bGone)
+		{
+			Outcome.bDodged = true;
+			return Outcome;
+		}
+		Outcome.Damage = Strike.DamageAt(Attacker.Gear, Speed) * Attacker.Might;
 		Outcome.Pause = HitPause(Outcome.Damage);
 		Outcome.bDropsGears = bHeavy;
 
-		// Someone already flying or getting up is hurt, but never juggled.
+		// Someone already flying or getting up is hurt, but never juggled. Someone in a rival's grip stays there.
 		if (Victim.State == EMonsterState::Launched || Victim.State == EMonsterState::GettingUp || Victim.State == EMonsterState::Pinned
-			|| Victim.State == EMonsterState::Fallen)
+			|| Victim.State == EMonsterState::Fallen || Victim.State == EMonsterState::Held)
 		{
 			return Outcome;
 		}
 
-		const double Launch = LaunchSpeed(Speed, Attacker.Mass, Victim.Mass);
+		double Launch = LaunchSpeed(Speed * Attacker.Force, Attacker.Mass, Victim.Mass);
 		const double Strength = LaunchSpeed(1.f, Attacker.Mass, Victim.Mass);
-		if (!bHeavy && Victim.State == EMonsterState::Attacking && Victim.bCommitted
-			&& (Victim.Attack == EStrikeClass::Heavy || Strength < BreaksLight))
+		const FVector Along(Direction.GetSafeNormal(), 0.0);
+		if (Victim.bBraced && FMath::Abs(Victim.OffFront) <= Victim.Brace.HalfArc)
+		{
+			Outcome.bBraced = true;
+			Outcome.bDropsGears = false;
+			Outcome.Damage *= bHeavy ? Victim.Brace.FromHeavy : Victim.Brace.FromLight;
+			if (bHeavy)
+			{
+				Outcome.Reaction = EHitReaction::Shove;
+				Outcome.Velocity = Along * FMath::Min(Launch * Victim.Brace.Shove, (double)Victim.Brace.Fastest);
+			}
+			if (bHeavy && Strike.RunningShare > 0.f)
+			{
+				Outcome.Backfire = Victim.Brace.OpenTime;
+				Outcome.BackfireVelocity = -Along * Victim.Brace.Rebound;
+			}
+			return Outcome;
+		}
+
+		const bool bTrips = Victim.WeakBack > 0.0 && Strike.bTripsFromBehind && FMath::Abs(Victim.OffFront) >= FromBehind;
+		const bool bPushesThrough = (Victim.State == EMonsterState::Attacking || Victim.State == EMonsterState::Acting) && Victim.bCommitted
+			&& (Victim.Attack == EStrikeClass::Heavy || Strength < BreaksLight);
+		if (!bHeavy && !bTrips && bPushesThrough)
 		{
 			return Outcome;
 		}
 
-		const FVector Along(Direction.GetSafeNormal(), 0.0);
-		const bool bLaunches = Strike.LaunchFromGear >= 0 && Attacker.Gear >= Strike.LaunchFromGear;
+		const bool bLaunches = bTrips || (Strike.LaunchFromGear >= 0 && Attacker.Gear >= Strike.LaunchFromGear);
+		Launch = bTrips ? FMath::Max(Launch, Victim.WeakBack) : Launch;
 		if (bLaunches && !Victim.bSafe)
 		{
 			const double Angle = FMath::DegreesToRadians(Strike.LaunchAngle);
 			Outcome.Reaction = EHitReaction::Launch;
 			Outcome.Velocity = (Along * FMath::Cos(Angle) + FVector::UpVector * FMath::Sin(Angle)) * Launch;
 		}
-		else if (bLaunches || Strike.bShoves)
+		else if (Strike.StaggerTime > 0.f && !Victim.bSafe && !(Victim.Mass <= Attacker.Mass * PinsUpTo ? Victim.bPinSafe : Victim.bStaggerSafe))
+		{
+			Outcome.Reaction = Victim.Mass <= Attacker.Mass * PinsUpTo ? EHitReaction::Pin : EHitReaction::Stagger;
+			Outcome.FlinchTime = Strike.StaggerTime;
+			Outcome.Velocity = Along * Launch;
+		}
+		else if (bLaunches || Strike.bShoves || Strike.StaggerTime > 0.f)
 		{
 			Outcome.Reaction = EHitReaction::Shove;
 			Outcome.Velocity = Along * (Victim.bSafe ? FMath::Min(Launch, SafePush) : Launch);
@@ -306,6 +671,21 @@ namespace KaijuRules
 			Outcome.FlinchTime = Strike.FlinchTime * Strength;
 		}
 		return Outcome;
+	}
+
+	double OffFront(double Facing, const FVector2D& To)
+	{
+		return To.IsNearlyZero() ? 0.0 : FMath::Abs(FMath::FindDeltaAngleDegrees(Facing, FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
+	}
+
+	double DragShare(const FMonsterSpecial& Special, double Mass, double RivalMass)
+	{
+		return 1.0 / (1.0 + Special.Drag * RivalMass / Mass);
+	}
+
+	double UltimateGain(const FMonsterFightStats& Stats, double Damage, bool bDealt)
+	{
+		return Damage * (bDealt ? 1.0 : (double)Stats.UltimateFromTaken) / FMath::Max(1.0, (double)Stats.UltimateNeeds);
 	}
 
 	bool Reaches(const FMonsterStrike& Strike, const FVector2D& ToVictim, double Facing, double VictimRadius)

@@ -10,6 +10,15 @@
 #include "Monster/MonsterData.h"
 #include "Rules/HitRules.h"
 
+namespace
+{
+	/** m/s, for a body in someone's hands or jaws */
+	constexpr double FastestSwing = 220.0;
+	/** Degrees per second that a body comes round in a grip, and in its own leap */
+	constexpr double SwingTurn = 300.0;
+	constexpr double LeapTurn = 900.0;
+}
+
 UMonsterMovementComponent::UMonsterMovementComponent()
 {
 	// Only scales the stick on its way in; StepMove decides the real acceleration.
@@ -59,6 +68,14 @@ float UMonsterMovementComponent::GetMaxSpeed() const
 
 void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
 {
+	if (Fight.State == EMonsterState::Held && Holder.IsValid())
+	{
+		// Wherever the hands go, but never faster than a body can be swung.
+		const FVector To = (HeldAt() - UpdatedComponent->GetComponentLocation() / Kaiju::Metre) / FMath::Max(DeltaTime, MIN_TICK_TIME);
+		const FVector Swung = (IsFalling() ? FVector(To.X, To.Y, 0.0) : To).GetClampedToMaxSize(FastestSwing) * Kaiju::Metre;
+		Velocity = IsFlying() ? Swung : FVector(Swung.X, Swung.Y, 0.0);
+		return;
+	}
 	// Off the ground the gears hold: flying fast after a hit is not running.
 	if (!IsMovingOnGround())
 	{
@@ -70,10 +87,12 @@ void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bo
 		return;
 	}
 
-	const bool bOwnFeet = Fight.State == EMonsterState::Free || Fight.State == EMonsterState::Attacking;
-	if (!bOwnFeet)
+	if (!Fight.IsOnOwnFeet())
 	{
+		// A skid ends a moment before it can move again, however fast it began.
+		const double Skid = Velocity.Size2D() / Kaiju::Metre / FMath::Max(Fight.StateTime - 0.25, (double)DeltaTime);
 		const double Brake = Fight.State == EMonsterState::Shoved ? FightStats.ShoveBrake
+			: Fight.State == EMonsterState::Staggered ? FMath::Max(Skid, (double)FightStats.ShoveBrake)
 			: Fight.State == EMonsterState::Flinching ? Stats.Braking() : FightStats.SlideBrake;
 		Velocity = Velocity.GetSafeNormal2D() * FMath::Max(0.0, Velocity.Size2D() - Brake * Kaiju::Metre * DeltaTime);
 		return;
@@ -84,13 +103,22 @@ void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bo
 	Input.Stick = bHalted ? FVector2D::ZeroVector : FVector2D(Acceleration) / GetMaxAcceleration() * (Strike ? Strike->Steering : 1.f);
 	Input.bSprint = bSprint;
 	Input.bOnRubble = IsOnRubble();
+	Input.bUnchained = Fight.Unchained > 0.0;
+	LimitInput(Input);
 
 	// The engine may have changed the velocity since the last step, for example against a wall.
 	State.Velocity = FVector2D(Velocity) / Kaiju::Metre;
-	KaijuRules::StepMove(State, Stats, Input, DeltaTime);
+	if (const FMonsterSpecial* Roll = IsRolling() ? Fight.Doing(FightStats, EMoveKind::Roll) : nullptr)
+	{
+		KaijuRules::StepRoll(State, Input.Stick, Roll->Speed[0], Roll->Push, Roll->Turn, DeltaTime);
+	}
+	else
+	{
+		KaijuRules::StepMove(State, Stats, Input, DeltaTime);
+	}
 	Velocity = FVector(State.Velocity * Kaiju::Metre, 0.0);
 
-	const bool bLunging = Strike && Fight.StrikeTime >= Strike->WindUp && Fight.StrikeTime < Strike->WindUp + Strike->Active;
+	const bool bLunging = Strike && Strike->LungeSpeed > 0.f && Fight.StrikeTime >= Strike->WindUp && Fight.StrikeTime < Strike->WindUp + Strike->Active;
 	if (bLunging && Fight.Struck.IsEmpty() && GetForwardSpeed() < Strike->LungeSpeed)
 	{
 		Velocity = FRotator(0.0, State.Yaw, 0.0).Vector() * Strike->LungeSpeed * Kaiju::Metre;
@@ -99,7 +127,18 @@ void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bo
 
 void UMonsterMovementComponent::PhysicsRotation(float DeltaTime)
 {
-	if (HasValidData() && IsMovingOnGround())
+	const bool bSwung = Fight.State == EMonsterState::Held;
+	if (HasValidData() && (bSwung || IsLeaping()))
+	{
+		// In the air the body comes round to where it is going instead of snapping there.
+		const double Now = UpdatedComponent->GetComponentRotation().Yaw;
+		const double Goal = bSwung && Holder.IsValid() ? HeldYaw() : State.Yaw;
+		const double Most = (bSwung ? SwingTurn : LeapTurn) * DeltaTime;
+		const double Turned = FRotator::NormalizeAxis(Now + FMath::Clamp(FMath::FindDeltaAngleDegrees(Now, Goal), -Most, Most));
+		MoveUpdatedComponent(FVector::ZeroVector, FRotator(0.0, Turned, 0.0), false);
+		State.Yaw = bSwung ? Turned : State.Yaw;
+	}
+	else if (HasValidData() && IsMovingOnGround())
 	{
 		MoveUpdatedComponent(FVector::ZeroVector, FRotator(0.0, State.Yaw, 0.0), false);
 	}
@@ -118,8 +157,10 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 	for (int32 I = 0; I < Parts; ++I)
 	{
 		Fight.bTouchedDown |= Fight.State == EMonsterState::Launched && IsMovingOnGround();
-		Fight.Advance(FightStats, Velocity.Size2D() / Kaiju::Metre, State.Gear, IsMovingOnGround(), Step / Parts);
+		Fight.Advance(FightStats, Sense(), Step / Parts);
+		ActOnFight(Step / Parts);
 		BreakThrough(Step / Parts);
+		LeaveBuildings();
 		Super::PerformMovement(Step / Parts);
 		if (bStoppedDead)
 		{
@@ -128,15 +169,18 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 		}
 	}
 	StopIgnoringLeftBuildings();
+	PartFromMonsters();
+	TellNews();
 }
 
 void UMonsterMovementComponent::BreakThrough(double Dt)
 {
-	const bool bThrown = IsThrown();
-	const bool bOwnFeet = Fight.State == EMonsterState::Free || Fight.State == EMonsterState::Attacking;
+	const bool bThrown = IsThrown() || IsDragged();
 	const FVector Way = Velocity.GetSafeNormal2D();
 	UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
-	if (!City || (!bThrown && !bOwnFeet) || Way.IsZero())
+	// On its way to a wall to kick off, it wants that wall to stand.
+	const bool bKicksOff = Fight.Doing(FightStats, EMoveKind::WallKick) && !Fight.bHolding;
+	if (!City || (!bThrown && !Fight.IsOnOwnFeet()) || bKicksOff || Way.IsZero())
 	{
 		return;
 	}
@@ -168,8 +212,9 @@ void UMonsterMovementComponent::BreakThrough(double Dt)
 		}
 		else
 		{
-			// Nothing small stops them.
-			Crash.bThrough = Building->GetClassOf() == EBuildingClass::Weak && Crash.Speed >= City->GetData().WadeSpeed;
+			// Nothing small stops them, and hardly anything a boulder.
+			Crash.bThrough = Building->GetClassOf() == EBuildingClass::Weak ? Crash.Speed >= City->GetData().WadeSpeed
+				: IsRolling() && KaijuRules::GoesThrough(Toughness, Crash.Speed);
 			Loss *= City->GetData().WadeLoss / FMath::Sqrt(CastChecked<AMonsterCharacter>(CharacterOwner)->GetData()->Mass);
 		}
 		if (!Crash.bThrough)
@@ -210,15 +255,14 @@ bool UMonsterMovementComponent::Pin(const FVector2D& Way)
 	{
 		return false;
 	}
-	State.Gear = 0;
-	State.GearFill = 0.0;
+	LoseGears();
 	Velocity = FVector(Way * 2.0, FMath::Min(0.0, Velocity.Z / Kaiju::Metre)) * Kaiju::Metre;
 	return true;
 }
 
 void UMonsterMovementComponent::StopMovementImmediately()
 {
-	if (!IsThrown())
+	if (!IsSwept())
 	{
 		Super::StopMovementImmediately();
 	}
@@ -226,7 +270,7 @@ void UMonsterMovementComponent::StopMovementImmediately()
 
 void UMonsterMovementComponent::SetDefaultMovementMode()
 {
-	if (!IsThrown())
+	if (!IsSwept())
 	{
 		Super::SetDefaultMovementMode();
 	}
@@ -240,6 +284,22 @@ void UMonsterMovementComponent::ProcessLanded(const FHitResult& Hit, float Remai
 		Velocity.X *= FightStats.TouchdownKeep;
 		Velocity.Y *= FightStats.TouchdownKeep;
 	}
+	else if (RunOn >= 0.0 && Fight.Doing(FightStats, EMoveKind::Sidestep))
+	{
+		// Straight back into the run it hopped out of
+		Velocity = FRotator(0.0, State.Yaw, 0.0).Vector() * RunOn * Kaiju::Metre;
+	}
+	RunOn = -1.0;
+	ADestructibleBuilding* Roof = Cast<ADestructibleBuilding>(Hit.GetActor());
+	UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	if (Roof && City && Roof->GetClassOf() == EBuildingClass::Weak)
+	{
+		// No roof of a small house carries a giant.
+		FBuildingHit Blow;
+		Blow.Direction = GetAim();
+		Blow.Height = Roof->GetHeight();
+		City->Hit(*Roof, Blow, true, CastChecked<AMonsterCharacter>(CharacterOwner));
+	}
 	Super::ProcessLanded(Hit, RemainingTime, Iterations);
 }
 
@@ -248,15 +308,30 @@ void UMonsterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSl
 	// Called while Velocity is still what it was before the wall.
 	ADestructibleBuilding* Building = Cast<ADestructibleBuilding>(Hit.GetActor());
 	UObject* Thing = Building ? (UObject*)Building : Hit.GetComponent();
-	if (Fight.State == EMonsterState::Launched && !IsWalkable(Hit) && Thing && !Crashed.Contains(Thing))
+	const bool bCharges = (IsRolling() || (IsLeaping() && Fight.Doing(FightStats, EMoveKind::Pounce))) && !Cast<AMonsterCharacter>(Hit.GetActor());
+	if ((Fight.State == EMonsterState::Launched || IsDragged() || bCharges) && !IsWalkable(Hit) && Thing && !Crashed.Contains(Thing))
 	{
 		Crashed.Add(Thing);
 		FMonsterCrash Crash;
 		Crash.Building = Building;
 		Crash.Speed = FMath::Max(0.0, -(Velocity | Hit.ImpactNormal)) / Kaiju::Metre;
 		Crash.Direction = FVector2D(Velocity.GetSafeNormal2D());
-		Crash.bThrown = true;
-		bStoppedDead = Building && Crash.Speed > KaijuRules::SafeImpactSpeed;
+		// Only a boulder is harder than a wall.
+		Crash.bThrown = !IsRolling();
+		const bool bHard = Crash.Speed > KaijuRules::SafeImpactSpeed;
+		bStoppedDead = Building && bHard;
+		if (bCharges && bHard)
+		{
+			const FMonsterSpecial& Special = *FightStats.Special(Fight.Move);
+			bStoppedDead = true;
+			Fight.Tell(EMoveNews::Misses);
+			Fight.Stagger(Special.OpenTime);
+			LoseGears();
+		}
+		if (IsDragged() && bHard)
+		{
+			Holder->GetMonsterMovement()->Fight.EndHold();
+		}
 		OnCrash.Broadcast(Crash);
 	}
 	Super::HandleImpact(Hit, TimeSlice, MoveDelta);
@@ -278,30 +353,54 @@ double UMonsterMovementComponent::GetForwardSpeed() const
 void UMonsterMovementComponent::Fall()
 {
 	Fight.Fall();
-	State.Gear = 0;
-	State.GearFill = 0.0;
+	DropFromGrip();
+	LoseGears();
 	Velocity = FVector(0.0, 0.0, Velocity.Z);
+}
+
+void UMonsterMovementComponent::LoseGears()
+{
+	if (Fight.Unchained <= 0.0)
+	{
+		State.Gear = 0;
+		State.GearFill = 0.0;
+	}
 }
 
 void UMonsterMovementComponent::PressMove(EMonsterMove Move)
 {
-	if (Move == EMonsterMove::Light || Move == EMonsterMove::Heavy)
+	if (!bHalted)
 	{
-		Press(Move == EMonsterMove::Light ? EStrikeClass::Light : EStrikeClass::Heavy);
+		Fight.Press(FightStats, Move, Sense());
+		TellNews();
 	}
 }
 
 void UMonsterMovementComponent::ReleaseMove(EMonsterMove Move)
 {
+	Fight.Release(Move);
 }
 
 void UMonsterMovementComponent::Press(EStrikeClass Class)
 {
-	if (bHalted)
+	const EMonsterMove Move = Class == EStrikeClass::Light ? EMonsterMove::Light : EMonsterMove::Heavy;
+	PressMove(Move);
+	ReleaseMove(Move);
+}
+
+void UMonsterMovementComponent::SetHalted(bool bInHalted)
+{
+	if (bInHalted && !bHalted)
 	{
-		return;
+		const bool bInAir = IsLeaping();
+		Fight.Halt();
+		DropFromGrip();
+		if (bInAir)
+		{
+			Velocity.X = Velocity.Y = 0.0;
+		}
 	}
-	Fight.Press(Class, FMath::Max(0.0, GetForwardSpeed()), State.Gear);
+	bHalted = bInHalted;
 }
 
 bool UMonsterMovementComponent::MarkStruck(uint32 Id)
@@ -313,11 +412,15 @@ bool UMonsterMovementComponent::MarkStruck(uint32 Id)
 
 void UMonsterMovementComponent::TakeHit(const FStrikeOutcome& Outcome)
 {
+	if (Outcome.bDodged)
+	{
+		Fight.Tell(EMoveNews::Dodges);
+		return;
+	}
 	Fight.TakeHit(FightStats, Outcome);
 	if (Outcome.bDropsGears)
 	{
-		State.Gear = 0;
-		State.GearFill = 0.0;
+		LoseGears();
 	}
 	if (Outcome.Reaction == EHitReaction::Launch)
 	{
@@ -325,10 +428,23 @@ void UMonsterMovementComponent::TakeHit(const FStrikeOutcome& Outcome)
 		Crashed.Reset();
 		SetMovementMode(MOVE_Falling);
 	}
-	if (Outcome.Reaction == EHitReaction::Launch || Outcome.Reaction == EHitReaction::Shove)
+	if (Outcome.Reaction == EHitReaction::Pin)
+	{
+		// Down where it stands, sliding a little.
+		const FVector2D Slide = FVector2D(Outcome.Velocity).GetSafeNormal() * 2.0 * Kaiju::Metre;
+		Velocity = FVector(Slide, FMath::Min(0.0, Velocity.Z));
+	}
+	else if (Outcome.Reaction != EHitReaction::None && Outcome.Reaction != EHitReaction::Flinch)
 	{
 		Velocity = Outcome.Velocity * Kaiju::Metre;
 	}
+}
+
+void UMonsterMovementComponent::Rebound(double Seconds, const FVector& Speed)
+{
+	Fight.Stagger(Seconds);
+	LoseGears();
+	Velocity = Speed * Kaiju::Metre;
 }
 
 bool UMonsterMovementComponent::IsOnRubble() const

@@ -9,15 +9,20 @@ namespace
 	constexpr double GearStraight = 40.0;
 	/** Below this speed a sharp turn costs nothing, but gears run down: standing against a wall is not sprinting. */
 	constexpr double RunningSpeed = 15.0;
+	constexpr double UnchainedPush = 2.0;
+	/** m/s lost each second by a boulder that is pulled back */
+	constexpr double RollBrake = 16.0;
+	/** Share of the way off a wall that leads straight away from it, at the least */
+	constexpr double ClearOfWall = 0.35;
 
 	double Approach(double From, double To, double Step)
 	{
 		return From < To ? FMath::Min(To, From + Step) : FMath::Max(To, From - Step);
 	}
 
-	void StepTurn(FMonsterMoveState& State, const FMonsterMoveStats& Stats, double Off, double Dt)
+	void StepTurn(FMonsterMoveState& State, const FMonsterMoveStats& Stats, double Off, double Share, double Dt)
 	{
-		const double Rate = KaijuRules::TurnRate(Stats, State.Velocity.Size());
+		const double Rate = KaijuRules::TurnRate(Stats, State.Velocity.Size()) * Share;
 		const double Ease = Rate / Stats.TurnEase;
 		// Never turn faster than can be stopped in the angle that is left.
 		const double Goal = FMath::Sign(Off) * FMath::Min(Rate, FMath::Sqrt(2.0 * Ease * FMath::Abs(Off)));
@@ -41,6 +46,12 @@ namespace
 	{
 		if (Stats.TopGear() <= 0)
 		{
+			return;
+		}
+		if (Input.bUnchained)
+		{
+			State.Gear = Stats.TopGear();
+			State.GearFill = State.SharpTurnFor = State.CoastFor = 0.0;
 			return;
 		}
 		if (Input.bOnRubble)
@@ -107,7 +118,7 @@ namespace KaijuRules
 		const double Off = FMath::FindDeltaAngleDegrees(State.Yaw, Wanted);
 		if (bPushing)
 		{
-			StepTurn(State, Stats, Off, Dt);
+			StepTurn(State, Stats, Off, FMath::Max(Input.TurnShare, 0.001), Dt);
 		}
 		else
 		{
@@ -124,14 +135,47 @@ namespace KaijuRules
 		const double Facing = FMath::Cos(FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(State.Yaw, Wanted)));
 		const double Aligned = FMath::Clamp((Facing + 0.35) / 1.35, 0.0, 1.0);
 		const double Top = Input.bSprint ? Stats.GearSpeeds[State.Gear] : Stats.WalkSpeed;
-		const double Target = bPushing ? Top * Push * Aligned : 0.0;
+		const double Target = bPushing ? Top * Push * Aligned * Input.SpeedShare : 0.0;
 
-		const double Accel = Stats.Acceleration();
-		const double Brake = Stats.Braking();
+		const double Accel = Stats.Acceleration() * (Input.bUnchained ? UnchainedPush : 1.0);
+		const double Brake = Stats.Braking() * Input.Firmness;
 		Ahead = Approach(Ahead, Target, (Ahead < 0.0 || Ahead > Target ? Brake : Accel) * Dt);
 		Side = Approach(Side * FMath::Exp(-Stats.Grip * Dt), 0.0, Brake * 0.25 * Dt);
 		State.Velocity = Forward * Ahead + Right * Side;
 
 		StepGears(State, Stats, Input, Push, bPushing ? Off : 0.0, Dt);
+	}
+
+	void StepRoll(FMonsterMoveState& State, const FVector2D& Stick, double TopSpeed, double Push, double Rate, double Dt)
+	{
+		double Speed = State.Velocity.Size();
+		const bool bPushing = Stick.Size() > StickDeadZone;
+		const double Off = bPushing ? FMath::FindDeltaAngleDegrees(State.Yaw, FMath::RadiansToDegrees(FMath::Atan2(Stick.Y, Stick.X))) : 0.0;
+		const bool bPullsBack = FMath::Abs(Off) > 120.0;
+		State.YawRate = bPushing ? FMath::Clamp(Off / FMath::Max(Dt, 1e-6), -Rate, Rate) : 0.0;
+		State.Yaw = FRotator::NormalizeAxis(State.Yaw + State.YawRate * Dt);
+		Speed = bPullsBack ? Approach(Speed, 0.0, RollBrake * Dt) : Approach(Speed, TopSpeed, Push * Dt);
+		const double Heading = FMath::DegreesToRadians(State.Yaw);
+		State.Velocity = FVector2D(FMath::Cos(Heading), FMath::Sin(Heading)) * Speed;
+	}
+
+	FVector2D KickWay(const FVector2D& Coming, const FVector2D& Stick, const FVector2D& Normal)
+	{
+		const FVector2D In = Coming.GetSafeNormal();
+		FVector2D Way = Stick.Size() > StickDeadZone ? Stick.GetSafeNormal() : In - Normal * 2.0 * FMath::Min(0.0, In | Normal);
+		if ((Way | Normal) < ClearOfWall)
+		{
+			FVector2D Along = Way - Normal * (Way | Normal);
+			// Straight at the wall there is no side to choose, so it goes straight back.
+			Along = Along.Size() > 0.05 ? Along.GetSafeNormal() * FMath::Sqrt(1.0 - FMath::Square(ClearOfWall)) : FVector2D::ZeroVector;
+			Way = Along + Normal * ClearOfWall;
+		}
+		return Way.GetSafeNormal();
+	}
+
+	double HelpAim(double Yaw, const FVector2D& ToTarget, double Help)
+	{
+		const double Off = FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(ToTarget.Y, ToTarget.X)));
+		return FMath::Abs(Off) <= Help ? FRotator::NormalizeAxis(Yaw + Off) : Yaw;
 	}
 }

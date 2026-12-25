@@ -114,12 +114,53 @@ struct KAIJU_API FMonsterBodyStats
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	FMonsterPose DownPose;
 
+	/** Open after a missed Pounce or a run into something solid */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	FMonsterPose StaggerPose;
+
+	/** Lifted by a rival, and dragged along the street by one */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	FMonsterPose LiftedPose;
+
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	FMonsterPose DraggedPose;
+
+	/** Added to every other pose while it is enraged or unchained. */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	FMonsterPose AngryPose;
+
+	/** Curled up to roll: the middle of the ball, in the space of the resting body, and how big it is. Metres. */
+	UPROPERTY(EditAnywhere, Category = "Moves")
+	FVector BallMiddle = FVector(0.0, 0.0, 25.0);
+
+	UPROPERTY(EditAnywhere, Category = "Moves")
+	float BallRadius = 15.f;
+
+	/** How much of the way it flies the body points along, in a leap. */
+	UPROPERTY(EditAnywhere, Category = "Moves")
+	float LeapPitch = 0.8f;
+
+	/** Degrees it leans into a leap straight to the side. */
+	UPROPERTY(EditAnywhere, Category = "Moves")
+	float LeapBank = 20.f;
+
+	/** Degrees it rears up against a wall it is about to kick off. */
+	UPROPERTY(EditAnywhere, Category = "Moves")
+	float WallPitch = 50.f;
+
 	/** How far it is thrown over while flying, and once it is down. 90 is lying flat. */
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	float FlyingTilt = 70.f;
 
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	float DownTilt = 88.f;
+
+	/** How far over it lies in a rival's hands, and in a rival's jaws */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	float LiftTilt = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	float DragTilt = 80.f;
 
 	/** Metres from its back to its middle. */
 	UPROPERTY(EditAnywhere, Category = "Hits")
@@ -168,6 +209,8 @@ struct FStanceFoot
 
 namespace KaijuRules
 {
+	/** The same pose with left and right changed over. */
+	KAIJU_API FMonsterPose Mirror(const FMonsterPose& Pose);
 	KAIJU_API FPoseLayer ToLayer(const FMonsterRig& Rig, const FMonsterPose& Pose);
 	KAIJU_API FPoseLayer BlendLayers(const FPoseLayer& A, const FPoseLayer& B, double Share);
 

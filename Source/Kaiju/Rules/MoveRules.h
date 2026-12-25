@@ -72,6 +72,13 @@ struct FMonsterMoveInput
 	FVector2D Stick = FVector2D::ZeroVector;
 	bool bSprint = false;
 	bool bOnRubble = false;
+	/** Shares of its speed and of its turn rate that whatever it is doing leaves it */
+	double SpeedShare = 1.0;
+	double TurnShare = 1.0;
+	/** Times its braking, for one that digs its feet in */
+	double Firmness = 1.0;
+	/** The last gear, whatever happens, and twice the push to get there */
+	bool bUnchained = false;
 };
 
 struct FMonsterMoveState
@@ -98,4 +105,13 @@ namespace KaijuRules
 
 	/** Advances heading, velocity and gear by one step. Moving the body is up to the caller. */
 	KAIJU_API void StepMove(FMonsterMoveState& State, const FMonsterMoveStats& Stats, const FMonsterMoveInput& Input, double Dt);
+
+	/** The same for a boulder: it only ever goes where it is heading, comes round slowly, and pulling back takes speed off it. */
+	KAIJU_API void StepRoll(FMonsterMoveState& State, const FVector2D& Stick, double TopSpeed, double Push, double TurnRate, double Dt);
+
+	/** Where something that bounces off a wall goes. Normal points away from the wall; the way out always leads clear of it. */
+	KAIJU_API FVector2D KickWay(const FVector2D& Coming, const FVector2D& Stick, const FVector2D& Normal);
+
+	/** Turns a leap towards a target close to its way: by up to Help degrees, and not at all if it is further off than that. */
+	KAIJU_API double HelpAim(double Yaw, const FVector2D& ToTarget, double Help);
 }

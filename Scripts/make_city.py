@@ -29,6 +29,9 @@ WALLS = {"BrickRed", "BrickBrown", "BrickPale", "Limestone", "Concrete", "Panel"
 GRIME = dict(Steel=0.5, PaintedMetal=0.6, Leaves=0.25, Grass=0.5, Corrugated=0.8, Rubble=0.5, Inside=0.4)
 # Metres from the lens within which these dissolve. Nobody wants to look through a tree.
 LENS = dict(Leaves=26.0, Bark=20.0)
+# Trees can move in the wind, more in a storm, see wind(). For that StreetProps.cpp has to set ShadowCacheInvalidationBehavior to Rigid on its
+# parts. Until then the shadows of all trees in sight would be drawn anew in every frame, which costs 0.4 ms in the park.
+SWAYS = False
 FLAT = unreal.TextureGroup.TEXTUREGROUP_WORLD
 
 
@@ -287,6 +290,38 @@ def near_lens(g, room, leaf=None, thick=None):
     g.finish(shadow, "", P.MP_OPACITY_MASK)
 
 
+def wind(g, leaf=None):
+    """Trees give way to the wind: the trunk bends, limbs rock, each tree in its own time, and leaves tremble; gusts run across the city.
+    A storm dims the sun (KaijuSky), and that is how a material learns of it. Shadows stay as they are when nothing moves."""
+    g.material.set_editor_property("max_world_position_offset_displacement", 90.0 if SWAYS else 0.0)
+    if not SWAYS:
+        return
+    places = [g.node("TransformPosition", transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE,
+                     transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD) for _ in range(2)]
+    for place, height in zip(places, (0, 100)):
+        g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, height, 0)), "", place, "")
+    more = dict(Leaf=leaf) if leaf else {}
+    moved = g.code(
+        "float3 P = (LWCToFloat(World) - LWCToFloat(Foot)) * 0.01, Up = normalize(LWCToFloat(Top) - LWCToFloat(Foot)); float2 At = LWCToFloat(Foot).xy * 0.01;\n"
+        "float High = max(dot(P, Up), 0.0), Wide = length(P - Up * High), Own = frac(dot(At, float2(0.137, 0.371))) * 6.28;\n"
+        "float Storm = saturate((1.0 - dot(View.AtmosphereLightIlluminanceOuterSpace[0].rgb, float3(0.2126, 0.7152, 0.0722)) / 8.0) / 0.78);\n"
+        "float Late = Time - dot(At, float2(0.95, 0.31)) / 14.0;\n"
+        "float Blow = lerp(0.35, 1.7, Storm) * (0.60 + 0.25 * sin(Late * 0.83) + 0.15 * sin(Late * 1.91 + 1.0));\n"
+        "// One that lies on the ground doesn't bend any more.\n"
+        "float3 Move = float3(0.95, 0.31, 0.0) * 0.0016 * High * High * saturate(Up.z * 3.0 - 2.0) * (0.75 + 0.25 * sin(Time * 1.7 + Own));\n"
+        "Move += sin(Time * float3(2.1, 1.7, 2.6) + Own + P.yzx * 1.3 + P.zxy * 0.7) * 0.06 * saturate(Wide * 0.4) * saturate(High * 0.4);\n"
+        + ("Move += sin(Time * (6.0 + 5.0 * Leaf) + Leaf * float3(97.0, 61.0, 43.0)) * 0.018;\n" if leaf else "") +
+        "return Move * Blow * 100.0;", 3, World=g.node("WorldPosition", world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS),
+        Foot=places[0], Top=places[1], Time=g.node("Time"), **more)
+    shadow = g.node("ShadowReplace")
+    g.join(moved, "", shadow, "Default")
+    g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 0, 0)), "", shadow, "Shadow")
+    sways = g.node("StaticSwitchParameter", parameter_name="Sways", default_value=False)
+    g.join(shadow, "", sways, "True")
+    g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 0, 0)), "", sways, "False")
+    g.finish(sways, "", P.MP_WORLD_POSITION_OFFSET)
+
+
 def leaf_material(sheet):
     """Light shines through leaves. Corner colours: a number for each leaf, how much sky it sees, how far it has turned yellow. See city_trees_kit.py."""
     g = Graph("/Game/City/Materials/M_Leaf", **USED, two_sided=True, blend_mode=unreal.BlendMode.BLEND_MASKED, tangent_space_normal=False,
@@ -311,6 +346,7 @@ def leaf_material(sheet):
     g.finish(g.code("return lerp(0.30, 1.0, smoothstep(0.0, 0.75, Sky));", 1, Sky=(leaf, "G")), "", P.MP_AMBIENT_OCCLUSION)
     g.finish(number(g, "Thick", 0.45), "", P.MP_OPACITY)
     near_lens(g, LENS["Leaves"], leaf=(leaf, "R"))
+    wind(g, leaf=(leaf, "R"))
     return g.save()
 
 
@@ -328,6 +364,7 @@ def bark_material(first):
     g.finish(orm, "G", P.MP_ROUGHNESS)
     g.finish(g.code("return M.r * lerp(0.35, 1.0, smoothstep(0.0, 0.7, Sky));", 1, M=(orm, "RGB"), Sky=(wood, "G")), "", P.MP_AMBIENT_OCCLUSION)
     near_lens(g, LENS["Leaves"], thick=(wood, "A"))
+    wind(g)
     return g.save()
 
 
@@ -411,13 +448,20 @@ def green():
 
     def there(name):
         return {kind: assets.load_asset(f"/Game/City/Textures/T_{name}_{kind}") for kind in ("Color", "Normal", "ORM")}
+
+    def grown(name, parent, room, colors, pictures=None):
+        one = instance(name, parent, {"LensRoom": room}, colors, pictures, twin=False)
+        if SWAYS and room > 0:                                   # shrubs and grass are too low for the wind
+            lib.set_material_instance_static_switch_parameter_value(one, "Sways", True)
+            lib.update_material_instance(one)
+            save(one)
     leaf = leaf_material(texture("T_Foliage.png", "/Game/City/Textures", "ORM"))
     for name, (fresh, turned, shine, room) in LEAF_COLORS.items():
-        instance(f"Leaf_{name}", leaf, {"LensRoom": room}, {"Fresh": linear(fresh), "Turned": linear(turned), "Shine": linear(shine)}, twin=False)
+        grown(f"Leaf_{name}", leaf, room, {"Fresh": linear(fresh), "Turned": linear(turned), "Shine": linear(shine)})
     barks = {name: images(name) for name in ("BarkPlane", "BarkElm")}
     bark = bark_material(barks["BarkElm"])
     for name, (image, twig, room) in BARKS.items():
-        instance(f"Bark_{name}", bark, {"LensRoom": room}, {"Twig": linear(twig)}, barks[image], twin=False)
+        grown(f"Bark_{name}", bark, room, {"Twig": linear(twig)}, barks[image])
     ground = {"Dirt": there("Dirt"), "Lawn": images("Lawn", ("Color", "Normal")), "Gravel": images("Gravel", ("Color", "Normal"))}
     instance("Lawn", lawn_material(ground, texture("T_Litter.png", "/Game/City/Textures", "Color"), assets.load_asset("/Game/City/Textures/T_Clouds")), twin=False)
     instance("Schist", rock_material(images("Schist"), there("Grass")["Color"]), twin=False)

@@ -235,6 +235,18 @@ bool FKaijuCrashWorldTest::RunTest(const FString&)
 	TestEqual(TEXT("56 m/s straight into the wall, once"), Crash, (double)KaijuRules::CrashDamage(56.2f), 2.0);
 	TestTrue(TEXT("The wall stops her"), Fenrir->GetFeet().X < 100.0 * Kaiju::Metre);
 	TestTrue(TEXT("and she gets up"), Fenrir->GetMonsterMovement()->GetFight().State == EMonsterState::Free);
+
+	// The end of the arena is a wall too, only that nobody sees it.
+	FArena Sea;
+	if (!Sea.Start(*this)) { return false; }
+	Sea.AddBox(FVector(110, 0, 100), FVector(20, 400, 200), ECC_Building)->SetActorHiddenInGame(true);
+	Golem = Sea.Add(EMonsterKind::Golem);
+	Fenrir = Sea.Add(EMonsterKind::Fenrir, FVector(32, 0, 0));
+	Golem->GetMonsterMovement()->Press(EStrikeClass::Heavy);
+	Sea.Run(5.0);
+	TestEqual(TEXT("Nobody crashes into what can't be seen"), 3200.0 - Fenrir->GetHealth(), 140.0, 0.01);
+	TestTrue(TEXT("It stops her all the same"), Fenrir->GetFeet().X < 100.0 * Kaiju::Metre);
+	TestTrue(TEXT("and she gets up here too"), Fenrir->GetMonsterMovement()->GetFight().State == EMonsterState::Free);
 	return true;
 }
 

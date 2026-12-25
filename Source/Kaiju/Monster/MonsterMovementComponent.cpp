@@ -328,7 +328,9 @@ void UMonsterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSl
 	ADestructibleBuilding* Building = Cast<ADestructibleBuilding>(Hit.GetActor());
 	UObject* Thing = Building ? (UObject*)Building : Hit.GetComponent();
 	const bool bCharges = (IsRolling() || (IsLeaping() && Fight.Doing(FightStats, EMoveKind::Pounce))) && !Cast<AMonsterCharacter>(Hit.GetActor());
-	if ((Fight.State == EMonsterState::Launched || IsDragged() || bCharges) && !IsWalkable(Hit) && Thing && !Crashed.Contains(Thing))
+	// The end of the arena out at sea stops everybody, but nobody crashes into what can't be seen.
+	const bool bSeen = Hit.GetActor() && !Hit.GetActor()->IsHidden();
+	if ((Fight.State == EMonsterState::Launched || IsDragged() || bCharges) && !IsWalkable(Hit) && Thing && bSeen && !Crashed.Contains(Thing))
 	{
 		Crashed.Add(Thing);
 		FMonsterCrash Crash;

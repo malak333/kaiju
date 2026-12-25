@@ -42,7 +42,7 @@ namespace KaijuTest
 		}
 
 		/** Metres */
-		void AddBox(const FVector& Center, const FVector& Size, ECollisionChannel Type)
+		AActor* AddBox(const FVector& Center, const FVector& Size, ECollisionChannel Type)
 		{
 			AActor* Actor = Wrapper.GetTestWorld()->SpawnActor<AActor>();
 			UBoxComponent* Box = NewObject<UBoxComponent>(Actor);
@@ -52,6 +52,7 @@ namespace KaijuTest
 			Actor->SetRootComponent(Box);
 			Box->SetWorldLocation(Center * Kaiju::Metre);
 			Box->RegisterComponent();
+			return Actor;
 		}
 
 		AMonsterCharacter* Add(EMonsterKind Kind, const FVector& Feet = FVector::ZeroVector)

@@ -717,10 +717,10 @@ def StreetEnd_1():
     for i, (x, y, z, ax, ay, az) in enumerate(((1.5, 0.3, 3.4, 4, 12, 4), (0.4, 1.4, 4.7, 7, 17, -14), (-1.0, 0.0, 6.4, -4, 24, 9), (-2.4, 1.6, 8.0, 9, 19, -21))):
         floor(m, 9.0 - 0.7 * i, 8.6 - 0.4 * i, rot(ax, ay, az), (x, y, z), 0.3, slot="Concrete__8E8F8D", ribs=3)
     # Pieces of the fronts on the slope.
-    f = broken_off("Tenement_C_Top", (-15, -20, 19), (-6.5, -16.6, 28), 31, rough=1.4)
-    set_down(m, f, rot(5, 62, 0) @ rot(0, 0, 90), (6.6, -13.8, 2.3), heap)
+    f = broken_off("Tenement_C_Top", (-16, -20, 19), (-7, -14.6, 27.5), 31, rough=1.4)
+    set_down(m, f, rot(6, -64, 14) @ rot(0, 0, 90), (8.4, -14.6, 1.6), heap)
     f = broken_off("Loft_A_Top", (8, -19, 17), (15.5, -15.6, 25), 33, rough=1.4, slots=paint)
-    set_down(m, f, rot(-8, -58, 12) @ rot(0, 0, 90), (5.5, -3.6, 1.6), heap)
+    set_down(m, f, rot(-9, -52, -16) @ rot(0, 0, 90), (6.2, -5.4, 2.6), heap)
     f = broken_off("Tenement_C_Top", (18, -15, 22), (24, -7, 30), 35, rough=1.2)
     set_down(m, f, rot(-14, -66, -20), (6.5, 16.5, 1.2), heap)
     spikes(m, heap, ((-1, -3.5, 65, 48, 11, 0.7, 0.5), (0.5, 3.6, 25, 34, 9, 0.55, -0.7), (-3, 4.6, 110, 62, 10, 0.6, 0.6), (4, -7.5, -40, 26, 7.5, 0.5, 0.4), (-2, -1.0, 170, 70, 8, 0.45, -0.5)))

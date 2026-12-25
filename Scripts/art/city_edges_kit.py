@@ -414,7 +414,8 @@ class Piece:
             link[root(a)] = root(b)
         owner = np.zeros(len(self.v), int)
         owner[self.t.ravel()] = np.repeat(self.shell, 3)
-        big = np.bincount(self.shell).argmax()
+        p = self.v[self.t]
+        big = np.bincount(self.shell, np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1)).argmax()
         alone = {i for i in range(n) if root(i) != root(big)}
         for k in np.nonzero(np.isin(owner, list(alone)))[0]:     # resting on something without cutting into it
             for _, _, i, _ in tree.find_nearest_range(self.v[k].tolist(), reach):

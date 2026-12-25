@@ -96,6 +96,20 @@ bool FKaijuSmokeTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("Leans %.0f degrees, and %.0f in the storm; %.0f m high after 16 s"), Leans(0.0), Leans(1.0), UKaijuSmoke::Path(16.0, FVector2D(1, 0), 60.0, FVector2D::ZeroVector).Z));
 	TestTrue(TEXT("The storm bends it"), Leans(0.0) > 5.0 && Leans(0.0) < 25.0 && Leans(1.0) > 40.0);
 
+	UBuildingData* Torn = UBuildingData::MakeBlock(EBuildingClass::Medium, FVector2D(60.0, 34.0), 80.0, 12.0);
+	const FVector Blow30(-30.0, 2.0, 25.0);
+	const UKaijuSmoke::FHearth Whole = UKaijuSmoke::HearthOf(*Torn, Blow30, 5.0);
+	TestTrue(TEXT("Without a hole it burns above the blow"), Whole.Foot.Equals(FVector(-30.0, 2.0, 30.0), 0.01) && Whole.Out.Equals(FVector2D(-1.0, 0.0)) && Whole.Deep == 0.0);
+	for (const FVector& Middle : { FVector(-28.0, 14.0, 30.0), FVector(10.0, -16.0, 50.0) })
+	{
+		FBuildingHole& Hole = Torn->Holes.AddDefaulted_GetRef();
+		Hole.Middle = Middle;
+		Hole.Reach = FVector(10.0);
+	}
+	const UKaijuSmoke::FHearth Corner = UKaijuSmoke::HearthOf(*Torn, Blow30, 5.0), Side = UKaijuSmoke::HearthOf(*Torn, FVector(12.0, -17.0, 45.0), 5.0);
+	TestTrue(TEXT("A hole at the corner burns towards the blow"), Corner.Out.Equals(FVector2D(-1.0, 0.0)) && FMath::Abs(Corner.Foot.Y) < 14.1 && Corner.Foot.X == -30.0 && Corner.Deep > 1.0);
+	TestTrue(TEXT("And one in a long wall out of that wall"), Side.Out.Equals(FVector2D(0.0, -1.0)) && Side.Foot.Equals(FVector(10.0, -17.0, 47.2), 0.01));
+
 	FArena Arena;
 	if (!Arena.Start(*this)) { return false; }
 	const UKaijuSmoke& Smoke = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuSmoke>();

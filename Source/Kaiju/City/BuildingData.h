@@ -26,6 +26,19 @@ struct KAIJU_API FBuildingTier
 	FVector2D Center = FVector2D::ZeroVector;
 };
 
+/** A hole in the damaged model: its middle, and how far it reaches from there. Metres. */
+USTRUCT(BlueprintType)
+struct KAIJU_API FBuildingHole
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Building")
+	FVector Middle = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Building")
+	FVector Reach = FVector(5.0);
+};
+
 /** One type of building. All four meshes share one origin: the middle of the footprint, on the ground. */
 UCLASS(BlueprintType)
 class KAIJU_API UBuildingData : public UDataAsset
@@ -49,6 +62,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Building")
 	TArray<FBuildingTier> Tiers;
+
+	/** Where it can burn once it is damaged */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Building")
+	TArray<FBuildingHole> Holes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look")
 	TObjectPtr<UStaticMesh> Intact;

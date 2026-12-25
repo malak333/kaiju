@@ -803,7 +803,8 @@ def make_tower(b, cut, bites, tiers, height, spalls=9, chops=()):
     for key, me in parts.items():
         save(me, b.name + key)
     tiers = [[round(float(v), 2) for v in t] for t in tiers]
-    entry = {"name": b.name, "type": b.name.split("_")[0], "class": "Strong", "height": height, "size": [42.0, 46.0], "cut": cut, "tiers": tiers}
+    entry = {"name": b.name, "type": b.name.split("_")[0], "class": "Strong", "height": height, "size": [42.0, 46.0], "cut": cut, "tiers": tiers,
+             "holes": [[*c, r, r, rz] for c, r, rz in bites]}
     with open(os.path.join(OUT, "_%s.part.json" % b.name), "w") as f:
         json.dump(entry, f)
 

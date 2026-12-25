@@ -1,8 +1,8 @@
 """Brings the city from Art/Generated/City into Unreal: textures, materials, buildings with their debris, props, sounds and data.
 
 Run the make_city_*.py scripts in Scripts/art first. KAIJU_CITY=Materials,Buildings,Props,Docks,Sounds,Data does only those parts;
-KAIJU_CITY_ONLY=Tenement_A,SM_Cab only those models. KAIJU_KEEP_MODELS=1 breaks the
-buildings anew without bringing their models in again. Files that are missing are skipped and said so.
+KAIJU_CITY_ONLY=Tenement_A,SM_Cab only those models. KAIJU_KEEP_MODELS=1 leaves the
+models of the buildings and their debris as they are. Files that are missing are skipped and said so.
 """
 import glob
 import json
@@ -355,10 +355,12 @@ def buildings():
                 data = new_data(f"DA_{name}", folder, unreal.BuildingData)
             kind = {"Weak": unreal.BuildingClass.WEAK, "Medium": unreal.BuildingClass.MEDIUM, "Strong": unreal.BuildingClass.STRONG}[one["class"]]
             pieces = {"Weak": 44, "Medium": 72, "Strong": 100}[one["class"]]
-            debris = unreal.KaijuContentTools.make_debris(parts["top"], inside, f"{folder}/GC_{name}", pieces, 100 + found)
+            debris = data.get_editor_property("debris") if KEEP else None
             if debris is None:
-                raise RuntimeError(f"no debris for {name}")
-            save(debris)
+                debris = unreal.KaijuContentTools.make_debris(parts["top"], inside, f"{folder}/GC_{name}", pieces, 100 + found)
+                if debris is None:
+                    raise RuntimeError(f"no debris for {name}")
+                save(debris)
             tiers = []
             for box in one["tiers"]:
                 tier = unreal.BuildingTier()
@@ -367,8 +369,14 @@ def buildings():
                 tier.set_editor_property("top", box[3])
                 tier.set_editor_property("center", unreal.Vector2D(box[4] if len(box) > 4 else 0, -box[5] if len(box) > 5 else 0))
                 tiers.append(tier)
+            holes = []
+            for x, y, z, rx, ry, rz in one["holes"]:
+                hole = unreal.BuildingHole()
+                hole.set_editor_property("middle", unreal.Vector(x, -y, z))
+                hole.set_editor_property("reach", unreal.Vector(rx, ry, rz))
+                holes.append(hole)
             for key, value in {"class": kind, "height": one["height"], "size": unreal.Vector2D(*one["size"]), "cut": one["cut"], "tiers": tiers,
-                               "debris": debris, **parts}.items():
+                               "holes": holes, "debris": debris, **parts}.items():
                 data.set_editor_property(key, value)
             save(data)
             found += 1

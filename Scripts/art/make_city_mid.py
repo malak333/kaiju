@@ -2356,7 +2356,8 @@ def main():
         rows = []
         for n in PLANS:
             b = PLANS[n]()
-            rows.append({"name": n, "type": b.type, "class": "Medium", "height": b.height, "size": [60, 34], "cut": b.cut, "tiers": b.tiers})
+            rows.append({"name": n, "type": b.type, "class": "Medium", "height": b.height, "size": [60, 34], "cut": b.cut, "tiers": b.tiers,
+                         "holes": [[*c, *r] for c, r, _ in b.bites]})
         with open(os.path.join(OUT, "Buildings_mid.json"), "w", newline="\n") as fh:
             fh.write("[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n")
         log("manifest written")

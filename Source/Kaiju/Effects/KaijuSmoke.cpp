@@ -1,4 +1,5 @@
 #include "Effects/KaijuSmoke.h"
+#include "City/BuildingData.h"
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -28,8 +29,10 @@ namespace
 	constexpr double WindTakes = 2.2;
 	/** Metres it stays off the wall while it climbs */
 	constexpr double OffWall = 1.5;
-	/** Metres to each side along the wall: a row of windows, not a pipe */
+	/** Metres to each side along the wall: a row of windows, not a pipe. In a hole it is a share of that, and it burns a little inside. */
 	constexpr double FireWide = 4.5;
+	constexpr double HoleWide = 0.42;
+	constexpr double HoleDeep = 2.2;
 	/** Metres from the blow up to the floor that burns, and how far up the building that may be: in metres at least, and as a share */
 	constexpr double FloorUp = 9.0;
 	constexpr double LowestFloor = 12.0;
@@ -118,6 +121,28 @@ void UKaijuSmoke::React(const FCityEvent& Event)
 	}
 }
 
+UKaijuSmoke::FHearth UKaijuSmoke::HearthOf(const UBuildingData& Kind, const FVector& Blow, double Above)
+{
+	const FBuildingHole* Hole = nullptr;
+	for (const FBuildingHole& One : Kind.Holes)
+	{
+		Hole = !Hole || FVector::DistSquared(One.Middle, Blow) < FVector::DistSquared(Hole->Middle, Blow) ? &One : Hole;
+	}
+	const double Top = Kind.Height * HighestFloor;
+	const FVector At = Hole ? Hole->Middle - FVector(0.0, 0.0, Hole->Reach.Z * 0.28) : FVector(FVector2D(Blow), FMath::Clamp(Blow.Z + Above, FMath::Min(LowestFloor, Top), Top));
+
+	// Towers stand back from the street higher up.
+	const FBuildingTier* Tier = Kind.Tiers.FindByPredicate([&](const FBuildingTier& One) { return At.Z >= One.Bottom && At.Z < One.Top; });
+	const FVector2D Half = (Tier ? Tier->Size : Kind.Size) * 0.5, Center = Tier ? Tier->Center : FVector2D::ZeroVector, Local = FVector2D(At) - Center;
+	const auto IsLong = [&](const FVector2D& Place) { return FMath::Abs(Place.X) / Half.X > FMath::Abs(Place.Y) / Half.Y; };
+	// A hole at a corner is open to both sides, and burns towards the blow.
+	const bool bCorner = Hole && Half.X - FMath::Abs(Local.X) < Hole->Reach.X * 0.6 && Half.Y - FMath::Abs(Local.Y) < Hole->Reach.Y * 0.6;
+	const bool bLong = IsLong(bCorner ? FVector2D(Blow) - Center : Local);
+	const FVector2D Faces(bLong ? FMath::Sign(Local.X) : 0.0, bLong ? 0.0 : FMath::Sign(Local.Y));
+	const FVector2D Place(bLong ? Half.X * Faces.X : FMath::Clamp(Local.X, -Half.X * 0.7, Half.X * 0.7), bLong ? FMath::Clamp(Local.Y, -Half.Y * 0.7, Half.Y * 0.7) : Half.Y * Faces.Y);
+	return { FVector(Center + Place, At.Z), Faces, Hole ? (bLong ? Hole->Reach.Y : Hole->Reach.X) * HoleWide : FireWide, Hole ? HoleDeep : 0.0 };
+}
+
 void UKaijuSmoke::Kindle(const ADestructibleBuilding& Building, const FVector& At)
 {
 	int32 Burning = 0;
@@ -129,24 +154,15 @@ void UKaijuSmoke::Kindle(const ADestructibleBuilding& Building, const FVector& A
 	}
 
 	const FFootprint& Print = Building.GetFootprint();
-	const FVector2D Local = Print.ToLocal(FVector2D(At));
-	const bool bLong = FMath::Abs(Local.X) / Print.Half.X > FMath::Abs(Local.Y) / Print.Half.Y;
-	const FVector2D Faces = bLong ? FVector2D(FMath::Sign(Local.X), 0.0) : FVector2D(0.0, FMath::Sign(Local.Y));
-	const FVector2D Place = bLong ? FVector2D(Print.Half.X * Faces.X, FMath::Clamp(Local.Y, -Print.Half.Y * 0.7, Print.Half.Y * 0.7))
-		: FVector2D(FMath::Clamp(Local.X, -Print.Half.X * 0.7, Print.Half.X * 0.7), Print.Half.Y * Faces.Y);
+	const FHearth Hearth = HearthOf(*Building.Data, FVector(Print.ToLocal(FVector2D(At)), At.Z - Building.GetGround()), FloorUp * Random.FRandRange(0.4f, 1.3f));
 	FColumn& One = Columns.AddDefaulted_GetRef();
 	One.Building = &Building;
-	One.Out = Faces.GetRotated(Print.Yaw);
-	const double Top = Building.GetHeight() * HighestFloor, Up = FMath::Clamp(At.Z - Building.GetGround() + FloorUp * Random.FRandRange(0.4f, 1.3f), FMath::Min(LowestFloor, Top), Top);
-	One.Foot = FVector(Print.Center + Place.GetRotated(Print.Yaw), Building.GetGround() + Up);
-	One.Wall = Building.GetHeight() - Up;
-	// Towers stand back from the street higher up.
-	FHitResult Hit;
+	One.Out = Hearth.Out.GetRotated(Print.Yaw);
+	One.Foot = FVector(Print.Center + FVector2D(Hearth.Foot).GetRotated(Print.Yaw), Building.GetGround() + Hearth.Foot.Z);
+	One.Wide = Hearth.Wide;
+	One.Deep = Hearth.Deep;
+	One.Wall = Building.GetHeight() - Hearth.Foot.Z;
 	const FVector Out(One.Out, 0.0);
-	if (Building.ActorLineTraceSingle(Hit, (One.Foot + Out) * Kaiju::Metre, (One.Foot - Out * 40.0) * Kaiju::Metre, ECC_Pawn, FCollisionQueryParams(SCENE_QUERY_STAT(SmokeWall), false)))
-	{
-		One.Foot = Hit.ImpactPoint / Kaiju::Metre;
-	}
 
 	if (!Look || !Look->DustMesh || !Look->DustMaterial || IsRunningDedicatedServer())
 	{
@@ -171,7 +187,7 @@ void UKaijuSmoke::Kindle(const ADestructibleBuilding& Building, const FVector& A
 	Fire->SetSourceRadius(1.5f * Kaiju::Metre);
 	Fire->SetLightColor(FLinearColor(1.f, 0.33f, 0.07f));
 	Fire->RegisterComponent();
-	Fire->SetWorldLocation((One.Foot + Out * 3.5 + FVector(0, 0, 1.0)) * Kaiju::Metre);
+	Fire->SetWorldLocation((One.Foot + Out * (3.5 - One.Deep) + FVector(0, 0, 1.0)) * Kaiju::Metre);
 	One.Puffs = Puffs;
 	One.Fire = Fire;
 }
@@ -206,9 +222,9 @@ void UKaijuSmoke::Draw(FColumn& One)
 	{
 		const double Clock = One.Age / FlameLife + (double)I / (3 * FlamesEach), Old = FMath::Frac(Clock);
 		FRandomStream Luck((I + 1) * 5113 + FMath::FloorToInt(Clock) * 97);
-		const double Size = FlameSize * Luck.FRandRange(0.7f, 1.3f) * (1.0 - 0.4 * Old) * Burns;
-		const double Beside = FireWide * (I % 3 - 1) * 0.8 + Luck.FRandRange(-1.f, 1.f);
-		Places.Emplace(FQuat::Identity, (One.Foot + Along * Beside + Out * (0.6 + Old) + FVector(0, 0, FlameRise * FlameLife * Old - 1.0)) * Kaiju::Metre, FVector(Size));
+		const double Size = FlameSize * FMath::Clamp(One.Wide / FireWide, 0.6, 1.3) * Luck.FRandRange(0.7f, 1.3f) * (1.0 - 0.4 * Old) * Burns;
+		const double Beside = One.Wide * (I % 3 - 1) * 0.8 + Luck.FRandRange(-1.f, 1.f);
+		Places.Emplace(FQuat::Identity, (One.Foot + Along * Beside + Out * (0.6 + Old - One.Deep) + FVector(0, 0, FlameRise * FlameLife * Old - 1.0)) * Kaiju::Metre, FVector(Size));
 		// Worn from the start: that leaves tongues instead of a ball.
 		Numbers.Emplace((float)(0.45 + 0.45 * Old), Luck.FRand(), (float)(1.7 * Seen), (float)Size, (float)(2.0 - 0.6 * Old));
 	}
@@ -223,7 +239,7 @@ void UKaijuSmoke::Draw(FColumn& One)
 		const double Size = FMath::Lerp(FirstSize, LastSize, FMath::Pow(Old, 0.8)) * Luck.FRandRange(0.85f, 1.15f);
 		// Neighbours sway alike, so the column winds instead of shaking.
 		const FVector Sway = FVector(FMath::Sin(I * 0.42), FMath::Cos(I * 0.31), 0.0) * (0.6 + 4.0 * Old);
-		const FVector Start = Along * FireWide * Luck.FRandRange(-1.f, 1.f) + FVector(0, 0, Luck.FRandRange(0.f, 2.4f));
+		const FVector Start = Along * One.Wide * Luck.FRandRange(-1.f, 1.f) + FVector(0, 0, Luck.FRandRange(0.f, 2.4f));
 		const FVector At = One.Foot + Start + Path(Time, One.Out, One.Wall, Wind) + Sway + Out * Size * 0.12;
 		Places.Emplace(FQuat::Identity, At * Kaiju::Metre, FVector(Size));
 		Numbers.Emplace((float)Worn, Luck.FRand(), (float)(Luck.FRandRange(1.3f, 1.6f) * Seen), (float)Size, (float)FMath::Lerp(0.9, 0.74, Old));

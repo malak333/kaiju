@@ -617,7 +617,7 @@ void FKaijuMenu::DrawPrompts(FKaijuInk& Ink, float X)
 void FKaijuMenu::DrawTitle(FKaijuInk& Ink)
 {
 	const float H = Ink.GetHigh();
-	Shade(Ink, 1050.f, 0.78f);
+	Shade(Ink, 1050.f, 0.84f);
 	Ink.Fade(0, H - 260.f, Ink.GetWide(), 260.f, Fade(Night, 0.f), Fade(Night, 0.75f), true);
 	const float In = FMath::Clamp(Time * 1.2f, 0.f, 1.f);
 	Ink.Write(TEXT("KAIJU"), Margin - 8.f, 372.f, Text(EInkFace::Black, 176.f, Fade(Paper, In), EInkAlign::Left, 90));
@@ -777,7 +777,7 @@ void FKaijuMenu::DrawControls(FKaijuInk& Ink)
 void FKaijuMenu::DrawPanel(FKaijuInk& Ink, const TCHAR* Heading)
 {
 	const float H = Ink.GetHigh();
-	Shade(Ink, 1250.f, 0.82f);
+	Shade(Ink, Page == EMenuPage::Settings ? 1650.f : 1250.f, Page == EMenuPage::Settings ? 0.92f : 0.84f);
 	const float Step = Page == EMenuPage::Settings ? 62.f : 66.f;
 	const float Top = H * 0.5f - Step * Items.Num() * 0.5f;
 	DrawHeading(Ink, Heading, Margin, Top - 40.f);
@@ -805,7 +805,7 @@ void FKaijuMenu::DrawResult(FKaijuInk& Ink)
 		return;
 	}
 	const float H = Ink.GetHigh();
-	Shade(Ink, 1250.f, 0.86f);
+	Shade(Ink, 1450.f, 0.92f);
 	const FMatch& Fight = Now->GetMatch();
 	const bool bDraw = Fight.Winner == INDEX_NONE;
 	const EMonsterKind Winner = (EMonsterKind)FMath::Max(0, Fight.Winner);

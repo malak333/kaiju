@@ -1,4 +1,5 @@
 #include "Player/KaijuHUD.h"
+#include "Camera/KaijuCameraManager.h"
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
 #include "Combat/KaijuCombatSubsystem.h"
@@ -313,14 +314,17 @@ void AKaijuHUD::DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float 
 
 bool AKaijuHUD::IsCovered(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival) const
 {
-	// Walls between the camera and the own monster are cut away, so only what stands beyond it counts.
+	// Walls between the camera and the own monster are cut away, so only what stands beyond it counts, and is still there to be seen.
+	const AKaijuCameraManager* Eyes = Cast<AKaijuCameraManager>(PlayerOwner->PlayerCameraManager);
 	const FVector Camera = PlayerOwner->PlayerCameraManager->GetCameraLocation();
 	const double Skips = FVector::Dist(Camera, Mine.GetActorLocation());
 	for (const double High : { 0.5, 0.95 })
 	{
 		const FVector To = Rival.GetFeet() + FVector(0.0, 0.0, Rival.GetData()->Height * High * Kaiju::Metre);
 		const FVector Way = To - Camera;
-		if (Way.Size() < Skips || !GetWorld()->LineTraceTestByObjectType(Camera + Way.GetSafeNormal() * Skips, To, FCollisionObjectQueryParams(ECC_Building)))
+		TArray<FHitResult> Walls;
+		GetWorld()->LineTraceMultiByObjectType(Walls, Camera + Way.GetSafeNormal() * Skips, To, FCollisionObjectQueryParams(ECC_Building));
+		if (Way.Size() < Skips || !Walls.ContainsByPredicate([Eyes](const FHitResult& Wall) { return !Eyes || !Eyes->SeesThrough(Wall.GetActor()); }))
 		{
 			return false;
 		}

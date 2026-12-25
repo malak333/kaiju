@@ -44,7 +44,9 @@ private:
 	/** Golem's button for healing, while there is rubble to do it with */
 	void DrawRebuild(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y, float Dt);
 	void DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float Dt);
-	void DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival, float Dt);
+	void DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival, const UKaijuMatchSubsystem& Match, float Dt);
+	/** Whether at least so much of its body, 0 to 1, is on this player's screen */
+	bool IsInPicture(const FKaijuInk& Ink, const AMonsterCharacter& Rival, float Share) const;
 	/** Buildings hide it from this player. */
 	bool IsCovered(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival) const;
 	void DrawDanger(FKaijuInk& Ink, const AMonsterCharacter& Mine);
@@ -54,6 +56,7 @@ private:
 	/** A button and a few words, low in the middle */
 	void DrawWords(FKaijuInk& Ink, EKaijuControl Control, const TCHAR* Words, const FLinearColor& Color, float Seen, float Grown) const;
 	void DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const;
+	bool ShowsReminder(const UKaijuMatchSubsystem& Match) const;
 	/** The first few fights explain more. */
 	bool IsNew() const;
 	void DrawNumbers(const AMonsterCharacter& Mine);
@@ -74,6 +77,9 @@ private:
 	float RebuildSeen = 0.f;
 	/** Seconds it was explained in the middle of the screen */
 	float RebuildTold = 0.f;
+	bool bRivalInPicture = true;
+	/** 0 to 1: how much the arrow to a rival outside the picture shows */
+	float Outside = 0.f;
 	/** 0 to 1: how much the mark over a hidden rival shows */
 	float Covered = 0.f;
 	const TCHAR* NoteWords = TEXT("");

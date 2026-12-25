@@ -86,6 +86,17 @@ FVector AMonsterCharacter::GetFeet() const
 	return GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 }
 
+TArray<FVector> AMonsterCharacter::GetJoints() const
+{
+	const FTransform Place(FRotator(0.0, GetActorRotation().Yaw, 0.0), GetFeet());
+	TArray<FVector> Joints;
+	for (const FVector& Joint : Body->GetMotion().GetStance().Joints)
+	{
+		Joints.Add(Place.TransformPosition(Joint * Kaiju::Metre));
+	}
+	return Joints;
+}
+
 void AMonsterCharacter::StandOn(const AActor& Thing)
 {
 	FVector Middle, Extent;

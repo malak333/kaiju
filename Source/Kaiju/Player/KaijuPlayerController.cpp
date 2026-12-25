@@ -565,6 +565,19 @@ void AKaijuPlayerController::KaijuClick(float X, float Y)
 	}
 }
 
+void AKaijuPlayerController::KaijuDrag(float X, float Y, float ToX, float ToY)
+{
+	if (UKaijuViewport* Screen = UKaijuViewport::Of(this))
+	{
+		FVector2D Size;
+		Screen->GetViewportSize(Size);
+		Screen->GetMenu().MouseTo(FVector2f(X * Size.X, Y * Size.Y), true);
+		KaijuHold(EKeys::LeftMouseButton.GetFName());
+		Screen->GetMenu().MouseTo(FVector2f(ToX * Size.X, ToY * Size.Y), true);
+		KaijuLetGo(EKeys::LeftMouseButton.GetFName());
+	}
+}
+
 void AKaijuPlayerController::KaijuTap(FName Key)
 {
 	KaijuPadTap(0, Key);

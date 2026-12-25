@@ -41,4 +41,6 @@ namespace KaijuControls
 	const FKaijuMoveText& TextOf(EMonsterKind Kind, EMonsterMove Move);
 	/** What the monster is, in a few words. */
 	const TCHAR* RoleOf(EMonsterKind Kind);
+	/** Something worth knowing, to read while a level loads. Any number will do. */
+	const TCHAR* AdviceOf(int32 Which);
 }

@@ -77,6 +77,9 @@ public:
 	void KaijuPadLetGo(int32 Pad, FName Key);
 	UFUNCTION(Exec)
 	void KaijuPadStick(int32 Pad, FName Key, float Value);
+	/** Presses the left mouse button at one place, moves to another and lets go there. Shares of the screen. */
+	UFUNCTION(Exec)
+	void KaijuDrag(float X, float Y, float ToX, float ToY);
 	/** 0 pulls its cable out, 1 plugs it in again. */
 	UFUNCTION(Exec)
 	void KaijuPadCable(int32 Pad, int32 In);

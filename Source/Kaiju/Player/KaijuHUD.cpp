@@ -30,7 +30,13 @@ namespace
 	constexpr float RebuildToldFor = 5.f;
 	constexpr float ReminderFor = 20.f;
 	constexpr int32 ReminderFights = 3;
+	/** The reminder's lines, and how far its first one is above the bottom of the screen */
+	constexpr float ReminderStep = 46.f;
+	constexpr float ReminderTop = 78.f + ReminderStep * 7.f;
 	constexpr float Edge = 64.f;
+	/** With so much of its body in the picture a rival is found without help. It takes less to lose it again, or the arrow would flicker. */
+	constexpr float EnoughToFind = 0.3f;
+	constexpr float TooLittle = 0.15f;
 
 	FInkText Text(EInkFace Face, float Size, const FLinearColor& Color, EInkAlign Align = EInkAlign::Left, int32 Spacing = 0)
 	{
@@ -147,7 +153,7 @@ void AKaijuHUD::DrawHUD()
 	FKaijuInk Ink(*Canvas->Canvas, Canvas->SizeX, Canvas->SizeY);
 	const float Dt = GetWorld()->GetDeltaSeconds();
 	DrawDanger(Ink, *Mine);
-	DrawWhereRival(Ink, *Mine, *Rival, Dt);
+	DrawWhereRival(Ink, *Mine, *Rival, *Match, Dt);
 	DrawMine(Ink, *Mine, Dt);
 	DrawRival(Ink, *Rival, Dt);
 	DrawHint(Ink, *Mine, Dt);
@@ -328,22 +334,30 @@ bool AKaijuHUD::IsCovered(const AMonsterCharacter& Mine, const AMonsterCharacter
 	return true;
 }
 
-void AKaijuHUD::DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival, float Dt)
+bool AKaijuHUD::IsInPicture(const FKaijuInk& Ink, const AMonsterCharacter& Rival, float Share) const
+{
+	const TArray<FVector> Joints = Rival.GetJoints();
+	int32 Seen = 0;
+	for (const FVector& Joint : Joints)
+	{
+		FVector2f At;
+		Seen += ToScreen(Ink, Joint, At) && At.X > 0.f && At.X < Ink.GetWide() && At.Y > 0.f && At.Y < Ink.GetHigh() ? 1 : 0;
+	}
+	return Seen >= Joints.Num() * Share;
+}
+
+void AKaijuHUD::DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival, const UKaijuMatchSubsystem& Match, float Dt)
 {
 	const float W = Ink.GetWide(), H = Ink.GetHigh();
 	const int32 Far = FMath::RoundToInt(FVector::Dist2D(Mine.GetActorLocation(), Rival.GetActorLocation()) / Kaiju::Metre / 5.0) * 5;
 	TCHAR Number[16];
 	FCString::Snprintf(Number, UE_ARRAY_COUNT(Number), TEXT("%d m"), Far);
 
-	// Enough of it to be seen is enough.
-	const FVector Along = Rival.GetActorForwardVector() * Rival.GetData()->Front * 0.8 * Kaiju::Metre;
-	for (const FVector& Part : { FVector(0.0), Along, -Along * 0.6 })
+	bRivalInPicture = IsInPicture(Ink, Rival, bRivalInPicture ? TooLittle : EnoughToFind);
+	Outside = bRivalInPicture ? 0.f : FMath::FInterpConstantTo(Outside, 1.f, Dt, 5.f);
+	if (bRivalInPicture)
 	{
 		FVector2f At;
-		if (!ToScreen(Ink, Rival.GetActorLocation() + Part, At) || At.X <= 20.f || At.X >= W - 20.f || At.Y <= -80.f || At.Y >= H + 80.f)
-		{
-			continue;
-		}
 		Covered = FMath::FInterpConstantTo(Covered, IsCovered(Mine, Rival) ? 1.f : 0.f, Dt, 4.f);
 		if (Covered > 0.f && ToScreen(Ink, Rival.GetFeet() + FVector(0.0, 0.0, Rival.GetData()->Height * 1.15 * Kaiju::Metre), At))
 		{
@@ -365,13 +379,15 @@ void AKaijuHUD::DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, co
 	const double Turn = FMath::FindDeltaAngleDegrees(View.Yaw, To.Rotation().Yaw);
 	const float Side = Turn >= 0.0 ? 1.f : -1.f;
 	const float Round = FMath::Clamp((float)(FMath::Abs(Turn) - 35.0) / 145.f, 0.f, 1.f);
-	const FVector2f Tip(Side > 0.f ? W - 44.f : 44.f, H * FMath::Lerp(0.44f, 0.68f, Round));
+	// Above the list of buttons, while there is one.
+	const float Lowest = Side > 0.f && ShowsReminder(Match) ? H - ReminderTop - 62.f : H;
+	const FVector2f Tip(Side > 0.f ? W - 44.f : 44.f, FMath::Min(H * FMath::Lerp(0.44f, 0.68f, Round), Lowest));
 	const FVector2f Back(-Side * 26.f, 0.f), Up(0.f, 20.f);
 	const FVector2f Shade[] = { Tip + FVector2f(Side * 7.f, 0.f), Tip + Back * 1.25f - Up * 1.4f, Tip + Back * 1.25f + Up * 1.4f };
-	Ink.Shape(Shade, Fade(Night, 0.6f));
+	Ink.Shape(Shade, Fade(Night, 0.6f * Outside));
 	const FVector2f Arrow[] = { Tip, Tip + Back - Up, Tip + Back + Up };
-	Ink.Shape(Arrow, Ember);
-	Ink.Write(Number, Tip.X - Side * 40.f, Tip.Y + 9.f, Text(EInkFace::Bold, 25.f, Paper, Side > 0.f ? EInkAlign::Right : EInkAlign::Left));
+	Ink.Shape(Arrow, Fade(Ember, Outside));
+	Ink.Write(Number, Tip.X - Side * 40.f, Tip.Y + 9.f, Text(EInkFace::Bold, 25.f, Fade(Paper, Outside), Side > 0.f ? EInkAlign::Right : EInkAlign::Left));
 }
 
 void AKaijuHUD::DrawDanger(FKaijuInk& Ink, const AMonsterCharacter& Mine)
@@ -482,20 +498,24 @@ bool AKaijuHUD::IsNew() const
 	return Session && !Session->AreBots() && Session->GetSave().Fights < ReminderFights;
 }
 
+bool AKaijuHUD::ShowsReminder(const UKaijuMatchSubsystem& Match) const
+{
+	return IsNew() && Match.GetClock() <= ReminderFor;
+}
+
 void AKaijuHUD::DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const
 {
-	const float Time = Match.GetClock();
-	if (!IsNew() || Time > ReminderFor)
+	if (!ShowsReminder(Match))
 	{
 		return;
 	}
+	const float Time = Match.GetClock();
 	const float Seen = FMath::Min(FMath::Clamp(Time * 2.f, 0.f, 1.f), FMath::Clamp((ReminderFor - Time) * 1.5f, 0.f, 1.f));
 	const float Right = Ink.GetWide() - Edge;
-	const float Step = 46.f;
-	float Y = Ink.GetHigh() - 78.f - Step * 7.f;
-	Ink.Cloud(Right - 420.f, Y - 130.f, 420.f + Edge * 5.f, Step * 8.f + 260.f, Fade(Night, 0.6f * Seen));
+	float Y = Ink.GetHigh() - ReminderTop;
+	Ink.Cloud(Right - 420.f, Y - 130.f, 420.f + Edge * 5.f, ReminderStep * 8.f + 260.f, Fade(Night, 0.6f * Seen));
 	const EMonsterKind Kind = IsGolem(Mine) ? EMonsterKind::Golem : EMonsterKind::Fenrir;
-	for (int32 I = 0; I < 8; ++I, Y += Step)
+	for (int32 I = 0; I < 8; ++I, Y += ReminderStep)
 	{
 		// The seven moves, and running, which matters as much.
 		const EKaijuControl Control = I == 0 ? EKaijuControl::Sprint : (EKaijuControl)(I - 1);

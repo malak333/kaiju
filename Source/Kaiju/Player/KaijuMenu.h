@@ -38,7 +38,7 @@ private:
 	enum class EItem : uint8
 	{
 		Fight, Controls, Settings, Quit, Continue, Restart, Change, Again, Back,
-		Monster, Opponent, Level,
+		Monster, Opponent, Level, Shown,
 		Invert, LookSpeed, Volume, Shake, Vibration, FullScreen, Sharpness, Detail
 	};
 
@@ -75,6 +75,8 @@ private:
 	void AddOptions(EItem What, const TCHAR* Label, std::initializer_list<const TCHAR*> Options, int32 Chosen);
 	void AddSlide(EItem What, const TCHAR* Label, float Share, const FString& Value);
 	void Select(int32 Index);
+	/** 0 to 1: where on the line of a slider the mouse is */
+	float ShareAtMouse(const FItem& Item) const;
 	void Change(int32 Way);
 	void Set(EItem What, int32 Option);
 	void Slide(EItem What, float Way);
@@ -91,6 +93,8 @@ private:
 	void DrawPadLost(FKaijuInk& Ink);
 	void DrawResult(FKaijuInk& Ink);
 	void DrawPrompts(FKaijuInk& Ink, float X);
+	/** One hint at the bottom. Returns where the next one starts. */
+	float DrawPrompt(FKaijuInk& Ink, EKaijuControl Control, const TCHAR* What, EKaijuDevice Held, float X);
 	void DrawHeading(FKaijuInk& Ink, const TCHAR* Small, float X, float Y);
 
 	UKaijuViewport& Owner;
@@ -109,6 +113,10 @@ private:
 	float Again = 0.f;
 	/** Seconds this page is open */
 	float Time = 0.f;
+	/** The hints that are shown, and where. They can be clicked. */
+	TArray<TPair<EKaijuControl, FBox2f>, TInlineAllocator<2>> Prompts;
+	/** The slider that follows the mouse as long as its button is down */
+	int32 Dragged = INDEX_NONE;
 	FVector2f Mouse = FVector2f(-1.f, -1.f);
 	float Scale = 1.f;
 	/** The monster the page about the controls shows */

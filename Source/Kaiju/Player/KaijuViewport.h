@@ -40,6 +40,10 @@ public:
 	/** Shows the volume, shake and so on that the player set. */
 	void ApplySettings();
 
+	/** Picture and sound fade out, then this happens, and whatever it leads to fades in. */
+	void Leave(TUniqueFunction<void()> Then);
+	bool IsLeaving() const { return (bool)Behind; }
+
 	/** Runs something later, on the clock of the game loop: it goes on in menus and over a level change. */
 	void After(float Seconds, TUniqueFunction<void()> What);
 	/** Presses or releases a key as if a device had, and repeats it while it is held. Controllers that don't exist are numbered from 0. */
@@ -68,6 +72,9 @@ private:
 	/** Whether a button that repeats is still held from a menu, or a menu is open now. Menus repeat in their own rhythm. */
 	bool IsMenuRepeat(const FInputKeyEventArgs& Args);
 	void RepeatHeldKeys(float Dt);
+	void MoveCurtain(float Dt);
+	void DrawCurtain(FKaijuInk& Ink) const;
+	void SetLoudness() const;
 	FInputDeviceId SimulatedPad(int32 Pad) const { return FInputDeviceId::CreateFromInternalId(900 + Pad); }
 
 	FKaijuMenu Menu { *this };
@@ -79,4 +86,10 @@ private:
 	/** Buttons that went down while a menu was open, until they come up again */
 	TArray<TPair<FInputDeviceId, FKey>> DownInMenu;
 	double LastDraw = 0.0;
+	/** 0 to 1: how black the whole screen is between two levels. The first level comes out of the dark, too. */
+	float Curtain = 1.f;
+	TUniqueFunction<void()> Behind;
+	int32 BlackFrames = 0;
+	/** Which line of advice there is to read meanwhile */
+	int32 Advice = 0;
 };

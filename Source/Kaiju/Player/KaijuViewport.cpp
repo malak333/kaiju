@@ -23,6 +23,11 @@ namespace
 	constexpr float Meant = 0.35f;
 	/** While loading, the clock of the game loop doesn't run ahead of the world. */
 	constexpr float LongestFrame = 0.4f;
+	/** Seconds until the curtain is closed, and until it is open */
+	constexpr float CurtainCloses = 0.35f;
+	constexpr float CurtainOpens = 0.6f;
+	/** So many pictures of the closed curtain are surely on the screen, where the last one stands still while a level loads. */
+	constexpr int32 SurelySeen = 3;
 	/** Held buttons repeat like this on a real controller. */
 	constexpr float RepeatAfter = 0.2f;
 	constexpr float RepeatEvery = 0.1f;
@@ -174,6 +179,7 @@ void UKaijuViewport::Tick(float DeltaTime)
 			Menu.Open(EMenuPage::PadLost);
 		}
 	}
+	MoveCurtain(FMath::Min(Dt, 0.05f));
 	Menu.Tick(Dt);
 	Pads.KeepFocus();
 	Pads.LookAgain(Dt, Menu.IsOpen());
@@ -227,6 +233,67 @@ void UKaijuViewport::PostRender(UCanvas* Canvas)
 	{
 		Menu.Draw(Ink, Dt);
 	}
+	DrawCurtain(Ink);
+}
+
+void UKaijuViewport::Leave(TUniqueFunction<void()> Then)
+{
+	if (!Behind)
+	{
+		Behind = MoveTemp(Then);
+		BlackFrames = 0;
+		++Advice;
+	}
+}
+
+void UKaijuViewport::MoveCurtain(float Dt)
+{
+	const float Before = Curtain;
+	Curtain = FMath::Clamp(Curtain + (Behind ? Dt / CurtainCloses : -Dt / CurtainOpens), 0.f, 1.f);
+	if (Curtain != Before)
+	{
+		SetLoudness();
+	}
+	if (Behind && Curtain >= 1.f && ++BlackFrames > SurelySeen)
+	{
+		const TUniqueFunction<void()> Now = MoveTemp(Behind);
+		Behind = nullptr;
+		Now();
+	}
+}
+
+void UKaijuViewport::DrawCurtain(FKaijuInk& Ink) const
+{
+	if (Curtain <= 0.f)
+	{
+		return;
+	}
+	Ink.Box(0, 0, Ink.GetWide(), Ink.GetHigh(), KaijuPaint::Fade(FLinearColor::Black, Curtain));
+	// Only once nothing else shows through.
+	const float Seen = FMath::Clamp((Curtain - 0.85f) / 0.15f, 0.f, 1.f);
+	const float X = 130.f, Y = Ink.GetHigh() - 128.f;
+	FInkText Style;
+	Style.Face = EInkFace::Bold;
+	Style.Size = 21.f;
+	Style.Spacing = 260;
+	Style.Color = KaijuPaint::Fade(KaijuPaint::Fog, Seen);
+	Ink.Box(X, Y - 11.f, 34.f, 3.f, KaijuPaint::Fade(KaijuPaint::Ember, Seen));
+	Ink.Write(TEXT("LOADING"), X + 52.f, Y, Style);
+	Style.Face = EInkFace::Light;
+	Style.Size = 27.f;
+	Style.Spacing = 0;
+	Style.Color = KaijuPaint::Fade(KaijuPaint::Paper, Seen);
+	Ink.Write(KaijuControls::AdviceOf(Advice), X, Y + 48.f, Style);
+}
+
+void UKaijuViewport::SetLoudness() const
+{
+	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
+	FAudioDeviceHandle Audio = GetWorld() ? GetWorld()->GetAudioDevice() : FAudioDeviceHandle();
+	if (Session && Audio)
+	{
+		Audio->SetTransientPrimaryVolume(Session->GetSave().Volume * (1.f - Curtain));
+	}
 }
 
 void UKaijuViewport::SetInMenu(bool bInMenu, bool bPause)
@@ -263,10 +330,7 @@ void UKaijuViewport::ApplySettings()
 	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
 	if (Session)
 	{
-		if (FAudioDeviceHandle Audio = GetWorld() ? GetWorld()->GetAudioDevice() : FAudioDeviceHandle())
-		{
-			Audio->SetTransientPrimaryVolume(Session->GetSave().Volume);
-		}
+		SetLoudness();
 		if (IConsoleVariable* Most = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.MaxScreenPercentage")))
 		{
 			Most->Set(Session->GetSave().Sharpness * 100.f, ECVF_SetByCode);

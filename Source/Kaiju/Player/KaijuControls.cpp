@@ -48,6 +48,20 @@ const FKaijuMoveText& KaijuControls::TextOf(EMonsterKind Kind, EMonsterMove Move
 	return (Kind == EMonsterKind::Golem ? Golem : Fenrir)[(int32)Move];
 }
 
+const TCHAR* KaijuControls::AdviceOf(int32 Which)
+{
+	static const TCHAR* Lines[] =
+	{
+		TEXT("A blow brings a damaged building down away from you. Stand on the right side of it."),
+		TEXT("Golem heals at a pile of rubble. Any hit interrupts him."),
+		TEXT("Fenrir gains gears on long, straight runs. Rubble and sharp turns cost her speed."),
+		TEXT("The longer Golem holds back his wrecking arm, the farther it sends whoever it hits."),
+		TEXT("Until 3:33 whoever falls gets up again. After that, nobody does."),
+		TEXT("Avalanche rolls through anything weak. A tower stops it.")
+	};
+	return Lines[Which % UE_ARRAY_COUNT(Lines)];
+}
+
 const TCHAR* KaijuControls::RoleOf(EMonsterKind Kind)
 {
 	return Kind == EMonsterKind::Golem ? TEXT("Fifty metres of stone. Slow, and very hard to move.") : TEXT("Thirty metres at the shoulder. Speed is her weight.");

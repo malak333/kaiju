@@ -520,12 +520,11 @@ namespace KaijuRoster
 			{ TEXT("spine"), { -10, 0, 0 } }, { TEXT("chest"), { -10, 0, 0 } }, { TEXT("head"), { -16, 0, 0 } },
 			{ TEXT("upperarm_l"), { 70, 0, 40 } }, { TEXT("forearm_l"), { 25, 0, 0 } }, { TEXT("upperarm_r"), { 82, 0, -34 } }, { TEXT("forearm_r"), { 30, 0, 0 } },
 			{ TEXT("thigh_l"), { 42, 0, 6 } }, { TEXT("shin_l"), { -50, 0, 0 } }, { TEXT("thigh_r"), { 24, 0, -8 } }, { TEXT("shin_r"), { -34, 0, 0 } } });
-		// On his back or on his face: bent wrists and knees reach the street either way, where straight ones would hang in the air on one of them. His arms are near him, because a street is no wider than he is.
+		// Mostly he goes over backwards, so his arms, head and heels sink back to the street behind his thick chest. His arms are near him, because a street is no wider than he is.
 		Stats.DownPose = Pose(FVector::ZeroVector, {
 			{ TEXT("spine"), { 4, 0, 3 } }, { TEXT("chest"), { 0, 0, 4 } }, { TEXT("head"), { 36, 28, 8 } },
-			{ TEXT("upperarm_l"), { -10, 0, 24 } }, { TEXT("forearm_l"), { -2, 0, -42 } }, { TEXT("hand_l"), { 60, 0, 0 } },
-			{ TEXT("upperarm_r"), { -7, 0, -6 } }, { TEXT("forearm_r"), { -8, 0, -5 } }, { TEXT("hand_r"), { 50, 0, 0 } },
-			{ TEXT("thigh_l"), { 4, 0, 16 } }, { TEXT("shin_l"), { -18, 0, -6 } }, { TEXT("thigh_r"), { -4, 0, -10 } }, { TEXT("shin_r"), { -4, 0, 0 } }, { TEXT("foot_r"), { 8, 0, 0 } } });
+			{ TEXT("upperarm_l"), { -7, 0, 24 } }, { TEXT("forearm_l"), { -14, 0, -42 } }, { TEXT("upperarm_r"), { -6, 0, -6 } }, { TEXT("forearm_r"), { -12, 0, -5 } },
+			{ TEXT("thigh_l"), { -7, 0, 16 } }, { TEXT("shin_l"), { -2, 0, -6 } }, { TEXT("thigh_r"), { -4, 0, -10 } }, { TEXT("shin_r"), { -10, 0, 0 } } });
 		Stats.StaggerPose = Pose(FVector(-4, 0, -4), {
 			{ TEXT("pelvis"), { 4, 0, 4 } }, { TEXT("spine"), { 12, 6, 6 } }, { TEXT("chest"), { 10, 8, 4 } }, { TEXT("head"), { 16, 14, 10 } },
 			{ TEXT("upperarm_l"), { 40, 0, 62 } }, { TEXT("forearm_l"), { 40, 0, 0 } }, { TEXT("upperarm_r"), { -24, 0, -48 } }, { TEXT("forearm_r"), { 34, 0, 0 } } });
@@ -543,7 +542,7 @@ namespace KaijuRoster
 		Stats.DragTilt = 86.f;
 		Stats.FlyingTilt = 72.f;
 		Stats.DownTilt = 88.f;
-		Stats.Thickness = 6.3f;
+		Stats.Thickness = 7.f;
 		Stats.SwingPeak = FVector2D(0.5, 0.5);
 		return Stats;
 	}

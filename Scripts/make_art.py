@@ -13,6 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
 PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Cracks").split(",") if p]
+
+
 # A coat is no hard skin, and a low sun would make straw of it. Straight is what comes back of a light that falls straight in and gets lost between the
 # hairs, the gold of the evening first. Airy is what more it gets of the sky, which shines in from all sides. Shine is little, for hairs hide one another.
 COAT = dict(Fenrir=dict(Straight=(0.26, 0.38, 0.66), Airy=0.4, Shine=0.12))

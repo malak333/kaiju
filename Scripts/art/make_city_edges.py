@@ -600,7 +600,7 @@ def Anchorage():
 # ================================================================================================ wreckage across an avenue
 # Origin on the street in the middle of the avenue, front towards +X. Behind the edge of the arena the walls of the houses stand at y = -27
 # and +27, and the rubble runs up against both. The outer avenues have a house on one side only and stand 3 m nearer to the water: there
-# the first wreck (in the west) and the second one (in the east) reach further to the house, and on the other side down into the river.
+# the first wreck (in the west) and the second one (in the east) reach further to the house, and on the other side down to the river bed.
 CAR = {"PaintedMetal__1B1C1E": IRON, "Steel__E9D27A": "Steel", "Light__FFE6BC": "Steel", "Light__FF9A2E": "Steel", "Light__C81E12": "PaintedMetal__7E2F26", "Light__FFF0C8": "Steel"}
 AMBER = "Light__FF7A2A"
 DARKGLASS = "Steel__15181C"                                     # no light burns in a fallen house
@@ -713,13 +713,13 @@ def at_the_edge(m):
     return in_place(m, at=(15.0 - max(v[:, 0].max() for v in m.V), 0, 0))
 
 
-@edge((33.5, 65, 17.9), (120000, 300000))
+@edge((33.5, 65, 19.5), (120000, 300000))
 def StreetEnd_1():
     """A brick house has come down across the avenue: two corners of it lean over the floors that fell between them."""
     m = Model("SM_StreetEnd_1", 81)
     rng = m.rng
     heap = mound(3, [(-34, -1.2), (-30, 2.2), (-26, 4.9), (-21, 6.3), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (21, 6.6), (27, 9.6), (31, 9.6)],
-                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=2.6)
+                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=4.2)
     heap.piece().add(m, 60)
     bits = {"BrickRed": (5, 1.2, 0.8, 0.6), "BrickBrown": (4, 1.2, 0.8, 0.6), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "Limestone__E3DACA": (0.5, 1.4, 0.7, 0.6),
             "Wood": (2, 4.0, 0.35, 0.18), "Inside": (1.5, 1.6, 1.2, 0.25)}
@@ -842,13 +842,13 @@ def lift_shaft(m, R, at, w=7.8, d=5.4, high=15.5, storey=3.6):
         floor(m, out[0] + 1.0, w + out[1] + out[2], R @ lean, R @ ((d + out[0]) / 2 - 0.3, (out[2] - out[1]) / 2, z) + at, 0.28, slot="Concrete__8E8F8D", every=0.42, long=(0.3, 1.5))
 
 
-@edge((32.5, 65, 19.3), (120000, 300000))
+@edge((32.5, 65, 20.9), (120000, 300000))
 def StreetEnd_2():
     """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
     m = Model("SM_StreetEnd_2", 82)
     rng = m.rng
     heap = mound(7, [(-31, 9.4), (-27, 9.4), (-21, 6.6), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (21, 8.2), (26, 5.4), (30, 2.4), (34, -1.2)],
-                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=2.6)
+                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=4.2)
     heap.piece().add(m, 60)
     bits = {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
             DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}

@@ -35,6 +35,8 @@ public:
 
 	/** The second player's controller can only reach the game while its user looks at the game window. */
 	void KeepFocus() const;
+	/** Looks for controllers that were plugged in, once a second. Only for menus: empty sockets are slow to ask. */
+	void LookAgain(float Dt, bool bMenu);
 
 private:
 	void OnConnection(EInputDeviceConnectionState State, FPlatformUserId User, FInputDeviceId Device);
@@ -51,5 +53,6 @@ private:
 	EKaijuDevice InHand[2] = { EKaijuDevice::Keyboard, EKaijuDevice::Xbox };
 	int32 Missing = INDEX_NONE;
 	bool bJoining = false;
+	float SinceLook = 0.f;
 	FDelegateHandle Watching;
 };

@@ -147,6 +147,7 @@ void UKaijuViewport::Tick(float DeltaTime)
 		}
 	}
 	Pads.KeepFocus();
+	Pads.LookAgain(Dt, Menu.IsOpen());
 	if (Menu.IsOpen())
 	{
 		FVector2D At;

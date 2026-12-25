@@ -7,8 +7,8 @@ This is an original game. Its monsters come from public-domain mythology, and it
 
 ## Where it stands
 
-Early prototype. You can move both monsters, hit, launch and ram on a gray test street, with stand-in models, movement and
-sound. The question it is there to answer is: **does the weight feel right?** Breaking buildings and the city come after that.
+Early prototype. You can play whole matches in New York: against the computer (Easy, Normal or Hard) or against a second player
+in split screen. The city stays wrecked. The question it is there to answer is: **does the weight feel right?**
 
 ## Play it
 
@@ -18,11 +18,21 @@ After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen and Al
 |---|---|---|---|
 | Move | WASD | Left stick | Left stick |
 | Look | Mouse | Right stick | Right stick |
-| Sprint | Left Shift | Right trigger | R2 |
+| Sprint | Left Shift | RT | R2 |
 | Light attack | Left button | X | Square |
 | Heavy attack | Right button | Y | Triangle |
-| Change monster | Tab | View | Share |
-| Start over | R | | |
+| Guard or sidestep | Left Ctrl or C | B | Circle |
+| Travel | Space | A | Cross |
+| Grab | E | LB | L1 |
+| Signature | F | RB | R1 |
+| Ultimate | Q | LT | L2 |
+| Look at the rival, on or off | Middle button or T | R3 | R3 |
+| Pause | Esc or P | Menu | Options |
+
+The clock counts up. A monster that runs out of health before 3:33 gets up again, angry. After that, whoever goes down stays down.
+
+For two players, choose **Second player** and press a button on the second controller. With only one controller, the first player
+takes the keyboard and mouse.
 
 PlayStation controllers need Microsoft GameInput. If yours does nothing, run `winget install Microsoft.GameInput`.
 
@@ -47,11 +57,23 @@ The rest are for Git Bash:
 
 - `Scripts/build.sh` compiles, and `Scripts/test_all.sh` runs all tests in two halves at once.
 - `Scripts/shoot.sh` takes pictures of the running game, and `Scripts/record.sh` records its sound.
+- `Scripts/bots.sh Normal,Normal 10` lets the computer fight itself ten times without a picture and sums the fights up.
 - `Scripts/run_py.sh <script>` runs one of these inside Unreal: `make_materials.py`, `make_content.py` (maps and starting numbers)
   and `make_art.py` (models, textures and sounds), in that order.
 
 The numbers that decide how the monsters feel are in `Content/Monsters/DA_Golem` and `DA_Fenrir`. Dust and hit sounds are in
 `Content/Effects/DA_Effects`.
+
+## Skip the menu
+
+Add these after `Scripts\Play.bat`:
+
+- `-KaijuFight=Golem,Computer,Hard` or `-KaijuFight=Fenrir,Player` starts a fight at once.
+- `-KaijuTitle` always starts with the title.
+- `-ExecCmds="KaijuView 90 80"`, or any other command that starts with Kaiju, starts free play without a match.
+
+Every match adds a line to `Saved/Logs/Matches.csv`. In the console, `KaijuDebug` shows numbers, `KaijuClock 212` sets the clock,
+`KaijuWound Golem 1000` takes health, and `KaijuHold W` with `KaijuLetGo W` press real keys.
 
 ## Models, movement and sound
 

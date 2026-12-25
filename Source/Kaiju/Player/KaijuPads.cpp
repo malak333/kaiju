@@ -2,6 +2,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
+#include "HAL/IConsoleManager.h"
 #include "Kaiju.h"
 
 namespace
@@ -132,6 +133,26 @@ void FKaijuPads::KeepFocus() const
 	if (Game && Slate.GetUserFocusedWidget(User) != Game)
 	{
 		Slate.SetUserFocus(User, Game);
+	}
+}
+
+void FKaijuPads::LookAgain(float Dt, bool bMenu)
+{
+	// The engine only looks for Xbox controllers when Windows reports a new device, and that can come before the driver is ready.
+	static IConsoleVariable* Force = IConsoleManager::Get().FindConsoleVariable(TEXT("XInput.ForceControllerStateUpdate"));
+	if (!Force)
+	{
+		return;
+	}
+	SinceLook += Dt;
+	const bool bLook = bMenu && SinceLook >= 1.f;
+	if (bLook)
+	{
+		SinceLook = 0.f;
+	}
+	if ((Force->GetInt() != 0) != bLook)
+	{
+		Force->Set(bLook ? 1 : 0, ECVF_SetByCode);
 	}
 }
 

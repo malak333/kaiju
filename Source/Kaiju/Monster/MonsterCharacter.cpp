@@ -8,6 +8,12 @@
 #include "Monster/MonsterMovementComponent.h"
 #include "Rules/LyingRules.h"
 
+namespace
+{
+	/** Metres from the joint of a head to the tip of its nose */
+	constexpr double Snout = 11.0;
+}
+
 AMonsterCharacter::AMonsterCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UMonsterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
@@ -109,6 +115,11 @@ FLyingBody AMonsterCharacter::GetLying() const
 				Places.Add(Here.TransformPosition(Joint * 1.5 - Joints[Parent] * 0.5));
 			}
 		}
+	}
+	if (const int32 Head = Rig.Find(TEXT("head")); Data && Data->Front > Data->Radius && Joints.IsValidIndex(Head))
+	{
+		// A wolf's nose is far in front of her last bone.
+		Lying.Trunk.Add(Here.TransformPosition(Joints[Head] + Body->GetMotion().GetStance().Turns[Head].RotateVector(FVector(Snout, 0, 0))));
 	}
 	return Lying;
 }

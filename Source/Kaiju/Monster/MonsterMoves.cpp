@@ -1,3 +1,4 @@
+#include "Body/MonsterBodyComponent.h"
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
 #include "City/RubblePile.h"
@@ -686,6 +687,31 @@ void UMonsterMovementComponent::LieClear(double Dt)
 		SetHeading(State.Yaw + Turn);
 		LieTurn -= Turn;
 	}
+}
+
+FVector2D UMonsterMovementComponent::Topples() const
+{
+	const AMonsterCharacter& Monster = *CastChecked<AMonsterCharacter>(CharacterOwner);
+	const FVector2D Ahead = WayTo(State.Yaw);
+	if (Monster.GetData()->Body.DownTilt < Monster.GetData()->Body.FallenTilt)
+	{
+		// Four legs give way to the side, and the pose lies on her right one.
+		return FVector2D(-Ahead.Y, Ahead.X);
+	}
+	const TArray<FQuat>& Turns = Monster.GetBody()->GetMotion().GetStance().Turns;
+	if ((Fight.IsDown() || Fight.State == EMonsterState::Held) && !Turns.IsEmpty() && Turns[0].GetUpVector().Z < 0.95)
+	{
+		return FVector2D::ZeroVector;
+	}
+	// On his back, unless the blow came from behind.
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It != CharacterOwner && (FVector2D(It->GetActorLocation() - UpdatedComponent->GetComponentLocation()).GetSafeNormal() | Ahead) < -0.5)
+		{
+			return Ahead;
+		}
+	}
+	return -Ahead;
 }
 
 void UMonsterMovementComponent::PartFromMonsters()

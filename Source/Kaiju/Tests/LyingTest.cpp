@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Body/MonsterBodyComponent.h"
 #include "City/StreetProps.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Effects/KaijuEffects.h"
@@ -12,7 +13,7 @@ using namespace KaijuTest;
 
 namespace
 {
-	/** How far the bones of a lying body are in the walls that stand, in metres. The arms of whoever flies or is about to get up don't count. */
+	/** How far the bones of a lying body are in the walls that stand, in metres. The arms of whoever flies or gets up don't count, and neither does the nose of a wolf who is nearly on her feet. */
 	double StuckIn(FArena& Arena, const AMonsterCharacter* Monster)
 	{
 		TArray<FLyingWall> Around;
@@ -26,6 +27,7 @@ namespace
 		FLyingBody Lying = Monster->GetLying();
 		const EMonsterState State = Monster->GetMonsterMovement()->GetFight().State;
 		if (State == EMonsterState::Launched || State == EMonsterState::GettingUp) { Lying.Arms.Empty(); }
+		if (State == EMonsterState::GettingUp && Monster->GetData()->Front > Monster->GetData()->Radius) { Lying.Trunk.Pop(); }
 		return KaijuRules::DeepIn(Lying, Around) - Lying.Flesh;
 	}
 
@@ -207,6 +209,55 @@ bool FKaijuLyingWallsTest::RunTest(const FString&)
 			TestEqual(TEXT("And lies still"), Monster->GetActorRotation().Yaw, Yaw, 0.5);
 		}
 	}
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuLyingFlatTest, "Lying.Flat")
+
+bool FKaijuLyingFlatTest::RunTest(const FString&)
+{
+	// Whatever happened to it before, a beaten monster lies on the street with everything it has: he on his back, she on her right side.
+	const FVector Throws[] = { FVector::ZeroVector, FVector(-16, 0, 14), FVector(16, 0, 14), FVector(0, -16, 14), FVector(0, 16, 14) };
+	for (const EMonsterKind Kind : { EMonsterKind::Golem, EMonsterKind::Fenrir })
+	{
+		const bool bGolem = Kind == EMonsterKind::Golem;
+		for (const FVector& Before : Throws)
+		{
+			FArena Arena;
+			if (!Arena.Start(*this)) { return false; }
+			AMonsterCharacter* Monster = Arena.Add(Kind);
+			Monster->GetMonsterMovement()->SetHeading(0.0);
+			if (!Before.IsZero())
+			{
+				Throw(Monster, Before);
+				Arena.TimeUntil([&] { return Monster->GetMonsterMovement()->GetFight().State == EMonsterState::Free; }, [] {});
+				Arena.Run(0.6);
+			}
+			Monster->Fall();
+			Arena.Run(3.0);
+			const FBodyMotion& Motion = Monster->GetBody()->GetMotion();
+			const FVector Head = Motion.GetStance().Joints[Motion.GetRig().Find(TEXT("head"))];
+			double Ends = 0.0;
+			for (const TCHAR* Name : { TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r"), TEXT("paw_l"), TEXT("paw_r"), TEXT("toes_l"), TEXT("toes_r"), TEXT("tail_4") })
+			{
+				const int32 Index = Motion.GetRig().Find(Name);
+				Ends = FMath::Max(Ends, Index == INDEX_NONE ? 0.0 : Motion.GetStance().Joints[Index].Z);
+			}
+			AddInfo(FString::Printf(TEXT("%s, thrown %.0f %.0f before: head at %.0f %.0f, %.1f m up, hands, feet and tail %.1f m"), bGolem ? TEXT("Golem") : TEXT("Fenrir"), Before.X, Before.Y, Head.X, Head.Y, Head.Z, Ends));
+			TestTrue(TEXT("Nothing of it hangs in the air"), Ends < 5.5 && Head.Z < (bGolem ? 10.5 : 5.0));
+			TestTrue(TEXT("He went over backwards"), !bGolem || Head.X < -10.0);
+		}
+	}
+
+	FArena Arena;
+	if (!Arena.Start(*this)) { return false; }
+	AMonsterCharacter* Golem = Arena.Add(EMonsterKind::Golem);
+	Arena.Add(EMonsterKind::Fenrir, FVector(-30, 4, 0));
+	Golem->GetMonsterMovement()->SetHeading(0.0);
+	Golem->Fall();
+	Arena.Run(3.0);
+	const FBodyMotion& Motion = Golem->GetBody()->GetMotion();
+	TestTrue(TEXT("But not onto someone who struck him from behind"), Motion.GetStance().Joints[Motion.GetRig().Find(TEXT("head"))].X > 10.0);
 	return true;
 }
 

@@ -106,7 +106,9 @@ HEIGHTS = dict(Lamp=8.5, TrafficLight=7.0, Hydrant=0.9, Bin=1.0, Bench=1.0, Mail
 
 
 def stand(name, x, y, yaw=0.0, scale=1.0, z=None):
-    street.add(name, x, y, 0.18 if z is None else z, yaw, scale, height=HEIGHTS[name], use="STEAMS" if name == "Steam" else "TIPS")
+    # What is built into the ground doesn't go over in one piece.
+    rooted = name in ("Fountain", "Subway")
+    (fixed if rooted else street).add(name, x, y, 0.18 if z is None else z, yaw, scale, height=HEIGHTS[name], use="FIXED" if rooted else "STEAMS" if name == "Steam" else "TIPS")
 
 
 def tree(kind, x, y, yaw, scale=1.0, z=None):

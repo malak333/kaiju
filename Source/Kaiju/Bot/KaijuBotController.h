@@ -37,6 +37,8 @@ private:
 	void Look(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival);
 	void LookAtCity(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival);
 	TOptional<FVector2D> FindRunUp(const FVector2D& Rival, double RivalYaw) const;
+	/** Whether the way there brings it nearer to the rival than it is, and within reach of the swings */
+	bool LeadsPast(const FVector2D& Rival, const FVector2D& To) const;
 	void Follow(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival);
 	/** Notices that it doesn't get anywhere, and does something about it. */
 	void GetFree(const AMonsterCharacter& Mine);
@@ -65,6 +67,7 @@ private:
 	uint8 Held = 0;
 
 	FVector2D WasAt = FVector2D::ZeroVector;
+	double WasTurned = 0.0;
 	double NotMoving = 0.0;
 	double LongestStuck = 0.0;
 	int32 Tries = 0;

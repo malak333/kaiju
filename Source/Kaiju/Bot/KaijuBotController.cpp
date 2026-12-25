@@ -17,6 +17,10 @@ namespace
 	/** Metres and seconds. Going slower than this for so long is being stuck. */
 	constexpr double StuckWithin = 6.0;
 	constexpr double StuckAfter = 0.9;
+	/** Whoever turns round on the spot, or has only just set off, is slow but not stuck. That time counts for little. */
+	constexpr double SlowCounts = 0.2;
+	constexpr double SetsOff = 3.0;
+	constexpr double TurnsRound = 2.0;
 	constexpr double FreeingTime = 0.9;
 	constexpr double HittingTime = 0.6;
 	/** How far it looks for room, and in how many directions */
@@ -28,6 +32,12 @@ namespace
 	/** With -LogCmds="LogKaiju Verbose" */
 	constexpr int32 TellEvery = 10;
 	constexpr double LookForRubble = 170.0;
+	/** Metres she wants to have before her when she gets away: a hop and the first few steps */
+	constexpr double RoomToFlee = 45.0;
+	/** This near to him his fists are a danger to her. */
+	constexpr double Swings = 45.0;
+	/** So many starts for a run-up are looked at closely, the best first. */
+	constexpr int32 MostStarts = 4;
 	constexpr double LandslideReach = 80.0;
 
 	FVector2D Place(const AMonsterCharacter& Monster) { return FVector2D(Monster.GetActorLocation()) / Kaiju::Metre; }
@@ -49,10 +59,12 @@ namespace
 		const FMonsterFightStats& Stats = Movement.GetFightStats();
 		Body.bBusy = Fight.IsBusy();
 		Body.Doing = Body.bBusy ? Stats.KindOf(Fight.Move) : EMoveKind::Blows;
+		Body.OpenFor = Body.IsOpen() ? Fight.StateTime : 0.0;
 		if (const FMonsterStrike* Strike = Fight.State == EMonsterState::Attacking ? Fight.Strike(Stats) : nullptr)
 		{
 			Body.bHeavy = Fight.Move != EMonsterMove::Light;
 			Body.ToBlow = Strike->WindUp + Strike->Active - Fight.StrikeTime;
+			Body.bSpent = Body.ToBlow < 0.0;
 		}
 		return Body;
 	}
@@ -69,8 +81,13 @@ namespace
 			Reach.HeavyWindUp = Stats.Heavy[0].WindUp;
 		}
 		Reach.Grab = Stats.Grab.Strike.Reach;
+		Reach.GrabWindUp = Stats.Grab.Strike.WindUp;
 		Reach.Pounce = Stats.Signature.Kind == EMoveKind::Pounce ? FMonsterSpecial::ByGear(Stats.Signature.Distance, Monster.GetMonsterMovement()->GetMoveState().Gear) : 0.0;
-		Reach.Radius = FMath::Max(Monster.GetData()->Radius, Monster.GetData()->Back);
+		Reach.Hop = Stats.Guard.Kind == EMoveKind::Sidestep ? FMonsterSpecial::ByGear(Stats.Guard.Distance, 0) : 0.0;
+		Reach.Roll = Stats.Travel.Kind == EMoveKind::Roll ? Stats.Travel.Strike.Reach : 0.0;
+		Reach.Radius = Monster.GetData()->Radius;
+		Reach.Front = Monster.GetData()->Front;
+		Reach.Back = Monster.GetData()->Back;
 		return Reach;
 	}
 }
@@ -186,12 +203,17 @@ void AKaijuBotController::Look(const AMonsterCharacter& Mine, const AMonsterChar
 	// People see things late, but they know that things go on.
 	const double Behind = (Seen.Num() - 1) * KaijuBot::ThinkStep;
 	Sight.Rival.At += Sight.Rival.Velocity * Behind;
+	Sight.Rival.OpenFor -= Behind;
 	if (Sight.Rival.ToBlow >= 0.0)
 	{
 		Sight.Rival.ToBlow -= Behind;
 	}
 	Sight.MyReach = ReachOf(Mine);
 	Sight.RivalReach = ReachOf(Rival);
+	for (int32 I = 0; I < MonsterMoves; ++I)
+	{
+		Sight.Cooldowns[I] = Mine.GetMonsterMovement()->GetFight().Cooldowns[I];
+	}
 	Sight.bClear = Map.IsClear(Sight.Me.At, Map.NearestFree(Sight.Rival.At), false);
 	LookAtCity(Mine, Rival);
 }
@@ -214,6 +236,10 @@ void AKaijuBotController::LookAtCity(const AMonsterCharacter& Mine, const AMonst
 	if (Thoughts % 5 != 0)
 	{
 		return;
+	}
+	for (int32 I = 0; I < BotWays; ++I)
+	{
+		Sight.Walls[I] = 1.0 - Map.RoomTowards(Sight.Me.At, Way2D(I * 360.0 / BotWays), RoomToFlee) / RoomToFlee;
 	}
 	Sight.Pile.Reset();
 	if (const ARubblePile* Pile = City->NearestPile(Sight.Me.At, LookForRubble))
@@ -255,8 +281,7 @@ void AKaijuBotController::LookAtCity(const AMonsterCharacter& Mine, const AMonst
 
 TOptional<FVector2D> AKaijuBotController::FindRunUp(const FVector2D& Rival, double RivalYaw) const
 {
-	TOptional<FVector2D> Best;
-	double BestValue = -1e9;
+	TArray<TPair<double, FVector2D>, TInlineAllocator<60>> Starts;
 	const FVector2D Goal = Map.NearestFree(Rival);
 	for (int32 I = 0; I < 20; ++I)
 	{
@@ -270,20 +295,48 @@ TOptional<FVector2D> AKaijuBotController::FindRunUp(const FVector2D& Rival, doub
 			{
 				break;
 			}
+			// He comes after her meanwhile, and without speed there is no leap.
+			if (Mind.Wary > 0.0 && Far < 120.0)
+			{
+				continue;
+			}
 			const double Walk = FVector2D::Distance(Start, Sight.Me.At);
 			// Not past him: that is where the swings are.
 			const FVector2D To = Start - Sight.Me.At;
 			const double Along = FMath::Clamp((Rival - Sight.Me.At) | To.GetSafeNormal(), 0.0, Walk);
 			const double Passes = FVector2D::Distance(Sight.Me.At + To.GetSafeNormal() * Along, Rival);
-			const double Value = Behind * 35.0 + Far * 0.35 - Walk * 0.55 - (Passes < 50.0 ? (50.0 - Passes) * 3.0 : 0.0);
-			if (Value > BestValue)
-			{
-				BestValue = Value;
-				Best = Start;
-			}
+			Starts.Emplace(Behind * 35.0 + Far * 0.35 - Walk * 0.55 - (Passes < 50.0 ? (50.0 - Passes) * 3.0 : 0.0), Start);
 		}
 	}
-	return Best;
+	Starts.Sort([](const TPair<double, FVector2D>& A, const TPair<double, FVector2D>& B) { return A.Key > B.Key; });
+	for (int32 I = 0; I < FMath::Min(MostStarts, Starts.Num()); ++I)
+	{
+		if (!LeadsPast(Rival, Starts[I].Value))
+		{
+			return Starts[I].Value;
+		}
+	}
+	return {};
+}
+
+bool AKaijuBotController::LeadsPast(const FVector2D& Rival, const FVector2D& To) const
+{
+	TArray<FVector2D> There;
+	if (!Map.FindWay(Sight.Me.At, To, There))
+	{
+		return true;
+	}
+	const double Near = FMath::Min(Swings, FVector2D::Distance(Sight.Me.At, Rival) - 3.0);
+	FVector2D Last = Sight.Me.At;
+	for (const FVector2D& Corner : There)
+	{
+		if (FVector2D::Distance(FMath::ClosestPointOnSegment2D(Rival, Last, Corner), Rival) < Near)
+		{
+			return true;
+		}
+		Last = Corner;
+	}
+	return false;
 }
 
 void AKaijuBotController::Follow(const AMonsterCharacter& Mine, const AMonsterCharacter& Rival)
@@ -367,6 +420,8 @@ void AKaijuBotController::GetFree(const AMonsterCharacter& Mine)
 {
 	const bool bTries = Orders.Goal.IsSet() && Sight.Me.State == EMonsterState::Free && FVector2D::Distance(*Orders.Goal, Sight.Me.At) > 14.0
 		&& (FVector2D::Distance(*Orders.Goal, Sight.Rival.At) > 5.0 || FVector2D::Distance(Sight.Rival.At, Sight.Me.At) > 45.0);
+	const bool bOnlySlow = Sight.Me.Velocity.Size() > SetsOff || FMath::Abs(FMath::FindDeltaAngleDegrees(WasTurned, Sight.Me.Yaw)) > TurnsRound;
+	WasTurned = Sight.Me.Yaw;
 	if (FVector2D::Distance(Sight.Me.At, WasAt) > StuckWithin || !bTries)
 	{
 		if (bTries)
@@ -379,8 +434,9 @@ void AKaijuBotController::GetFree(const AMonsterCharacter& Mine)
 	}
 	else
 	{
-		NotMoving += KaijuBot::ThinkStep;
-		if (NotMoving > 3.0 && NotMoving <= 3.0 + KaijuBot::ThinkStep)
+		const double Before = NotMoving;
+		NotMoving += KaijuBot::ThinkStep * (bOnlySlow ? SlowCounts : 1.0);
+		if (NotMoving > 3.0 && Before <= 3.0)
 		{
 			Tell();
 		}

@@ -83,6 +83,49 @@ bool FBotGripTest::RunTest(const FString&)
 	return true;
 }
 
+KAIJU_WORLD_TEST(FBotBraceTest, "BotBraces")
+bool FBotBraceTest::RunTest(const FString&)
+{
+	// She runs at him from afar, and rams him or leaps. If he answers that at all, his feet are planted by the time she hits.
+	int32 Guards = 0;
+	for (const EMonsterMove Move : { EMonsterMove::Heavy, EMonsterMove::Signature })
+	{
+		for (int32 Seed = 0; Seed < 12; ++Seed)
+		{
+			const EBotLevel Level = Seed % 2 ? EBotLevel::Normal : EBotLevel::Hard;
+			FArena Arena;
+			Arena.Frame = Seed % 4 < 2 ? 1.f / 30.f : 1.f / 60.f;
+			if (!Arena.Start(*this)) { return false; }
+			AMonsterCharacter* Fenrir = Arena.Add(EMonsterKind::Fenrir);
+			AMonsterCharacter* Golem = Arena.Add(EMonsterKind::Golem, FVector(190, 0, 0));
+			AKaijuBotController::Take(*Golem, Level, Seed);
+			Arena.Run(1.5);
+			bool bGuards = false;
+			Golem->GetMonsterMovement()->OnMove.AddLambda([&](EMonsterMove What, EMoveNews News) { bGuards |= What == EMonsterMove::Guard && News == EMoveNews::Begins; });
+			const double Before = Golem->GetHealthShare();
+			Fenrir->GetMonsterMovement()->SetSprint(true);
+			Arena.TimeUntil([&] { return Golem->GetHealthShare() < Before; }, [&]
+			{
+				const FVector To = Golem->GetActorLocation() - Fenrir->GetActorLocation();
+				Fenrir->AddMovementInput(To.GetSafeNormal2D());
+				if (To.Size2D() / Kaiju::Metre < 72.0)
+				{
+					Fenrir->GetMonsterMovement()->PressMove(Move);
+				}
+			});
+			const double Lost = (Before - Golem->GetHealthShare()) * Golem->GetData()->Health;
+			TestTrue(TEXT("She gets there"), Lost > 0.0);
+			if (bGuards)
+			{
+				++Guards;
+				TestTrue(FString::Printf(TEXT("Move %d, level %d, %.0f fps: he has braced in time, and lost %.0f"), (int32)Move, (int32)Level, 1.f / Arena.Frame, Lost), Lost < 50.0);
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("He answers often enough to tell, %d times"), Guards), Guards >= 8);
+	return true;
+}
+
 KAIJU_WORLD_TEST(FBotMapTest, "BotMap")
 bool FBotMapTest::RunTest(const FString&)
 {
@@ -116,6 +159,10 @@ bool FBotMapTest::RunTest(const FString&)
 	TestTrue(TEXT("And is no detour round the world"), Length > 200.0 && Length < 420.0);
 	TestFalse(TEXT("Inside a building is no place to be"), Map.IsFree(FVector2D(0, 20)));
 	TestTrue(TEXT("Beside it is"), Map.IsFree(Map.NearestFree(FVector2D(0, 20))));
+	const FVector2D Leaning(-25, 0);
+	TestTrue(TEXT("Leaning against it, there is no room towards it"), Map.RoomTowards(Leaning, FVector2D(1, 0), 45.0) < 10.0);
+	TestEqual(TEXT("But along it"), Map.RoomTowards(Leaning, FVector2D(0, 1), 45.0), 45.0);
+	TestEqual(TEXT("And away from it"), Map.RoomTowards(Leaning, FVector2D(-1, 0), 45.0), 45.0);
 	return true;
 }
 

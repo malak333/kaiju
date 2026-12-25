@@ -261,13 +261,15 @@ def moulding(plan, profile, long=2.4, joint=0.01, without=()):
     prof = K.ccw(profile)
     mitred = [np.column_stack([K.offset(plan, o), np.full(len(plan), z)]) for o, z in prof]
     way = []                                                    # rings once round the plan, None where a stone ends
+    a, b = plan - np.roll(plan, 1, 0), np.roll(plan, -1, 0) - plan
+    inner, reach = a[:, 0] * b[:, 1] < a[:, 1] * b[:, 0], max(o for o, _ in prof)            # where the course of the next side is in the way
     for i, s in enumerate(sides(plan)):
         way.append(np.array([q[i] for q in mitred]))
         if i in without:
             way.append(None)
         elif s.long > long:
-            c = min(0.5 * long, 0.3 * s.long)
-            for u in np.linspace(c, s.long - c, max(1, int(round((s.long - 2 * c) / long))) + 1):
+            c, d = (max(min(0.5 * long, 0.3 * s.long), reach + 0.3 if inner[k] else 0) for k in (i, (i + 1) % len(plan)))
+            for u in np.linspace(c, s.long - d, max(1, int(round((s.long - c - d) / long))) + 1):
                 here = lambda u: np.array([s.at(u, o, z) for o, z in prof])
                 way += [here(u - joint), None, here(u + joint)]
     k = next(i for i, r in enumerate(way) if r is None) + 1
@@ -357,8 +359,8 @@ def girder(path, w, h, roll=0.0, t=None, torn=(0.0, 0.0), rng=None, box_=False):
         c, s = math.cos(roll[j]), math.sin(roll[j])
         ring = p[j] + sec[:, :1] * (c * x + s * y) + sec[:, 1:] * (c * y - s * x)
         for end, sign, much in ((0, 1, torn[0]), (k - 1, -1, torn[1])):
-            if j == end and much:
-                ring = ring + way[j] * sign * rng.uniform(0, much, (len(sec), 1))
+            if j == end and much:                               # never so far that it runs into the next ring
+                ring = ring + way[j] * sign * rng.uniform(0, min(much, 0.7 * np.linalg.norm(p[j + sign] - p[j])), (len(sec), 1))
         rings.append(ring)
     return outward(loft(rings, uv=True))
 
@@ -386,6 +388,11 @@ class Piece:
             np.minimum.at(lo, self.shell, self.v[self.t[:, k]])
             np.maximum.at(hi, self.shell, self.v[self.t[:, k]])
         return lo, hi
+
+    def volumes(self):
+        """Of every shell. A room in a house is a shell turned inside out: less than nothing."""
+        p = self.v[self.t] - self.v.mean(0)
+        return np.bincount(self.shell, np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])) / 6)
 
     def only(self, shells):
         """The shells for which the mask is set."""
@@ -424,10 +431,14 @@ class Piece:
         keep[small] = [there(p) == inside for p in ((lo + hi) / 2)[small]]
         out = [self.only(keep)] if keep.any() else []
         knife = solid(c, slot)
-        for i in np.nonzero(~far & ~small)[0]:
-            one = np.zeros(len(lo), bool)
-            one[i] = True
-            me = K.boolean(self.only(one).mesh(), knife.mesh(), "INTERSECT" if inside else "DIFFERENCE", may_be_empty=True)
+        size, each = self.volumes(), np.arange(len(lo))
+        home = each.copy()                                      # a room is cut together with the house round it, or the break would not show it
+        for i in np.nonzero(~far & ~small & (size < 0))[0]:
+            house = np.nonzero((size > -size[i]) & (lo <= lo[i]).all(1) & (hi >= hi[i]).all(1))[0]
+            if len(house):
+                home[i] = house[size[house].argmin()]
+        for i in np.nonzero(~far & ~small & (home == each))[0]:
+            me = K.boolean(self.only(home == i).mesh(), knife.mesh(), "INTERSECT" if inside else "DIFFERENCE", may_be_empty=True)
             if me is not None:
                 me = K.triangulate(me)
                 out.append(piece_of(me))

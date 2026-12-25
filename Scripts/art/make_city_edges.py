@@ -769,7 +769,7 @@ def StreetEnd_1():
     heap.piece().add(m, 60)
     # Two corners of the house: one shows its front, the other its rooms.
     paint = {"Limestone__BFB6A4": "Limestone__E3DACA", "PaintedMetal__4A5A50": "PaintedMetal__2F4A5C"}
-    a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5))])
+    a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5)), ((6.6, -6.8, 29.8), (3.2, 2.8, 3.4))])
     set_down(m, a, rot(8, -15, 0) @ rot(0, 0, 108), (-2.0, -9.8, 0.2), heap)
     b = broken_off("Loft_A_Top", (-24, -19, 13), (-6, -7, 41), 9, [((-7, -14, 24), (5, 6, 5))], slots=paint)
     set_down(m, b, rot(-12, -11, 0) @ rot(0, 0, -103), (-3.5, 11.5, 0.6), heap)
@@ -1072,7 +1072,7 @@ def post(m, x, y, top, r=0.2, lean=(0.0, 0.0), sound=False, dung=False, deep=4.0
     white = np.full(n, 99.0)
     if dung:                                                    # it has run down one side of the pile further than down the other
         own = np.random.default_rng(int(1e6 * a[0]))            # so that the dirt doesn't move the other piles
-        white = zs[-1] - min(0.9, zs[-1] - zs[-2] - 0.05) * (0.42 + 0.32 * np.cos(a - own.uniform(0, 6)) + own.uniform(-0.14, 0.14, n))
+        white = zs[-1] - min(0.9, zs[-1] - zs[-2] - 0.05) * (0.48 + 0.30 * np.cos(a - own.uniform(0, 6)) + own.uniform(-0.12, 0.12, n))
         rings.insert(len(zs) - 1, np.column_stack([0.5 * (rings[len(zs) - 2][:, :2] + rings[len(zs) - 1][:, :2]), white]))
 
     def coat(c, normal):

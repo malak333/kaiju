@@ -142,11 +142,11 @@ bool FDoubleKnockoutTest::RunTest(const FString&)
 		TestEqual(TEXT("Decided once"), Trial.Count(EMatchEvent::Decided), 1);
 		return Trial.Match;
 	};
-	TestEqual(TEXT("After 3:33 whoever lost less health wins"), Late(5000.0, 4000.0, 0.0).Winner, 1);
-	TestEqual(TEXT("Even a moment apart"), Late(4000.0, 5000.0, 0.06).Winner, 0);
-	TestTrue(TEXT("It is still a double knockout"), Late(4000.0, 5000.0, 0.06).bDoubleKnockout);
-	TestEqual(TEXT("Even is a draw"), Late(4000.0, 4000.5, 0.0).Winner, (int32)INDEX_NONE);
-	TestEqual(TEXT("Any later, and the first one down has lost"), Late(1000.0, 4000.0, 0.2).Winner, 1);
+	TestEqual(TEXT("After 3:33 whoever lost less health wins"), Late(1.25, 1.0, 0.0).Winner, 1);
+	TestEqual(TEXT("Even a moment apart"), Late(1.0, 1.25, 0.06).Winner, 0);
+	TestTrue(TEXT("It is still a double knockout"), Late(1.0, 1.25, 0.06).bDoubleKnockout);
+	TestEqual(TEXT("Even is a draw"), Late(1.0, 1.001, 0.0).Winner, (int32)INDEX_NONE);
+	TestEqual(TEXT("Any later, and the first one down has lost"), Late(1.0, 1.5, 0.2).Winner, 1);
 	return true;
 }
 

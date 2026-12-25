@@ -151,7 +151,7 @@ void UKaijuMatchSubsystem::Watch(int32 I)
 	Side.LastHealth = Monster.GetHealth();
 	if (Lost > 0.0 && Match.Phase == EMatchPhase::Fight)
 	{
-		Match.Fighters[I].Suffered += Lost;
+		Match.Fighters[I].Suffered += Lost / Monster.GetData()->Health;
 		Rival.Tally.DamageDealt += Lost;
 		const FMonsterFight& Dealt = Rival.Monster->GetMonsterMovement()->GetFight();
 		UE_LOG(LogKaiju, Verbose, TEXT("%s loses %.0f: rival's move %d, state %d, own state %d"), *Monster.GetName(), Lost, (int32)Dealt.Move, (int32)Dealt.State, (int32)Monster.GetMonsterMovement()->GetFight().State);

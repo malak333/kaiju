@@ -888,10 +888,10 @@ void FKaijuMenu::DrawResult(FKaijuInk& Ink)
 	const FMatch& Fight = Now->GetMatch();
 	const bool bDraw = Fight.Winner == INDEX_NONE;
 	const EMonsterKind Winner = (EMonsterKind)FMath::Max(0, Fight.Winner);
-	DrawHeading(Ink, bDraw ? TEXT("DOUBLE KNOCKOUT") : TEXT("THE LAST ONE STANDING"), Margin, 160.f);
+	DrawHeading(Ink, Fight.bDoubleKnockout ? TEXT("DOUBLE KNOCKOUT") : TEXT("THE LAST ONE STANDING"), Margin, 160.f);
 	Ink.Write(bDraw ? TEXT("DRAW") : NameOf(Winner), Margin - 6.f, 290.f, Text(EInkFace::Black, 128.f, Paper, EInkAlign::Left, 50));
 	Ink.Box(Margin, 318.f, 470.f, 3.f, bDraw ? Fog : ColorOf(Winner));
-	Ink.Write(FString::Printf(TEXT("%s%s"), *Clock(Fight.Clock), !bDraw && Fight.bDoubleKnockout ? TEXT("   Both fell. The one that lost less health wins.") : TEXT(" of fight")), Margin, 366.f, Text(EInkFace::Light, 27.f, Fog));
+	Ink.Write(Clock(Fight.Clock) + (!bDraw && Fight.bDoubleKnockout ? TEXT(" of fight. The winner lost a smaller share of health.") : TEXT(" of fight")), Margin, 366.f, Text(EInkFace::Light, 27.f, Fog));
 
 	const float Columns[2] = { Margin + 470.f, Margin + 650.f };
 	float Y = 452.f;

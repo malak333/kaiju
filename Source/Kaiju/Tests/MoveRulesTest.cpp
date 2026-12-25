@@ -106,6 +106,49 @@ bool FKaijuGearTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKaijuSwingRuleTest, "Kaiju.Rules.Move.Swing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FKaijuSwingRuleTest::RunTest(const FString&)
+{
+	// A wall along x = 0 that faces the runner, who comes from the left at full speed with the stick straight into it.
+	const FMonsterMoveStats Fenrir = KaijuRoster::FenrirMove();
+	const FVector2D Normal(-1.0, 0.0);
+	for (const double Rate : { 30.0, 120.0 })
+	{
+		for (const double Angle : { 90.0, 60.0, 30.0, 10.0 })
+		{
+			const FVector2D Way = FVector2D(1.0, 0.0).GetRotated(90.0 - Angle);
+			FMonsterMoveState State;
+			State.Yaw = 90.0 - Angle;
+			State.Velocity = Way * Fenrir.TopSpeed();
+			State.Gear = Fenrir.TopGear();
+			FMonsterMoveInput Input = Sprint();
+			Input.bUnchained = true;
+			Input.Swing = KaijuRules::AlongWall(Way, FVector2D(0.7, 0.7), Normal);
+			double Off = KaijuRules::SwingRoom(Fenrir, Fenrir.TopSpeed(), Way | -Normal), Slowest = 1e9;
+			const double Room = Off;
+			double Time = 0.0;
+			for (; Time < 3.0 && State.Velocity.X > 0.5; Time += 1.0 / Rate)
+			{
+				KaijuRules::StepMove(State, Fenrir, Input, 1.0 / Rate);
+				Off -= State.Velocity.X / Rate;
+				Slowest = FMath::Min(Slowest, State.Velocity.Size());
+			}
+			AddInfo(FString::Printf(TEXT("From %.0f degrees at %.0f frames: %.1f m of room, %.2f s, ends %.1f m off the wall"), Angle, Rate, Room, Time, Off));
+			TestTrue(TEXT("Comes round before the wall, and not much earlier"), Off > -1.0 && Off < 3.0);
+			TestTrue(TEXT("To the side the stick points to"), State.Velocity.Y > 60.0);
+			TestTrue(TEXT("Without losing speed"), Slowest > 61.0);
+		}
+	}
+
+	const FVector2D Up(0.0, -1.0);
+	TestTrue(TEXT("Beside a wall the stick into it means along it"), KaijuRules::StickBesideWall(FVector2D(1.0, 0.0), Up, Normal).Equals(Up, 0.001));
+	TestTrue(TEXT("Away from it stays as it is"), KaijuRules::StickBesideWall(FVector2D(-0.5, 0.2), Up, Normal).Equals(FVector2D(-0.5, 0.2)));
+	const FVector2D Back = KaijuRules::StickBesideWall(FVector2D(0.6, 0.8), Up, Normal);
+	TestTrue(TEXT("Turning back goes round on the open side"), Back.X < -0.5 && Back.Y > 0.7);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKaijuFrameRateTest, "Kaiju.Rules.Move.FrameRate", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 bool FKaijuFrameRateTest::RunTest(const FString&)

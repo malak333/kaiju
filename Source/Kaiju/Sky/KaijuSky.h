@@ -32,7 +32,7 @@ private:
 	/** The weather and the music of the match that is on */
 	void FollowMatch(double Dt);
 	void Rain(double Strength);
-	/** Follows the camera, so that nobody fights a black shape */
+	/** Follows the cameras, so that nobody fights a black shape */
 	void LightMonsters();
 	void Flash(double Dt);
 
@@ -42,8 +42,9 @@ private:
 	TObjectPtr<UDirectionalLightComponent> Lightning;
 	UPROPERTY()
 	TObjectPtr<USkyLightComponent> Dome;
+	/** One for each player's camera */
 	UPROPERTY()
-	TObjectPtr<UDirectionalLightComponent> Fill;
+	TArray<TObjectPtr<UDirectionalLightComponent>> Fills;
 	UPROPERTY()
 	TObjectPtr<UExponentialHeightFogComponent> Haze;
 	UPROPERTY()

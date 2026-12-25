@@ -10,6 +10,7 @@
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Player/KaijuPlayerController.h"
 
 namespace
 {
@@ -77,6 +78,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 {
 	// Before and after a fight everyone sees the same scene.
 	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	const AKaijuPlayerController* Player = Cast<AKaijuPlayerController>(PCOwner);
 	double Black = 0.0;
 	if (Match && Match->GetShots().Look(OutVT.POV, Black))
 	{
@@ -94,7 +96,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 		}
 		if (const AMonsterCharacter* Focus = Match->GetShots().GetFocus())
 		{
-			Fade.Update(*Focus, OutVT.POV.Location, bCut ? LongAgo : DeltaTime);
+			Fade.Update(*Focus, OutVT.POV.Location, bCut ? LongAgo : DeltaTime, Player ? Player->GetIndex() : 0);
 		}
 		return;
 	}
@@ -153,7 +155,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	Jolt.Step(0.0, 2.6, 0.5, DeltaTime);
 	Camera.Z += FMath::Max(Jolt.At * Kaiju::Metre, Ground + HardClearance * Kaiju::Metre - Camera.Z);
 
-	Fade.Update(*Monster, Camera, bCut ? LongAgo : DeltaTime);
+	Fade.Update(*Monster, Camera, bCut ? LongAgo : DeltaTime, Player ? Player->GetIndex() : 0, Match && Player && Player->IsLockedOn() ? Match->RivalOf(Monster) : nullptr);
 	HideAround(*Monster, Camera);
 
 	OutVT.POV.Location = Camera;

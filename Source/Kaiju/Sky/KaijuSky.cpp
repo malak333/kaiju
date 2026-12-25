@@ -9,6 +9,8 @@
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -34,8 +36,27 @@ namespace
 	/** So many times as strong in the scenes before and after a fight */
 	constexpr double SceneCalm = 1.5;
 	constexpr double SceneStorm = 2.8;
+	/** Two players have a light each. */
+	constexpr double EachOfTwo = 0.75;
 	/** Share of the way to the wanted loudness in one second */
 	constexpr double MusicChange = 0.8;
+
+	/** Three sheets of rain round each camera, near and far, so it has depth. Metres. */
+	constexpr double Sheets[] = { 9.0, 24.0, 60.0 };
+
+	/** The players in front of this screen: one, or two side by side */
+	TArray<APlayerController*> PlayersAt(const UWorld& World)
+	{
+		TArray<APlayerController*> Found;
+		for (const ULocalPlayer* Player : World.GetGameInstance() ? World.GetGameInstance()->GetLocalPlayers() : TArray<ULocalPlayer*>())
+		{
+			if (Player->PlayerController && Player->PlayerController->GetWorld() == &World)
+			{
+				Found.Add(Player->PlayerController);
+			}
+		}
+		return Found;
+	}
 
 	double After(double Value, double From) { return FMath::Clamp((Value - From) / (1.0 - From), 0.0, 1.0); }
 }
@@ -82,18 +103,23 @@ void UKaijuSky::OnWorldBeginPlay(UWorld& World)
 		Lightning->SetIntensity(0.f);
 		Lightning->SetVisibility(false);
 	}
-	if (ADirectionalLight* Lamp = World.SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-35.0, 0.0, 0.0)))
+	for (int32 I = 0; I < 2; ++I)
 	{
-		// It shines on monsters only, and on nothing around them.
-		Fill = Cast<UDirectionalLightComponent>(Lamp->GetLightComponent());
-		Fill->SetMobility(EComponentMobility::Movable);
-		Fill->SetAtmosphereSunLight(false);
-		Fill->SetCastShadows(false);
-		Fill->SetLightingChannels(false, true, false);
-		Fill->SetAffectGlobalIllumination(false);
-		Fill->SetVolumetricScatteringIntensity(0.f);
-		Fill->SetLightColor(FLinearColor(0.86f, 0.92f, 1.f));
-		Fill->SetIntensity((float)FillCalm);
+		if (ADirectionalLight* Lamp = World.SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-35.0, 0.0, 0.0)))
+		{
+			// It shines on monsters only, and on nothing around them.
+			UDirectionalLightComponent* Fill = Cast<UDirectionalLightComponent>(Lamp->GetLightComponent());
+			Fill->SetMobility(EComponentMobility::Movable);
+			Fill->SetAtmosphereSunLight(false);
+			Fill->SetCastShadows(false);
+			Fill->SetLightingChannels(false, true, false);
+			Fill->SetAffectGlobalIllumination(false);
+			Fill->SetVolumetricScatteringIntensity(0.f);
+			Fill->SetLightColor(FLinearColor(0.86f, 0.92f, 1.f));
+			Fill->SetIntensity((float)FillCalm);
+			Fill->SetVisibility(I == 0);
+			Fills.Add(Fill);
+		}
 	}
 	for (TActorIterator<AVolumetricCloud> It(&World); It; ++It)
 	{
@@ -135,64 +161,69 @@ void UKaijuSky::FollowMatch(double Dt)
 
 void UKaijuSky::Rain(double Strength)
 {
-	int32 Cameras = 0;
-	if (Strength > 0.0)
+	UStaticMesh* Mesh = Strength > 0.0 ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")) : nullptr;
+	UMaterialInterface* Material = Strength > 0.0 ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/City/Materials/M_Rain.M_Rain"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	const TArray<APlayerController*> Players = Mesh && Material ? PlayersAt(*GetWorld()) : TArray<APlayerController*>();
+	for (int32 I = 0; I < Players.Num() * UE_ARRAY_COUNT(Sheets); ++I)
 	{
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-		UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/City/Materials/M_Rain.M_Rain"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && Mesh && Material; ++It)
+		if (!Curtains.IsValidIndex(I))
 		{
-			if (!It->Get()->IsLocalController())
+			const double Radius = Sheets[I % UE_ARRAY_COUNT(Sheets)];
+			AActor* Actor = GetWorld()->SpawnActor<AActor>();
+			UStaticMeshComponent* Curtain = NewObject<UStaticMeshComponent>(Actor);
+			Actor->SetRootComponent(Curtain);
+			Curtain->SetMobility(EComponentMobility::Movable);
+			Curtain->SetStaticMesh(Mesh);
+			Curtain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Curtain->SetCastShadow(false);
+			Curtain->bReceivesDecals = false;
+			Curtain->SetWorldScale3D(FVector(Radius * 2.0, Radius * 2.0, Radius * 3.0));
+			Curtain->RegisterComponent();
+			UMaterialInstanceDynamic* Paint = Curtain->CreateDynamicMaterialInstance(0, Material);
+			Paint->SetScalarParameterValue(TEXT("Radius"), Radius);
+			Curtains.Add(Curtain);
+			RainPaint.Add(Paint);
+		}
+		APlayerController* Mine = Players[I / UE_ARRAY_COUNT(Sheets)];
+		FVector Eye;
+		FRotator Way;
+		Mine->GetPlayerViewPoint(Eye, Way);
+		Curtains[I]->SetWorldLocation(Eye);
+		RainPaint[I]->SetScalarParameterValue(TEXT("Strength"), Strength);
+		for (APlayerController* Player : Players)
+		{
+			// Or the other player would see it stand in the street.
+			if (Player != Mine)
 			{
-				continue;
-			}
-			// Three sheets, near and far, so it has depth.
-			for (const double Radius : { 9.0, 24.0, 60.0 })
-			{
-				if (!Curtains.IsValidIndex(Cameras))
-				{
-					AActor* Actor = GetWorld()->SpawnActor<AActor>();
-					UStaticMeshComponent* Curtain = NewObject<UStaticMeshComponent>(Actor);
-					Actor->SetRootComponent(Curtain);
-					Curtain->SetMobility(EComponentMobility::Movable);
-					Curtain->SetStaticMesh(Mesh);
-					Curtain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-					Curtain->SetCastShadow(false);
-					Curtain->bReceivesDecals = false;
-					Curtain->SetWorldScale3D(FVector(Radius * 2.0, Radius * 2.0, Radius * 3.0));
-					Curtain->RegisterComponent();
-					UMaterialInstanceDynamic* Paint = Curtain->CreateDynamicMaterialInstance(0, Material);
-					Paint->SetScalarParameterValue(TEXT("Radius"), Radius);
-					Curtains.Add(Curtain);
-					RainPaint.Add(Paint);
-				}
-				FVector Eye;
-				FRotator Way;
-				It->Get()->GetPlayerViewPoint(Eye, Way);
-				Curtains[Cameras]->SetWorldLocation(Eye);
-				RainPaint[Cameras]->SetScalarParameterValue(TEXT("Strength"), Strength);
-				++Cameras;
+				Player->HiddenPrimitiveComponents.AddUnique(Curtains[I].Get());
 			}
 		}
 	}
 	for (int32 I = 0; I < Curtains.Num(); ++I)
 	{
-		Curtains[I]->SetVisibility(I < Cameras);
+		Curtains[I]->SetVisibility(I < Players.Num() * (int32)UE_ARRAY_COUNT(Sheets));
 	}
 }
 
 void UKaijuSky::LightMonsters()
 {
-	const APlayerController* First = GetWorld()->GetFirstPlayerController();
-	if (Fill && First)
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	const bool bScene = Match && !Match->IsOwnView();
+	const double Light = FMath::Lerp(FillCalm, FillStorm, Storm) * (bScene ? FMath::Lerp(SceneCalm, SceneStorm, Storm) : 1.0);
+	const TArray<APlayerController*> Players = PlayersAt(*GetWorld());
+	const int32 Views = bScene ? 1 : Players.Num();
+	for (int32 I = 0; I < Fills.Num(); ++I)
 	{
-		FVector Eye;
-		FRotator Way;
-		First->GetPlayerViewPoint(Eye, Way);
-		// From above and a little from the side, which shows the shape.
-		Fill->SetWorldRotation(FRotator(-38.0, Way.Yaw + 32.0, 0.0));
-		const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
-		Fill->SetIntensity(FMath::Lerp(FillCalm, FillStorm, Storm) * (Match && !Match->IsOwnView() ? FMath::Lerp(SceneCalm, SceneStorm, Storm) : 1.0));
+		Fills[I]->SetVisibility(I < Views);
+		if (I < Views && I < Players.Num())
+		{
+			FVector Eye;
+			FRotator Way;
+			Players[I]->GetPlayerViewPoint(Eye, Way);
+			// From above and a little from the side, which shows the shape.
+			Fills[I]->SetWorldRotation(FRotator(-38.0, Way.Yaw + 32.0, 0.0));
+			Fills[I]->SetIntensity(Views > 1 ? Light * EachOfTwo : Light);
+		}
 	}
 }
 

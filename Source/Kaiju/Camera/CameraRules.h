@@ -15,14 +15,14 @@ struct KAIJU_API FLockOnStats
 
 	/** The most the view turns past the line to the rival, for when it is close */
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
-	float MostAside = 50.f;
+	float MostAside = 80.f;
 
 	/** Closer than Near it leaves the view alone, and from Far on it has its full strength. */
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
-	float Near = 16.f;
+	float Near = 5.f;
 
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
-	float Far = 45.f;
+	float Far = 16.f;
 
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
 	float Rate = 3.2f;

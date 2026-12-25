@@ -7,36 +7,38 @@ This is an original game. Its monsters come from public-domain mythology, and it
 
 ## Where it stands
 
-Early prototype. You can play whole matches in New York: against the computer (Easy, Normal or Hard) or against a second player
-in split screen. The city stays wrecked. The question it is there to answer is: **does the weight feel right?**
+The first level can be played from start to finish: Golem against Fenrir in New York, alone against the computer or with two
+players on one screen. Buildings crack, lean, fall and stay down.
+
+A match is one long fight, about four to six minutes. Until 3:33 a monster that runs out of health gets up again, enraged and with
+a quarter of its health, and its rival's ultimate is full. A storm builds up on the way there, and once it has arrived the next
+knockout is final.
 
 ## Play it
 
 After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen and Alt+F4 quits.
 
-| | Keyboard and mouse | Xbox controller | PlayStation controller |
-|---|---|---|---|
-| Move | WASD | Left stick | Left stick |
-| Look | Mouse | Right stick | Right stick |
-| Sprint | Left Shift | RT | R2 |
-| Light attack | Left button | X | Square |
-| Heavy attack | Right button | Y | Triangle |
-| Guard or sidestep | Left Ctrl or C | B | Circle |
-| Travel | Space | A | Cross |
-| Grab | E | LB | L1 |
-| Signature | F | RB | R1 |
-| Ultimate | Q | LT | L2 |
-| Look at the rival, on or off | Middle button or T | R3 | R3 |
-| Pause | Esc or P | Menu | Options |
+| | Keyboard and mouse | Xbox controller | PlayStation controller | Golem | Fenrir |
+|---|---|---|---|---|---|
+| Move | WASD | Left stick | Left stick | | |
+| Look | Mouse | Right stick | Right stick | | |
+| Run | Left Shift | RT | R2 | | Three gears, one after the other |
+| Light | Left button | X | Square | Stone jabs | Snapping bites |
+| Heavy | Right button | Y | Triangle | Wrecking arm (hold for more) | Shoulder check |
+| Guard | Left Ctrl or C | B | Circle | Brace (hold) | Sidestep |
+| Grab | E | LB | L1 | Hurl | Drag |
+| Travel | Space | A | Cross | Avalanche | Wall kick |
+| Signature | F | RB | R1 | Rebuild (at a pile of rubble) | Pounce |
+| Ultimate | Q | LT | L2 | Landslide | Unchained |
+| Keep the rival in view | T or middle button | Press right stick | R3 | | |
+| Pause | Esc or P | Menu | Options | | |
 
-The clock counts up. A monster that runs out of health before 3:33 gets up again, angry. After that, whoever goes down stays down.
+The ultimate fills up as you deal and take damage. Every move and what it is for is also in the game, under **Controls**.
 
-For two players, choose **Second player** and press a button on the second controller. With only one controller, the first player
-takes the keyboard and mouse.
+For two players, choose **Second player** as the opponent. One plays with keyboard and mouse and the other with a controller,
+or both with controllers.
 
 PlayStation controllers need Microsoft GameInput. If yours does nothing, run `winget install Microsoft.GameInput`.
-
-Fenrir's sprint builds through three gears. From the second one, running into Golem launches him.
 
 ## Build it
 
@@ -50,19 +52,34 @@ If Unreal is not in `E:\UE_5.9`, set the environment variable `UE` to its folder
 
 ## Scripts
 
-- `Scripts\Play.bat` plays the prototype.
+- `Scripts\Play.bat` plays the game. `-KaijuFight=Fenrir,Computer,Hard` goes straight into a fight, and
+  `-KaijuFight=Golem,Player` into one for two.
 - `Scripts\Test.bat` runs the automatic tests. `Scripts\Test.bat Kaiju.Rules` runs one group.
 
 The rest are for Git Bash:
 
 - `Scripts/build.sh` compiles, and `Scripts/test_all.sh` runs all tests in two halves at once.
+- `Scripts/bots.sh Hard,Hard 10` lets the computer fight itself ten times, quickly and without a picture, and sums up how it went.
 - `Scripts/shoot.sh` takes pictures of the running game, and `Scripts/record.sh` records its sound.
-- `Scripts/bots.sh Normal,Normal 10` lets the computer fight itself ten times without a picture and sums the fights up.
-- `Scripts/run_py.sh <script>` runs one of these inside Unreal: `make_materials.py`, `make_content.py` (maps and starting numbers)
-  and `make_art.py` (models, textures and sounds), in that order.
+- `Scripts/run_py.sh <script>` runs one of these inside Unreal, in this order:
 
-The numbers that decide how the monsters feel are in `Content/Monsters/DA_Golem` and `DA_Fenrir`. Dust and hit sounds are in
-`Content/Effects/DA_Effects`.
+| Script | Makes |
+|---|---|
+| `make_materials.py` | The materials of the monsters and the gym |
+| `make_content.py` | The monsters' starting numbers and `L_Gym`, a small test street |
+| `make_art.py` | The monsters' models, textures, sounds and effects |
+| `make_city.py` | The city's materials, breakable buildings, props and sounds |
+| `make_map.py` | `L_NewYork`. It builds the level anew, so changes made in the editor are lost |
+| `make_match.py` | The match's rules, the computer's skill and the sounds around a fight |
+
+What can be tuned without code:
+
+| Data | Decides |
+|---|---|
+| `Content/Monsters/DA_Golem`, `DA_Fenrir` | How the monsters move, fight and are filmed |
+| `Content/City/DA_City` | How buildings break and what the weather does |
+| `Content/Match/DA_Match` | The clock, the storm and the computer opponent |
+| `Content/Effects/DA_Effects` | Dust, hits and their sounds |
 
 ## Skip the menu
 
@@ -78,12 +95,16 @@ Every match adds a line to `Saved/Logs/Matches.csv`. In the console, `KaijuDebug
 ## Models, movement and sound
 
 Everything is made by the scripts in `Scripts/art`, from nothing: no downloads, no scans, no recordings. They write to
-`Art/Generated/`, which Git ignores, and `make_art.py` brings the result into Unreal.
+`Art/Generated/`, which Git ignores, and the scripts above bring the result into Unreal.
 
 | Script | Run it with | Makes |
 |---|---|---|
 | `make_golem.py`, `make_fenrir.py` | Blender 5.3: `blender -b --factory-startup -P Scripts/art/make_golem.py` | The two models and their textures |
-| `make_sounds.py`, `make_dust.py` | Python with NumPy and Pillow | Every sound, the dust and the grit |
+| `make_city_low.py`, `make_city_mid.py`, `make_city_towers.py` | Blender | The buildings, each whole, damaged and in two halves, and the skyline |
+| `make_city_props.py` | Blender | Vehicles, street furniture, trees and docks |
+| `make_city_textures.py` | Python with NumPy and Pillow | Brick, stone, glass, asphalt and the rest of the city's surfaces |
+| `make_sounds.py`, `make_city_sounds.py`, `make_match_sounds.py` | Python with NumPy | Every sound, and the music |
+| `make_dust.py` | Python with NumPy and Pillow | The dust and the grit |
 
 There are no animation clips. `Source/Kaiju/Body` works out every frame from how the monster really moves: each foot is pinned to
 the street until it steps, which is why feet don't slide. To use another model, set `Mesh` in the monster's data asset; its bones

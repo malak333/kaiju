@@ -266,6 +266,6 @@ void UKaijuSky::Tick(float DeltaTime)
 		}
 	};
 	Volume(CityLoop, FMath::Lerp(2.2, 0.8, Storm));
-	Volume(StormLoop, 0.12 + 0.75 * Storm);
-	Volume(MusicLoop, Music * 0.55);
+	Volume(StormLoop, 0.15 + 2.3 * Storm);
+	Volume(MusicLoop, Music * 0.8);
 }

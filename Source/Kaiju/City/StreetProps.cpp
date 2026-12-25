@@ -303,15 +303,22 @@ double AStreetProps::Hides(const UWorld& World, const FVector& Eye, const FVecto
 
 void AStreetProps::ClearLens(const UWorld& World, const FVector& Eye, double Radius)
 {
+	/** A billboard is a wall from further away than a lamp is a line. */
+	constexpr double BoardRoom = 2.6;
 	for (TActorIterator<AStreetProps> It(&World); It; ++It)
 	{
-		It->ForNear(FVector2D(Eye), Radius, [&](int32 I)
+		It->ForNear(FVector2D(Eye), Radius * BoardRoom, [&](int32 I)
 		{
 			FThing& Thing = It->Things[I];
 			const FStreetPropKind& Kind = It->Kinds[Thing.Kind];
+			const bool bBoard = Kind.Mesh && Kind.Mesh->GetName().Contains(TEXT("Billboard"));
+			if (!bBoard && FVector2D::Distance(Thing.Place, FVector2D(Eye)) > Radius)
+			{
+				return;
+			}
 			const double Top = Kind.Places[Thing.Index].GetTranslation().Z / Kaiju::Metre + Kind.Height;
 			// A bench far below the lens is out of the picture.
-			if (Thing.bStands && Kind.Height < LeavesFrom && Top > Eye.Z - Radius * 0.35)
+			if (Thing.bStands && (bBoard || Kind.Height < LeavesFrom) && Top > Eye.Z - Radius * 0.35)
 			{
 				It->Hide(Thing);
 			}

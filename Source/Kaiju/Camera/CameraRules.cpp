@@ -19,7 +19,7 @@ namespace KaijuCamera
 
 	double FitDistance(double Aspect)
 	{
-		return FMath::Clamp(FMath::Pow((16.0 / 9.0) / FMath::Max(Aspect, 0.1), 0.35), 1.0, 1.5);
+		return FMath::Clamp(FMath::Pow((16.0 / 9.0) / FMath::Max(Aspect, 0.1), 0.62), 1.0, 1.6);
 	}
 
 	double FitFieldOfView(double FieldOfView, double Aspect)
@@ -59,7 +59,7 @@ namespace KaijuCamera
 		const double Most = PastRival(Stats, Distance, Behind);
 		// Anywhere between hidden behind the own monster and out at the side is fine, so small steps don't move the picture.
 		const double Side = Off >= 0.0 ? 1.0 : -1.0;
-		const double Wanted = Side * FMath::Clamp(FMath::Abs(Off), Most * 0.7, Most);
+		const double Wanted = Side * FMath::Clamp(FMath::Abs(Off), Most * 0.85, Most);
 		const double Turn = (Off - Wanted) * (1.0 - FMath::Exp(-Stats.Rate * Strength * Dt));
 		return Yaw + FMath::Clamp(Turn, -Stats.FastestTurn * Dt, Stats.FastestTurn * Dt);
 	}

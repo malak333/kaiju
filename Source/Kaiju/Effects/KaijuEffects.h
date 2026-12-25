@@ -5,6 +5,7 @@
 #include "KaijuEffects.generated.h"
 
 class AMonsterCharacter;
+class USoundEffectSubmixPreset;
 class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class UKaijuEffectsData;
@@ -49,6 +50,12 @@ protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
+	/** The last thing that happens to every sound */
+	void Master();
+
+	UPROPERTY()
+	TArray<TObjectPtr<USoundEffectSubmixPreset>> Mastering;
+
 	struct FPuff
 	{
 		/** Metres */

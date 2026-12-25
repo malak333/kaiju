@@ -3,7 +3,7 @@
 Shells and Models come from city_props_kit.py: closed surfaces in metres, texture coordinates in metres.
   Side        one straight side of a stone building: u runs to the right seen from outside, d points out of it, z up.
   lay         cuts a wall into stones whose joints fall on those painted in the limestone texture.
-  dressed, rugged, stone, block, moulding   the stones themselves.
+  dressed, rugged, stone, block, moulding   the stones themselves; painted and single fit the texture to them.
   Piece, finished    a model that already exists, as arrays to cut, bend and lay down.
   broken_slab, bars, girder   floors and steel after a fall.
   Mound, fragments   a heap of rubble and the lumps that lie on it.
@@ -17,7 +17,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 import city_towers_kit as K
-from city_props_kit import Shell, loft, noise3, signed_volume, tube, unit  # noqa: E402
+from city_props_kit import Shell, loft, newell, noise3, signed_volume, tube, unit  # noqa: E402
 
 
 # ------------------------------------------------------------------------------------------------ shells
@@ -129,9 +129,49 @@ def lay(u0, u1, z0, z1, high=1.0, gaps=(), start=0.2, shift=0.0, least=0.42):
 
 
 def painted(s, high=1.0, start=0.2, shift=0.0):
-    """Texture for stones from `lay`: the joints in the picture, 0.75 m apart, land on the real ones."""
+    """Texture for stones from `lay`: the joints in the picture, 0.75 m apart, land on the real ones. The metre on top is Unreal's:
+    its importer turns v into 1 - v and the material divides that by the size of the picture, so all lies one metre off from where Blender shows it."""
     k = 0.75 / high
-    return s.shift_uv(-shift, -start).scale_uv(k, k)
+    return s.shift_uv(-shift, -start).scale_uv(k, k).shift_uv(0, 1)
+
+
+def single(s):
+    """Texture for one stone: each of its sides lies within one block of the picture, 1.5 x 0.75 m, so that no painted joint runs across it.
+    The block is the one that `painted` would show about there. A very long side keeps the upright joints."""
+    way, uv = [], []
+    for f in s.f:
+        p = s.v[list(f)]
+        n = newell(p[None])[0]
+        a = int(np.argmax(np.abs(n) * (1, 1, 1.001)))
+        k = 1 if n[a] > 0 else -1
+        way.append((a, k))
+        uv.append(np.stack([(k * p[:, 1], -k * p[:, 0], k * p[:, 0])[a], p[:, 1] if a == 2 else p[:, 2]], 1))
+    side, edges = list(range(len(s.f))), {}
+
+    def root(i):
+        while side[i] != i:
+            i = side[i]
+        return i
+    for i, f in enumerate(s.f):                                 # faces that touch and look the same way are one side
+        for e in zip(f, f[1:] + f[:1]):
+            j = edges.pop(e[::-1], None)
+            if j is None:
+                edges[e] = i
+            elif way[i] == way[j]:
+                side[root(i)] = root(j)
+    side = np.array([root(i) for i in range(len(side))])
+    for k in np.unique(side):
+        ids = np.nonzero(side == k)[0]
+        p = np.concatenate([uv[i] for i in ids])
+        mid, (w, h) = (p.min(0) + p.max(0)) / 2, np.ptp(p, axis=0)
+        fv = min(1.0, 0.67 / h)
+        fu = min(1.6 * fv, 1.42 / w) if w < 3 else fv
+        row = math.floor(mid[1])
+        half = 0.75 * (row % 2 == 0)
+        middle = (1.5 * math.floor((0.75 * mid[0] - half) / 1.5) + half + 0.75, 0.75 * row + 1.375)
+        for i in ids:
+            uv[i] = (uv[i] - mid) * (fu, fv) + middle
+    return Shell(s.v, s.f, uv)
 
 
 def _corners(st, joint):
@@ -193,7 +233,7 @@ def stone(front, d0, d1, edge=0.04):
     p = K.ccw(front)
     q = K.offset(p, -edge)
     ring = lambda o, d: np.column_stack([o[:, 0], np.full(len(o), -d), o[:, 1]])
-    return outward(loft([ring(p, d0), ring(p, d1 - edge), ring(q, d1)]))
+    return single(outward(loft([ring(p, d0), ring(p, d1 - edge), ring(q, d1)])))
 
 
 def block(plan, z0, z1, edge=0.04, ease=True):
@@ -211,7 +251,7 @@ def quoin(a, b, la, lb, z0, z1, out=0.06, deep=0.8, edge=0.05):
     deep = min(deep, 0.7 * la, 0.7 * lb)
     p = [end - a.t * la + a.n * out, end + mitre * out, end + b.t * lb + b.n * out,
          end + b.t * lb - b.n * deep, end - mitre * deep, end - a.t * la - a.n * deep]
-    return block(p, z0, z1, edge)
+    return single(block(p, z0, z1, edge))
 
 
 def moulding(plan, profile, long=2.4, joint=0.01, without=()):

@@ -350,7 +350,7 @@ def Anchorage():
             for j in range(10):
                 z = low + j * high
                 c = quoin(s, q, turn(j, 1 - i % 2), turn(j, (i + 1) % 2), z + 0.02, z + high - 0.02, 0.14, 0.5, 0.09)
-                m.add(painted(c, high, low), WET if z + high < 0.2 else STONE, drift=False)
+                m.add(c, WET if z + high < 0.2 else STONE, drift=False)
     crown = [(-0.5, 10.4), (0.16, 10.45), (0.22, 10.6), (0.42, 10.75), (0.5, 11.0), (0.42, 11.25), (0.26, 11.36), (0.26, TOP + 0.05), (-0.5, TOP + 0.1)]
     m.add(joined(moulding(foot, crown, 2.6, without=(6,))), STONE, drift=False)
     m.add(carved(prism(K.offset(foot, -0.3), 0.3, at=TOP - 0.22), slab(X0 - 0.2, 40, 0.2 - Y, Y - 0.2, 5, 20)), "Sidewalk", drift=False)
@@ -386,7 +386,7 @@ def Anchorage():
         for u in pil:                                            # banded: every second course stands out a little
             for j, z in enumerate(np.arange(1.2 if i == west else BASE, HEAD - 1.05, 1.0)):
                 w = 1.25 if j % 2 else 1.18
-                m.add(s.put(painted(stone([(u - w, z + 0.015), (u + w, z + 0.015), (u + w, z + 0.985), (u - w, z + 0.985)], -0.4, 0.62 if j % 2 else 0.55, 0.06))),
+                m.add(s.put(stone([(u - w, z + 0.015), (u + w, z + 0.015), (u + w, z + 0.985), (u - w, z + 0.985)], -0.4, 0.62 if j % 2 else 0.55, 0.06)),
                       PALE if rng.random() < 0.03 else DIM if rng.random() < 0.12 else STONE, drift=False)
             for z0, z1, w, d in ((HEAD - 1.0, HEAD - 0.72, 1.42, 0.78), (HEAD - 0.74, HEAD - 0.3, 1.30, 0.66), (HEAD - 0.32, HEAD + 0.02, 1.62, 0.95)):
                 m.add(s.put(stone([(u - w, z0), (u + w, z0), (u + w, z1), (u - w, z1)], -0.4, d, 0.07)), STONE, drift=False)
@@ -398,7 +398,7 @@ def Anchorage():
             z = BASE + j
             la = min(turn(j + 13, 1 - i % 2), a.long)
             lb = min(turn(j + 13, (i + 1) % 2), c.long)
-            m.add(painted(quoin(a, c, la, lb, z + 0.012, z + 0.988, 0.07)), DIM if rng.random() < 0.15 else STONE, drift=False)
+            m.add(quoin(a, c, la, lb, z + 0.012, z + 0.988, 0.07), DIM if rng.random() < 0.15 else STONE, drift=False)
 
     # ---- arches: ring stones, sills, and the brick that closes them, with windows
     number = 0
@@ -579,7 +579,7 @@ def Anchorage():
                 m.add(t.put(box((2 * w, 0.62, 0.06)).put(rot(38), (3.9, 0.95, z))), GREEN)
             for j in range(9):
                 z = 35.4 + 0.8 * j
-                m.add(painted(quoin(t, ss[(k + 1) % 4], far(j, 1 - k % 2), far(j, (k + 1) % 2), z + 0.012, z + 0.788, 0.08), 0.8, 35.4), STONE, drift=False)
+                m.add(quoin(t, ss[(k + 1) % 4], far(j, 1 - k % 2), far(j, (k + 1) % 2), z + 0.012, z + 0.788, 0.08), STONE, drift=False)
         m.add(joined(moulding(body, [(-0.5, 42.6), (0.22, 42.6), (0.22, 43.0), (0.5, 43.2), (0.95, 43.35), (0.95, 43.85), (1.15, 44.0), (1.2, 44.25), (-0.5, 44.5)], 2.0)), STONE, drift=False)
         for t in ss:
             for u in np.arange(0.65, 7.8, 1.3):

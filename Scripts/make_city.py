@@ -259,9 +259,9 @@ def instance(name, parent, numbers=None, colors=None, pictures=None, flat=False,
 
 
 def near_lens(g, room, leaf=None, thick=None):
-    """Opacity of a tree that gives way to the lens piece by piece, never as a cloud of dots: first its leaves, those next to the lens
-    before all others, then twigs, then limbs, and the trunk at last. `leaf` is the number of a leaf (0 to 1), `thick` how thick wood is.
-    How near a tree is counts from the line of its trunk, whether it stands or lies. Shadows stay whole."""
+    """Opacity of a tree that gives way to the lens piece by piece, never as a cloud of dots: leaves go one by one, those next to the lens
+    before all others, and twigs, limbs and trunk go with the last of them, so that no bare tree is left standing. `leaf` is the number of a
+    leaf (0 to 1), `thick` how thick wood is. How near a tree is counts from the line of its trunk, whether it stands or lies. Shadows stay whole."""
     ends = []
     for height in (0, 1000):
         end = g.node("TransformPosition", transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE,
@@ -270,15 +270,17 @@ def near_lens(g, room, leaf=None, thick=None):
         ends.append(end)
     size = number(g, "LensRoom", room)
     tree = g.code("float3 Trunk = LWCToFloat(Top) - LWCToFloat(Foot); float3 Eye = LWCToFloat(ResolvedView.WorldCameraOrigin) - LWCToFloat(Foot);\n"
-                  "return Room < 1.0 ? 1.0 : smoothstep(10.0, 20.0, length(Eye - Trunk * saturate(dot(Eye, Trunk) / dot(Trunk, Trunk))) * 0.01);", 1, Foot=ends[0], Top=ends[1], Room=size)
+                  "return Room < 1.0 ? 1.0 : smoothstep(15.0, 20.0, length(Eye - Trunk * saturate(dot(Eye, Trunk) / dot(Trunk, Trunk))) * 0.01);", 1, Foot=ends[0], Top=ends[1], Room=size)
+    left = g.code("return Room < 1.0 ? 1.0 : min(Tree, smoothstep(Room * 0.5, Room, distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01));", 1,
+                  World=g.node("WorldPosition"), Tree=tree, Room=size)
     if leaf:
-        seen = g.code("float Away = distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01;\n"
-                      "return Room < 1.0 || min(Tree * 2.0 - 1.0, smoothstep(Room * 0.5, Room, Away)) > Own * 0.98 + 0.01 ? 1.0 : 0.0;", 1, World=g.node("WorldPosition"), Tree=tree, Own=leaf, Room=size)
+        seen = g.code("return Left > Own * 0.98 + 0.01 ? 1.0 : 0.0;", 1, Left=left, Own=leaf)
     else:
+        # The trunk goes within half a metre: a post that one can look through is worse than one that is there or not.
         dither = g.node("MaterialFunctionCall")
         dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
-        g.join(g.code("return saturate(Tree / 0.3);", 1, Tree=tree), "", dither, lib.get_material_expression_input_names(dither)[0])
-        seen = g.code("return Thick > 0.6 ? Dither : Tree > 0.65 - 0.45 * sqrt(Thick) ? 1.0 : 0.0;", 1, Thick=thick, Dither=dither, Tree=tree)
+        g.join(g.code("return saturate(Tree / 0.03);", 1, Tree=tree), "", dither, lib.get_material_expression_input_names(dither)[0])
+        seen = g.code("return Thick > 0.6 ? Dither : Left > 0.07 - 0.1 * Thick ? 1.0 : 0.0;", 1, Thick=thick, Dither=dither, Left=left)
     shadow = g.node("ShadowReplace")
     g.join(seen, "", shadow, "Default")
     g.join(g.node("Constant", r=1.0), "", shadow, "Shadow")
@@ -325,7 +327,7 @@ def bark_material(first):
     g.finish(g.code("return normalize(float3(N.xy * smoothstep(0.03, 0.25, Thick), N.z));", 3, N=(normal, "RGB"), Thick=(wood, "A")), "", P.MP_NORMAL)
     g.finish(orm, "G", P.MP_ROUGHNESS)
     g.finish(g.code("return M.r * lerp(0.35, 1.0, smoothstep(0.0, 0.7, Sky));", 1, M=(orm, "RGB"), Sky=(wood, "G")), "", P.MP_AMBIENT_OCCLUSION)
-    near_lens(g, LENS["Bark"], thick=(wood, "A"))
+    near_lens(g, LENS["Leaves"], thick=(wood, "A"))
     return g.save()
 
 
@@ -398,8 +400,8 @@ def rock_material(images, grass):
 LEAF_COLORS = dict(
     Plane=("55662A", "A8842F", "D2CC5A", LENS["Leaves"]), Elm=("47591F", "B08D2C", "C6CC50", LENS["Leaves"]),
     Locust=("8A8C30", "C9A635", "EAD660", LENS["Leaves"]), Pear=("3F5423", "9E5A28", "B8C44C", LENS["Leaves"]),
-    Grass=("4C5C25", "85763E", "A9B44C", 0), Privet=("56682E", "93823A", "BCC654", 0), Spindle=("6B4A32", "87482E", "C98048", 0), Fallen=("A9812F", "6A4424", "D8A845", 0))
-BARKS = dict(Plane=("BarkPlane", "6A6048", LENS["Bark"]), Elm=("BarkElm", "564A3C", LENS["Bark"]), Shrub=("BarkElm", "5E5344", 0))
+    Grass=("4C5C25", "85763E", "A9B44C", 0), Privet=("6F8340", "A28F46", "B9C356", 0), Spindle=("6B4A32", "87482E", "C98048", 0), Fallen=("A9812F", "6A4424", "D8A845", 0))
+BARKS = dict(Plane=("BarkPlane", "6A6048", LENS["Leaves"]), Elm=("BarkElm", "564A3C", LENS["Leaves"]), Shrub=("BarkElm", "5E5344", 0))
 
 
 def green():

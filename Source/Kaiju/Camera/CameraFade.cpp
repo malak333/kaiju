@@ -1,7 +1,11 @@
 #include "Camera/CameraFade.h"
 #include "City/DestructibleBuilding.h"
+#include "City/KaijuCityEffects.h"
+#include "City/KaijuCitySubsystem.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
+#include "GeometryCollection/GeometryCollectionComponent.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
 #include "KaijuUnits.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
@@ -11,6 +15,8 @@ namespace
 	/** Enough to read the fight through it, and still see that a building is there. */
 	constexpr double MostFade = 0.85;
 	constexpr double FadeOutTime = 0.2;
+	/** Nobody wants to see the inside of a wall: around the lens it goes away completely, and at once. */
+	constexpr double GoneTime = 0.06;
 	constexpr double FadeInTime = 0.4;
 	/** Stays faded this long after it is out of the way, so edges don't flicker. */
 	constexpr double Hold = 0.25;
@@ -23,6 +29,20 @@ namespace
 		{
 			Real->SetFade(Viewer, Fade);
 			return;
+		}
+		if (UGeometryCollectionComponent* Debris = Cast<UGeometryCollectionComponent>(Building.GetRootComponent()))
+		{
+			UKaijuCitySubsystem* City = Building.GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+			const TArray<TObjectPtr<UMaterialInterface>>& Plain = Debris->GetRestCollection()->Materials;
+			for (int32 Slot = 0; City && Slot < Plain.Num(); ++Slot)
+			{
+				UMaterialInterface* Shown = Fade > 0.0 ? City->SeeThrough(Plain[Slot]) : Plain[Slot].Get();
+				if (Debris->GetMaterial(Slot) != Shown)
+				{
+					Debris->SetMaterial(Slot, Shown);
+				}
+			}
+			ADestructibleBuilding::LetLightThrough(*Debris, Fade);
 		}
 		Building.ForEachComponent<UPrimitiveComponent>(false, [Fade](UPrimitiveComponent* Part) { Part->SetCustomPrimitiveDataFloat(FadeSlot, Fade); });
 	}
@@ -39,6 +59,8 @@ void FCameraFade::Update(const AMonsterCharacter& Monster, const FVector& Camera
 	};
 
 	TSet<AActor*> InTheWay;
+	/** The camera is in there */
+	TSet<AActor*> Around;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(KaijuCameraFade), false, &Monster);
 	for (const FVector& Target : Targets)
 	{
@@ -52,8 +74,44 @@ void FCameraFade::Update(const AMonsterCharacter& Monster, const FVector& Camera
 			if (AActor* Building = Hit.GetActor())
 			{
 				InTheWay.Add(Building);
+				if (Hit.bStartPenetrating)
+				{
+					Around.Add(Building);
+				}
 			}
 		}
+	}
+	// What is coming down or lies about in pieces has no walls to find any more.
+	const FVector Middle = Targets[1] - (Targets[1] - Camera).GetSafeNormal() * Height * 0.2;
+	if (const UKaijuCitySubsystem* City = Monster.GetWorld()->GetSubsystem<UKaijuCitySubsystem>())
+	{
+		for (ADestructibleBuilding* Building : City->GetBuildings())
+		{
+			if (Building && Building->TopIsBetween(Camera, Middle))
+			{
+				InTheWay.Add(Building);
+				if (Building->TopIsBetween(Camera, Camera))
+				{
+					Around.Add(Building);
+				}
+			}
+		}
+	}
+	if (const UKaijuCityEffects* Effects = Monster.GetWorld()->GetSubsystem<UKaijuCityEffects>())
+	{
+		Effects->ForEachDebris([&](UGeometryCollectionComponent& Debris)
+		{
+			const FBox Box = Debris.Bounds.GetBox();
+			const bool bInside = Box.IsInsideOrOn(Camera);
+			if (bInside || FMath::LineBoxIntersection(Box, Camera, Middle, Middle - Camera))
+			{
+				InTheWay.Add(Debris.GetOwner());
+				if (bInside)
+				{
+					Around.Add(Debris.GetOwner());
+				}
+			}
+		});
 	}
 
 	for (AActor* Building : InTheWay)
@@ -74,7 +132,9 @@ void FCameraFade::Update(const AMonsterCharacter& Monster, const FVector& Camera
 		}
 		One.Clear = InTheWay.Contains(Building) ? 0.0 : One.Clear + Dt;
 		const double Before = One.Fade;
-		One.Fade = One.Clear <= 0.0 ? FMath::Min(MostFade, One.Fade + Dt * MostFade / FadeOutTime)
+		const bool bAround = Around.Contains(Building);
+		One.Fade = bAround ? FMath::Min(1.0, One.Fade + Dt / GoneTime)
+			: One.Clear <= 0.0 ? FMath::FInterpConstantTo(One.Fade, MostFade, Dt, MostFade / FadeOutTime)
 			: One.Clear > Hold ? FMath::Max(0.0, One.Fade - Dt * MostFade / FadeInTime) : One.Fade;
 		if (One.Fade != Before)
 		{

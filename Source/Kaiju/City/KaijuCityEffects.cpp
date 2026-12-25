@@ -440,3 +440,14 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 		}
 	}
 }
+
+void UKaijuCityEffects::ForEachDebris(TFunctionRef<void(UGeometryCollectionComponent&)> Do) const
+{
+	for (const FDebris& One : Debris)
+	{
+		if (UGeometryCollectionComponent* Pieces = One.Pieces.Get())
+		{
+			Do(*Pieces);
+		}
+	}
+}

@@ -54,7 +54,11 @@ public:
 
 	/** Where the falling part is right now, for the pieces that take its place */
 	FTransform GetTopTransform() const;
+	/** Whether the part that is coming down is between two places, in centimetres. Its walls no longer stop anything. */
+	bool TopIsBetween(const FVector& From, const FVector& To) const;
 
+	/** The same goes for light when something is seen through, 0 to 1. */
+	static void LetLightThrough(UPrimitiveComponent& Part, double Fade);
 	/** 0 is solid, 1 is gone */
 	void SetFade(const void* Viewer, double Fade);
 	/** 0 to 1 of its windows */

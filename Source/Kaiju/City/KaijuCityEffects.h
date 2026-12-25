@@ -27,6 +27,9 @@ public:
 	/** For tests */
 	int32 CountMarks() const { return Marks.Num(); }
 
+	/** The broken buildings that still lie about, for the camera to see through */
+	void ForEachDebris(TFunctionRef<void(UGeometryCollectionComponent&)> Do) const;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 

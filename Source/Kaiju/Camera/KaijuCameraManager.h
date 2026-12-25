@@ -22,6 +22,9 @@ public:
 	/** How it frames a monster in the part of the screen that this player has */
 	FMonsterCameraStats Framing(const AMonsterCharacter& Monster) const;
 
+	/** Whether a building is cut away for this player at the moment */
+	bool SeesThrough(const AActor* Building) const { return Fade.FadeOf(Building) > 0.5; }
+
 	/** The player's own setting, 0 to 1 */
 	double ShakeShare = 1.0;
 

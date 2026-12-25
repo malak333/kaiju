@@ -142,6 +142,8 @@ private:
 	bool bSprint = false;
 	bool bHalted = false;
 	double Lived = 0.0;
+	/** Seconds from the part of a frame that is being computed to the end of that frame */
+	double FrameLeft = 0.0;
 	void LoseGears();
 	/** Looks where this step leads and breaks through whatever gives way, before the engine stops the monster at the wall. */
 	void BreakThrough(double Dt);

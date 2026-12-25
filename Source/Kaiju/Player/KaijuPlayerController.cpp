@@ -19,6 +19,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Framework/Application/SlateApplication.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
@@ -620,6 +621,11 @@ void AKaijuPlayerController::KaijuPadCable(int32 Pad, int32 In)
 	{
 		Screen->SimulateCable(In != 0, Pad);
 	}
+}
+
+void AKaijuPlayerController::KaijuAway(int32 Away)
+{
+	FSlateApplication::Get().OnApplicationActivationChanged(Away == 0);
 }
 
 void AKaijuPlayerController::KaijuPadStick(int32 Pad, FName Key, float Value)

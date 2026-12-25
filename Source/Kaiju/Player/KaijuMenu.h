@@ -30,6 +30,8 @@ public:
 	void Press(const FKey& Key, FInputDeviceId Device, bool bRepeat = false);
 	void Release(const FKey& Key, FInputDeviceId Device);
 	void MouseTo(const FVector2f& Pixels, bool bMoved);
+	/** Something that it shows was changed from outside. */
+	void Refresh() { Build(); }
 	/** Seconds of the player's own time */
 	void Tick(float Dt);
 	void Draw(FKaijuInk& Ink, float Dt);

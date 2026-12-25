@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Takes one picture of the running game: shoot.sh <name> <seconds> "<console commands, separated by commas>"
 # COUNT=8 EVERY=0.1 takes several, and puts them together in one sheet. WIDE=2560 HIGH=1440 makes them bigger, and MAP=L_Gym
-# goes elsewhere. Commands alone mean free play. ARGS="-KaijuTitle" or ARGS="-KaijuFight=Golem,Computer,Hard" starts with that.
+# goes elsewhere. Commands alone mean free play. ARGS="-KaijuTitle" or ARGS="-KaijuFight=Golem,Computer,7" starts with that.
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.." || exit 1
 UE="${UE:-/e/UE_5.9}"

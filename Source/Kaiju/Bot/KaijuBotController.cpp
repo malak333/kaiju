@@ -97,7 +97,7 @@ AKaijuBotController::AKaijuBotController()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
-AKaijuBotController* AKaijuBotController::Take(AMonsterCharacter& Monster, EBotLevel Level, int32 Seed)
+AKaijuBotController* AKaijuBotController::Take(AMonsterCharacter& Monster, int32 Level, int32 Seed)
 {
 	UWorld& World = *Monster.GetWorld();
 	AKaijuBotController* Bot = World.SpawnActor<AKaijuBotController>();

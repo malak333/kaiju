@@ -22,14 +22,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Match", meta = (ShowOnlyInnerProperties))
 	FMatchStats Rules;
 
-	UPROPERTY(EditAnywhere, Category = "Bots")
-	FBotSkill Easy;
-
-	UPROPERTY(EditAnywhere, Category = "Bots")
-	FBotSkill Normal;
-
-	UPROPERTY(EditAnywhere, Category = "Bots")
-	FBotSkill Hard;
+	/** How well the computer plays on each of its levels */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Bots")
+	TArray<FBotSkill> Levels;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
 	TObjectPtr<USoundBase> Bell;
@@ -61,5 +56,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
 	TObjectPtr<USoundBase> MenuBack;
 
-	const FBotSkill& Skill(EBotLevel Level) const { return Level == EBotLevel::Easy ? Easy : Level == EBotLevel::Normal ? Normal : Hard; }
+	const FBotSkill& Skill(int32 Level) const { return Levels[FMath::Clamp(Level, KaijuBot::Easiest, KaijuBot::Hardest) - KaijuBot::Easiest]; }
 };

@@ -24,6 +24,16 @@ namespace
 		return true;
 	}
 
+	bool ReadLevel(const FString& Word, int32& Out)
+	{
+		if (!Word.IsNumeric())
+		{
+			return false;
+		}
+		Out = FMath::Clamp(FCString::Atoi(*Word), KaijuBot::Easiest, KaijuBot::Hardest);
+		return true;
+	}
+
 	TArray<FString> Switch(const TCHAR* Name)
 	{
 		FString Value;
@@ -72,8 +82,8 @@ EKaijuStart UKaijuSession::DecideStart(const FString& Options)
 		{
 			bBots = true;
 			bKeepSave = false;
-			Read(Levels[0], Bots[0]);
-			Read(Levels.Last(), Bots[1]);
+			ReadLevel(Levels[0], Bots[0]);
+			ReadLevel(Levels.Last(), Bots[1]);
 			FParse::Value(FCommandLine::Get(), TEXT("KaijuFights="), FightsLeft);
 			FParse::Value(FCommandLine::Get(), TEXT("KaijuSeed="), Seed);
 			return EKaijuStart::Fight;
@@ -83,7 +93,7 @@ EKaijuStart UKaijuSession::DecideStart(const FString& Options)
 			bKeepSave = false;
 			for (const FString& Word : Words)
 			{
-				if (!Read(Word, Save->Choice.Monster) && !Read(Word, Save->Choice.Level) && !Read(Word, Save->Choice.Opponent) && Word == TEXT("Player"))
+				if (!Read(Word, Save->Choice.Monster) && !ReadLevel(Word, Save->Choice.Difficulty) && !Read(Word, Save->Choice.Opponent) && Word == TEXT("Player"))
 				{
 					Save->Choice.Opponent = EKaijuOpponent::SecondPlayer;
 				}

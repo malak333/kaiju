@@ -30,8 +30,8 @@ public:
 	 * The one place that decides how a level starts. In this order:
 	 * 1. What the game itself asked for before it loaded the level: a rematch, or choosing again.
 	 * 2. ?Fight, ?Title or ?Free in the map's address.
-	 * 3. -KaijuBots=Normal,Normal  the computer against itself; -KaijuFights=20 that many, then it quits. -KaijuSeed=1
-	 *    -KaijuFight=Golem,Computer,Hard  or  -KaijuFight=Fenrir,Player   straight into a fight. -KaijuTitle for the title screen.
+	 * 3. -KaijuBots=5,5  the computer against itself, on these levels; -KaijuFights=20 that many, then it quits. -KaijuSeed=1
+	 *    -KaijuFight=Golem,Computer,7  or  -KaijuFight=Fenrir,Player   straight into a fight. -KaijuTitle for the title screen.
 	 * 4. Kaiju commands in -ExecCmds, as in Scripts/shoot.sh and record.sh, and no switch: free play.
 	 * 5. Otherwise the title screen.
 	 */
@@ -52,7 +52,7 @@ public:
 
 	/** Both monsters belong to the computer: Golem's level first, then Fenrir's. */
 	bool AreBots() const { return bBots; }
-	EBotLevel BotLevel(EMonsterKind Kind) const { return Bots[(int32)Kind]; }
+	int32 BotLevel(EMonsterKind Kind) const { return Bots[(int32)Kind]; }
 	int32 GetSeed() const { return Seed; }
 	/** One fight of a row of fights is over. True if that was the last. */
 	bool CountFight();
@@ -73,7 +73,7 @@ private:
 	bool bBots = false;
 	/** Set by a switch. Nothing that a test chose is remembered. */
 	bool bKeepSave = true;
-	EBotLevel Bots[2] = { EBotLevel::Normal, EBotLevel::Normal };
+	int32 Bots[2] = { KaijuBot::Usual, KaijuBot::Usual };
 	int32 FightsLeft = 1;
 	int32 Seed = 1;
 };

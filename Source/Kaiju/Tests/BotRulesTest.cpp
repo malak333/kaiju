@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Bot/BotRules.h"
+#include "Match/KaijuMatchData.h"
 
 #define KAIJU_RULES_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, "Kaiju.Rules." Name, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -35,6 +36,33 @@ namespace
 	}
 
 	bool Pressed(uint8 Buttons, EMonsterMove Move) { return (Buttons & (1 << (int32)Move)) != 0; }
+}
+
+KAIJU_RULES_TEST(FBotLevelsTest, "BotLevels")
+bool FBotLevelsTest::RunTest(const FString&)
+{
+	// Every level plays better than the one below in every way there is, so that one step more is always a step.
+	const UKaijuMatchData& Data = *GetDefault<UKaijuMatchData>();
+	TestEqual(TEXT("There are ten"), Data.Levels.Num(), 10);
+	for (int32 Level = KaijuBot::Easiest; Level < KaijuBot::Hardest; ++Level)
+	{
+		const FBotSkill& Now = Data.Skill(Level);
+		const FBotSkill& Next = Data.Skill(Level + 1);
+		const FString Who = FString::Printf(TEXT("Level %d "), Level + 1);
+		TestTrue(Who + TEXT("sees sooner"), Next.Reaction < Now.Reaction);
+		TestTrue(Who + TEXT("dares more"), Next.Bold > Now.Bold);
+		TestTrue(Who + TEXT("rests less"), Next.Rest < Now.Rest);
+		TestTrue(Who + TEXT("answers more"), Next.Answers > Now.Answers);
+		TestTrue(Who + TEXT("gets out from under more houses"), Next.Dodges > Now.Dodges);
+		TestTrue(Who + TEXT("uses the city more"), Next.Cunning > Now.Cunning);
+		TestTrue(Who + TEXT("judges better"), Next.Misjudges < Now.Misjudges);
+		TestTrue(Who + TEXT("struggles harder"), Next.Mashing > Now.Mashing);
+	}
+	TestEqual(TEXT("Nobody plays below the first"), Data.Skill(-3).Reaction, Data.Skill(1).Reaction);
+	TestEqual(TEXT("Nor above the last"), Data.Skill(99).Reaction, Data.Skill(10).Reaction);
+	TestEqual(TEXT("The first has a word"), FString(KaijuBot::LevelWord(1)), FString(TEXT("Gentle")));
+	TestEqual(TEXT("So has the last"), FString(KaijuBot::LevelWord(10)), FString(TEXT("Merciless")));
+	return true;
 }
 
 KAIJU_RULES_TEST(FBotGolemTest, "BotGolem")

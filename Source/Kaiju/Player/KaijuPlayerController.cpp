@@ -426,14 +426,13 @@ void AKaijuPlayerController::KaijuUltimate(const FString& Kind, float Share)
 	}
 }
 
-void AKaijuPlayerController::KaijuBot(const FString& Level)
+void AKaijuPlayerController::KaijuBot(int32 Level)
 {
-	const int64 Value = StaticEnum<EBotLevel>()->GetValueByNameString(Level);
 	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
 	{
 		if (!It->GetController())
 		{
-			AKaijuBotController::Take(**It, Value == INDEX_NONE ? EBotLevel::Normal : (EBotLevel)Value, 1);
+			AKaijuBotController::Take(**It, Level, 1);
 		}
 	}
 }

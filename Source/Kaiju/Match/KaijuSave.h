@@ -21,8 +21,9 @@ struct FKaijuChoice
 	UPROPERTY()
 	EKaijuOpponent Opponent = EKaijuOpponent::Computer;
 
+	/** The computer's level, 1 to 10 */
 	UPROPERTY()
-	EBotLevel Level = EBotLevel::Normal;
+	int32 Difficulty = KaijuBot::Usual;
 };
 
 /** What the game remembers from one day to the next. */

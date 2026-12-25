@@ -3,9 +3,6 @@
 #include "Rules/FightRules.h"
 #include "BotRules.generated.h"
 
-UENUM(BlueprintType)
-enum class EBotLevel : uint8 { Easy, Normal, Hard };
-
 /** How good a player the computer is. It never gets more health or harder blows than a person would. */
 USTRUCT(BlueprintType)
 struct KAIJU_API FBotSkill
@@ -220,6 +217,17 @@ struct KAIJU_API FBotMind
 
 namespace KaijuBot
 {
+	/** The computer's levels, both ends included, and the one for somebody who hasn't chosen yet */
+	inline constexpr int32 Easiest = 1;
+	inline constexpr int32 Hardest = 10;
+	inline constexpr int32 Usual = 5;
+
+	/** One plain word for a level. Two levels share each. */
+	KAIJU_API const TCHAR* LevelWord(int32 Level);
+
+	/** A skill on the way from one to another: every number by the same share. */
+	KAIJU_API FBotSkill Blend(const FBotSkill& From, const FBotSkill& To, float Share);
+
 	/** Every thought takes this long, at any frame rate. */
 	inline constexpr double ThinkStep = 0.05;
 

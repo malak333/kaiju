@@ -32,7 +32,7 @@ bool FBotFightTest::RunTest(const FString&)
 	int32 Moves[2] = { 0, 0 };
 	for (int32 I = 0; I < 2; ++I)
 	{
-		Bots[I] = AKaijuBotController::Take(*Monsters[I], EBotLevel::Normal, 11 + I);
+		Bots[I] = AKaijuBotController::Take(*Monsters[I], KaijuBot::Usual, 11 + I);
 		if (!TestNotNull(TEXT("A bot"), Bots[I]))
 		{
 			return false;
@@ -61,7 +61,7 @@ KAIJU_WORLD_TEST(FBotGripTest, "BotGrips")
 bool FBotGripTest::RunTest(const FString&)
 {
 	// Once he has her in his hands he throws her, however good the computer is at struggling free.
-	for (const EBotLevel Level : { EBotLevel::Easy, EBotLevel::Normal, EBotLevel::Hard })
+	for (const int32 Level : { KaijuBot::Easiest, KaijuBot::Usual, KaijuBot::Hardest })
 	{
 		for (const float Rate : { 30.f, 60.f })
 		{
@@ -77,7 +77,7 @@ bool FBotGripTest::RunTest(const FString&)
 			Arena.TimeUntil([&] { return Fenrir->GetMonsterMovement()->GetFight().State == EMonsterState::Held; }, [] {});
 			AKaijuBotController::Take(*Fenrir, Level, 3);
 			Arena.Run(1.5);
-			TestEqual(FString::Printf(TEXT("Level %d, %.0f fps: she is thrown"), (int32)Level, Rate), Throws, 1);
+			TestEqual(FString::Printf(TEXT("Level %d, %.0f fps: she is thrown"), Level, Rate), Throws, 1);
 		}
 	}
 	return true;
@@ -92,7 +92,7 @@ bool FBotBraceTest::RunTest(const FString&)
 	{
 		for (int32 Seed = 0; Seed < 12; ++Seed)
 		{
-			const EBotLevel Level = Seed % 2 ? EBotLevel::Normal : EBotLevel::Hard;
+			const int32 Level = Seed % 2 ? 5 : 8;
 			FArena Arena;
 			Arena.Frame = Seed % 4 < 2 ? 1.f / 30.f : 1.f / 60.f;
 			if (!Arena.Start(*this)) { return false; }
@@ -118,7 +118,7 @@ bool FBotBraceTest::RunTest(const FString&)
 			if (bGuards)
 			{
 				++Guards;
-				TestTrue(FString::Printf(TEXT("Move %d, level %d, %.0f fps: he has braced in time, and lost %.0f"), (int32)Move, (int32)Level, 1.f / Arena.Frame, Lost), Lost < 50.0);
+				TestTrue(FString::Printf(TEXT("Move %d, level %d, %.0f fps: he has braced in time, and lost %.0f"), (int32)Move, Level, 1.f / Arena.Frame, Lost), Lost < 50.0);
 			}
 		}
 	}

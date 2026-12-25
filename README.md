@@ -56,14 +56,14 @@ If Unreal is not in `E:\UE_5.9`, set the environment variable `UE` to its folder
 
 ## Scripts
 
-- `Scripts\Play.bat` plays the game. `-KaijuFight=Fenrir,Computer,Hard` goes straight into a fight, and
+- `Scripts\Play.bat` plays the game. `-KaijuFight=Fenrir,Computer,7` goes straight into a fight against level 7, and
   `-KaijuFight=Golem,Player` into one for two.
 - `Scripts\Test.bat` runs the automatic tests. `Scripts\Test.bat Kaiju.Rules` runs one group.
 
 The rest are for Git Bash:
 
 - `Scripts/build.sh` compiles, and `Scripts/test_all.sh` runs all tests in two halves at once.
-- `Scripts/bots.sh Hard,Hard 10` lets the computer fight itself ten times, quickly and without a picture, and sums up how it went.
+- `Scripts/bots.sh 8,8 10` lets the computer fight itself ten times, quickly and without a picture, and sums up how it went.
 - `Scripts/shoot.sh` takes pictures of the running game, and `Scripts/record.sh` records its sound.
 - `Scripts/run_py.sh <script>` runs one of these inside Unreal, in this order:
 
@@ -89,7 +89,7 @@ What can be tuned without code:
 
 Add these after `Scripts\Play.bat`:
 
-- `-KaijuFight=Golem,Computer,Hard` starts a fight at once. `-KaijuFight=Fenrir,Player` first asks who holds the second controller.
+- `-KaijuFight=Golem,Computer,7` starts a fight against level 7 at once. `-KaijuFight=Fenrir,Player` first asks who holds the second controller.
 - `-KaijuTitle` always starts with the title.
 - `-ExecCmds="KaijuView 90 80"`, or any other command that starts with Kaiju, starts free play without a match.
 

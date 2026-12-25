@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The computer against itself, without a picture and as fast as it goes: bots.sh Normal,Normal 10
+# The computer against itself, without a picture and as fast as it goes: bots.sh 5,5 10
 # Golem's level comes first. Writes one line for each fight to Saved/Logs/Matches.csv and sums them up. SEED=5 repeats the same
 # fights, MAP=L_NewYork goes elsewhere, and CITY=1 puts blocks of buildings into a map that has none.
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.." || exit 1
 UE="${UE:-/e/UE_5.9}"
-Name="bots_${1:-Normal,Normal}_${SEED:-1}"
+Name="bots_${1:-5,5}_${SEED:-1}"
 timeout "${LONGEST:-1800}" "$UE/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$(cygpath -w "$PWD/Kaiju.uproject")" "/Game/Maps/${MAP:-L_NewYork}" -game -nullrhi \
-	-UseFixedTimeStep -FPS="${FPS:-60}" -unattended -nosplash -nosound -KaijuBots="${1:-Normal,Normal}" -KaijuFights="${2:-5}" -KaijuSeed="${SEED:-1}" ${CITY:+-KaijuTestCity} ${ARGS:-} \
+	-UseFixedTimeStep -FPS="${FPS:-60}" -unattended -nosplash -nosound -KaijuBots="${1:-5,5}" -KaijuFights="${2:-5}" -KaijuSeed="${SEED:-1}" ${CITY:+-KaijuTestCity} ${ARGS:-} \
 	-abslog="$(cygpath -w "$PWD/Saved/Logs/$Name.log")" >/dev/null 2>&1
 grep -h "Match: " "Saved/Logs/$Name.log" | sed 's/.*Match: //' > "Saved/Logs/$Name.csv"
 python - "Saved/Logs/$Name.csv" <<'PY'

@@ -762,6 +762,23 @@ namespace KaijuBot
 		return GapTo(Sight.RivalReach, Then, Sight.Rival.Yaw, Sight.Me.At) + Misjudged < Reach && FThought::Turn(Then - Sight.Me.At, Sight.Me.Yaw) < Arc;
 	}
 
+	const TCHAR* LevelWord(int32 Level)
+	{
+		static const TCHAR* Words[] = { TEXT("Gentle"), TEXT("Easy"), TEXT("Fair"), TEXT("Hard"), TEXT("Merciless") };
+		return Words[(FMath::Clamp(Level, Easiest, Hardest) - Easiest) / 2];
+	}
+
+	FBotSkill Blend(const FBotSkill& From, const FBotSkill& To, float Share)
+	{
+		FBotSkill Out;
+		for (float FBotSkill::* Number : { &FBotSkill::Reaction, &FBotSkill::Bold, &FBotSkill::Rest, &FBotSkill::Answers, &FBotSkill::Dodges, &FBotSkill::Cunning, &FBotSkill::Misjudges,
+			&FBotSkill::Mashing })
+		{
+			Out.*Number = FMath::Lerp(From.*Number, To.*Number, Share);
+		}
+		return Out;
+	}
+
 	FBotOrders Think(const FBotSkill& Skill, FBotMind& Mind, const FBotSight& Sight, bool bGolem)
 	{
 		FThought Now { Skill, Mind, Sight, bGolem };

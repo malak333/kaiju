@@ -224,7 +224,8 @@ void FKaijuMenu::Build()
 		AddOptions(EItem::Opponent, TEXT("OPPONENT"), { TEXT("Computer"), TEXT("Second player") }, (int32)Choice.Opponent);
 		if (Choice.Opponent == EKaijuOpponent::Computer)
 		{
-			AddOptions(EItem::Level, TEXT("DIFFICULTY"), { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") }, (int32)Choice.Level);
+			AddOptions(EItem::Level, TEXT("DIFFICULTY"), { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"), TEXT("8"), TEXT("9"), TEXT("10") },
+				Choice.Difficulty - KaijuBot::Easiest);
 		}
 		Add(EItem::Fight, TEXT("FIGHT"));
 		break;
@@ -329,7 +330,7 @@ void FKaijuMenu::Set(EItem What, int32 Option)
 	{
 	case EItem::Monster: Choice.Monster = (EMonsterKind)Option; ShowChosen(); break;
 	case EItem::Opponent: Choice.Opponent = (EKaijuOpponent)Option; break;
-	case EItem::Level: Choice.Level = (EBotLevel)Option; break;
+	case EItem::Level: Choice.Difficulty = KaijuBot::Easiest + Option; break;
 	case EItem::Shown: Shown = (EMonsterKind)Option; break;
 	case EItem::Invert: Save.bInvertLook = Option == 1; break;
 	case EItem::Vibration: Save.bVibration = Option == 1; break;

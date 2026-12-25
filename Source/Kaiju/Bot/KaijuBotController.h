@@ -20,11 +20,11 @@ public:
 	AKaijuBotController();
 
 	/** Hands a monster to a new bot. */
-	static AKaijuBotController* Take(AMonsterCharacter& Monster, EBotLevel Level, int32 Seed);
+	static AKaijuBotController* Take(AMonsterCharacter& Monster, int32 Level, int32 Seed);
 
 	virtual void Tick(float DeltaTime) override;
 
-	EBotLevel GetLevel() const { return Level; }
+	int32 GetLevel() const { return Level; }
 	const FBotMind& GetMind() const { return Mind; }
 	const FBotSight& GetSight() const { return Sight; }
 	/** Its own plan and place, for the log */
@@ -47,7 +47,7 @@ private:
 	void Push(AMonsterCharacter& Mine, uint8 Buttons);
 	AMonsterCharacter* FindRival() const;
 
-	EBotLevel Level = EBotLevel::Normal;
+	int32 Level = KaijuBot::Usual;
 	FBotSkill Skill;
 	FBotMind Mind;
 	FBotSight Sight;

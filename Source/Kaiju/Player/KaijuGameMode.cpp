@@ -34,9 +34,9 @@ namespace
 		return StaticEnum<EMonsterKind>()->GetNameStringByValue((int64)Kind);
 	}
 
-	FString LevelName(EBotLevel Level)
+	FString LevelName(int32 Level)
 	{
-		return StaticEnum<EBotLevel>()->GetNameStringByValue((int64)Level);
+		return FString::Printf(TEXT("Level %d"), Level);
 	}
 }
 
@@ -175,7 +175,7 @@ void AKaijuGameMode::StartFight()
 		}
 		else
 		{
-			AKaijuBotController::Take(*Other, Choice.Level, (int32)(FPlatformTime::Cycles64() & 0xffff));
+			AKaijuBotController::Take(*Other, Choice.Difficulty, (int32)(FPlatformTime::Cycles64() & 0xffff));
 			if (Screen)
 			{
 				// Every controller is the first player's again.
@@ -252,7 +252,7 @@ void AKaijuGameMode::Write() const
 	{
 		const EMonsterKind Kind = (EMonsterKind)I;
 		Who[I] = Session.AreBots() ? LevelName(Session.BotLevel(Kind))
-			: Kind == Choice.Monster ? TEXT("Player") : Choice.Opponent == EKaijuOpponent::SecondPlayer ? TEXT("Second player") : LevelName(Choice.Level);
+			: Kind == Choice.Monster ? TEXT("Player") : Choice.Opponent == EKaijuOpponent::SecondPlayer ? TEXT("Second player") : LevelName(Choice.Difficulty);
 		for (const double Fall : Now.Fighters[I].Falls)
 		{
 			Falls[I] += (Falls[I].IsEmpty() ? TEXT("") : TEXT(" ")) + FString::SanitizeFloat(FMath::RoundToDouble(Fall));

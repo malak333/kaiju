@@ -54,9 +54,9 @@ public:
 	void KaijuWound(const FString& Kind, float Damage);
 	UFUNCTION(Exec)
 	void KaijuUltimate(const FString& Kind, float Share);
-	/** The computer takes over the monster nobody plays: Easy, Normal or Hard. */
+	/** The computer takes over the monster nobody plays, on a level from 1 to 10. */
 	UFUNCTION(Exec)
-	void KaijuBot(const FString& Level);
+	void KaijuBot(int32 Level);
 	/** Moves the mouse to a place in the menu, in shares of the screen, and clicks there. */
 	UFUNCTION(Exec)
 	void KaijuClick(float X, float Y);

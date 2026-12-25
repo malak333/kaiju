@@ -57,6 +57,32 @@ bool FBotFightTest::RunTest(const FString&)
 	return true;
 }
 
+KAIJU_WORLD_TEST(FBotGripTest, "BotGrips")
+bool FBotGripTest::RunTest(const FString&)
+{
+	// Once he has her in his hands he throws her, however good the computer is at struggling free.
+	for (const EBotLevel Level : { EBotLevel::Easy, EBotLevel::Normal, EBotLevel::Hard })
+	{
+		for (const float Rate : { 30.f, 60.f })
+		{
+			FArena Arena;
+			Arena.Frame = 1.f / Rate;
+			if (!Arena.Start(*this)) { return false; }
+			AMonsterCharacter* Golem = Arena.Add(EMonsterKind::Golem);
+			AMonsterCharacter* Fenrir = Arena.Add(EMonsterKind::Fenrir, FVector(28, 0, 0));
+			int32 Throws = 0;
+			Golem->GetMonsterMovement()->OnMove.AddLambda([&](EMonsterMove, EMoveNews News) { Throws += News == EMoveNews::Throws ? 1 : 0; });
+			Golem->GetMonsterMovement()->PressMove(EMonsterMove::Grab);
+			Golem->GetMonsterMovement()->ReleaseMove(EMonsterMove::Grab);
+			Arena.TimeUntil([&] { return Fenrir->GetMonsterMovement()->GetFight().State == EMonsterState::Held; }, [] {});
+			AKaijuBotController::Take(*Fenrir, Level, 3);
+			Arena.Run(1.5);
+			TestEqual(FString::Printf(TEXT("Level %d, %.0f fps: she is thrown"), (int32)Level, Rate), Throws, 1);
+		}
+	}
+	return true;
+}
+
 KAIJU_WORLD_TEST(FBotMapTest, "BotMap")
 bool FBotMapTest::RunTest(const FString&)
 {

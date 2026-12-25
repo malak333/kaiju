@@ -102,7 +102,7 @@ namespace KaijuRoster
 		FMonsterSpecial Move;
 		Move.Kind = EMoveKind::Hurl;
 		Move.Cooldown = 0.6f;
-		Move.Grip = 1.25f;
+		Move.Grip = 1.5f;
 		Move.Turn = 260.f;
 		FMonsterStrike& Strike = Move.Strike;
 		Strike.WindUp = 0.5f;

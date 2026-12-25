@@ -63,6 +63,37 @@ bool FKaijuBeatenTest::RunTest(const FString&)
 	return true;
 }
 
+KAIJU_WORLD_TEST(FKaijuGivesWayTest, "Lying.GivesWay")
+
+bool FKaijuGivesWayTest::RunTest(const FString&)
+{
+	// She always lands on her feet. Beaten, she must not stand there as if nothing had happened, least of all while she slides out of a house.
+	for (const bool bHouse : { false, true })
+	{
+		for (const float Frame : { 1.f / 120.f, 1.f / 30.f })
+		{
+			FArena Arena;
+			if (!Arena.Start(*this)) { return false; }
+			Arena.Frame = Frame;
+			AMonsterCharacter* Fenrir = Arena.Add(EMonsterKind::Fenrir);
+			if (bHouse) { Put(Arena, EBuildingClass::Medium, FVector(70, 0, 0)); }
+			TArray<double> Downs;
+			double Now = 0.0;
+			Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuEffects>()->OnDown.AddLambda([&](const AMonsterCharacter&, const FVector&, double) { Downs.Add(Now); });
+			Throw(Fenrir, FVector(46, 0, 19));
+			Fenrir->Hurt(1e6);
+			Fenrir->Fall();
+			Arena.Run(7.0, [&] { Now += Frame; });
+			if (TestEqual(TEXT("She lands, and then goes over"), Downs.Num(), 2))
+			{
+				AddInfo(FString::Printf(TEXT("%s: goes over %.2f s after she has landed"), bHouse ? TEXT("In a house") : TEXT("In the street"), Downs[1] - Downs[0]));
+				TestTrue(TEXT("Her legs hold her for no longer than a moment, however far she slides"), Downs[1] - Downs[0] > 0.2 && Downs[1] - Downs[0] < 0.5);
+			}
+		}
+	}
+	return true;
+}
+
 KAIJU_WORLD_TEST(FKaijuThrownOutTest, "ThrownOut")
 
 bool FKaijuThrownOutTest::RunTest(const FString&)

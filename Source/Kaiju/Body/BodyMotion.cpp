@@ -51,6 +51,14 @@ void FBodyMotion::Step(const FMonsterBodyStats& Stats, const FMonsterFightStats&
 	{
 		return;
 	}
+	if (Fight.State != EMonsterState::Fallen && Fight.GivesWay())
+	{
+		// The body lies there from now on, however far it still slides. She would stand in the street for seconds after the last blow.
+		FMonsterFight Down = Fight;
+		Down.State = EMonsterState::Fallen;
+		Step(Stats, FightStats, Down, Input, Ground, Dt, Events);
+		return;
+	}
 	Time += Dt;
 	SwingPeak = Stats.SwingPeak;
 	// She lands on her feet even when she is beaten, and only then do they give way.

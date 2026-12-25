@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import city_towers_kit as K  # noqa: E402
 from city_props_kit import Model, Shell, Surface, ball, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, text, tube, unit  # noqa: E402
-from city_edges_kit import (Arch, Mound, Piece, Side, bar, bars, block, board, brick, broken_slab, carved, crushed, dressed, finished, gathered,  # noqa: E402
+from city_edges_kit import (Arch, Mound, Side, bar, bars, block, board, brick, broken_slab, carved, crushed, dressed, finished, gathered,  # noqa: E402
                             girder, joined, lay, lump, moulding, onto, outward, painted, pebble, piece_of, plate, quoin, ragged_ball, ragged_box, rock, rugged,
                             scored, seen_from_above, shard, sheet, sides, solid, stone, strewn, together, turned)
 

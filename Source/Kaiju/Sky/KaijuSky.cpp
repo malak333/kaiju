@@ -31,7 +31,10 @@ namespace
 	/** The light on the side of a monster that faces the camera, before and in the storm */
 	constexpr double FillCalm = 0.22;
 	constexpr double FillStorm = 0.7;
-	/** So many times as strong in the scenes before and after a fight */
+	/**
+	 * So many times as strong in the scenes before and after a fight. In a storm that is more than the sun has left, so the
+	 * engine takes this light for the haze, too, and since it doesn't light any, the scene stays clear.
+	 */
 	constexpr double SceneCalm = 1.5;
 	constexpr double SceneStorm = 2.8;
 	/** Share of the way to the wanted loudness in one second */
@@ -81,19 +84,6 @@ void UKaijuSky::OnWorldBeginPlay(UWorld& World)
 		Lightning->SetLightColor(FLinearColor(0.72f, 0.82f, 1.f));
 		Lightning->SetIntensity(0.f);
 		Lightning->SetVisibility(false);
-	}
-	if (ADirectionalLight* Lamp = World.SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-35.0, 0.0, 0.0)))
-	{
-		// It shines on monsters only, and on nothing around them.
-		Fill = Cast<UDirectionalLightComponent>(Lamp->GetLightComponent());
-		Fill->SetMobility(EComponentMobility::Movable);
-		Fill->SetAtmosphereSunLight(false);
-		Fill->SetCastShadows(false);
-		Fill->SetLightingChannels(false, true, false);
-		Fill->SetAffectGlobalIllumination(false);
-		Fill->SetVolumetricScatteringIntensity(0.f);
-		Fill->SetLightColor(FLinearColor(0.86f, 0.92f, 1.f));
-		Fill->SetIntensity((float)FillCalm);
 	}
 	for (TActorIterator<AVolumetricCloud> It(&World); It; ++It)
 	{
@@ -181,18 +171,59 @@ void UKaijuSky::Rain(double Strength)
 	}
 }
 
+UDirectionalLightComponent* UKaijuSky::MakeFill() const
+{
+	ADirectionalLight* Lamp = GetWorld()->SpawnActor<ADirectionalLight>();
+	UDirectionalLightComponent* Fill = Lamp ? Cast<UDirectionalLightComponent>(Lamp->GetLightComponent()) : nullptr;
+	if (Fill)
+	{
+		// It shines on monsters only, and on nothing around them.
+		Fill->SetMobility(EComponentMobility::Movable);
+		Fill->SetAtmosphereSunLight(false);
+		Fill->SetCastShadows(false);
+		Fill->SetLightingChannels(false, true, false);
+		Fill->SetAffectGlobalIllumination(false);
+		Fill->SetVolumetricScatteringIntensity(0.f);
+		Fill->SetLightColor(FLinearColor(0.86f, 0.92f, 1.f));
+	}
+	return Fill;
+}
+
 void UKaijuSky::LightMonsters()
 {
-	const APlayerController* First = GetWorld()->GetFirstPlayerController();
-	if (Fill && First)
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	const bool bScene = Match && !Match->IsOwnView();
+	TArray<double, TInlineAllocator<2>> Ways;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
-		FVector Eye;
-		FRotator Way;
-		First->GetPlayerViewPoint(Eye, Way);
-		// From above and a little from the side, which shows the shape.
-		Fill->SetWorldRotation(FRotator(-38.0, Way.Yaw + 32.0, 0.0));
-		const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
-		Fill->SetIntensity(FMath::Lerp(FillCalm, FillStorm, Storm) * (Match && !Match->IsOwnView() ? FMath::Lerp(SceneCalm, SceneStorm, Storm) : 1.0));
+		// In a scene everyone looks through the same camera.
+		if (It->Get()->IsLocalController() && !(bScene && !Ways.IsEmpty()))
+		{
+			FVector Eye;
+			FRotator Way;
+			It->Get()->GetPlayerViewPoint(Eye, Way);
+			Ways.Add(Way.Yaw);
+		}
+	}
+	// Two players mostly look at each other. When they look the same way, their lights would add up.
+	const double Shared = Ways.Num() > 1 ? FMath::Max(0.0, FMath::Cos(FMath::DegreesToRadians(Ways[1] - Ways[0]))) : 0.0;
+	const double Light = FMath::Lerp(FillCalm, FillStorm, Storm) * (bScene ? FMath::Lerp(SceneCalm, SceneStorm, Storm) : 1.0) / (1.0 + Shared);
+	while (Fills.Num() < Ways.Num())
+	{
+		Fills.Add(MakeFill());
+	}
+	for (int32 I = 0; I < Fills.Num(); ++I)
+	{
+		if (Fills[I])
+		{
+			Fills[I]->SetVisibility(I < Ways.Num());
+			if (I < Ways.Num())
+			{
+				// From above and a little from the side, which shows the shape.
+				Fills[I]->SetWorldRotation(FRotator(-38.0, Ways[I] + 32.0, 0.0));
+				Fills[I]->SetIntensity(Light);
+			}
+		}
 	}
 }
 

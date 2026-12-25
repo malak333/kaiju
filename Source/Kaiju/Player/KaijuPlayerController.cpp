@@ -41,12 +41,16 @@ namespace
 {
 	/** Degrees the view starts turned past the rival when nothing keeps it in view */
 	constexpr double SlightlyPast = 5.0;
-	/** Degrees per second at full stick, and degrees per mouse count. */
+	/** Degrees per second at full stick */
 	constexpr float StickYaw = 140.f;
 	constexpr float StickPitch = 80.f;
-	constexpr float MouseTurn = 0.07f;
+	/** Degrees for what the engine makes of one count of the mouse, and that is 0.07 already (AxisConfig in its BaseInput.ini). */
+	constexpr float MouseTurn = 1.f;
 	/** Seconds. A mouse is at rest while its player still looks where it pointed the view, so the lock-on waits longer for it. */
 	constexpr double MouseStays = 1.5;
+	/** Degrees. A hand that clicks moves the mouse a little, too. Only more than this is meant, and forgotten at so many a second. */
+	constexpr double MouseMeans = 3.0;
+	constexpr double MouseForgets = 8.0;
 }
 
 AKaijuPlayerController::AKaijuPlayerController()
@@ -193,6 +197,12 @@ bool AKaijuPlayerController::IsInMatch() const
 	return Match && Match->GetMatch().Phase != EMatchPhase::Waiting;
 }
 
+bool AKaijuPlayerController::HasView() const
+{
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	return !Match || Match->IsOwnView();
+}
+
 bool AKaijuPlayerController::IsLockedOn() const
 {
 	if (bWantsLock)
@@ -208,6 +218,7 @@ void AKaijuPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	Untouched += DeltaTime;
+	Pushed = FMath::Max(0.0, Pushed - MouseForgets * DeltaTime);
 	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
 	const AMonsterCharacter* Mine = GetWatched();
 	const AMonsterCharacter* Rival = Match && Mine ? Match->RivalOf(Mine) : nullptr;
@@ -220,6 +231,7 @@ void AKaijuPlayerController::PlayerTick(float DeltaTime)
 	FRotator View = GetControlRotation();
 	View.Yaw = KaijuCamera::LockOn(Camera.LockOn, View.Yaw, FVector2D(Rival->GetActorLocation() - Mine->GetActorLocation()) / Kaiju::Metre, Camera.Distance, Untouched,
 		Flies(Mine) || Flies(Rival), DeltaTime);
+	View.Pitch = KaijuCamera::Level(Camera, FRotator::NormalizeAxis(View.Pitch), Untouched, DeltaTime);
 	SetControlRotation(View);
 }
 
@@ -287,32 +299,34 @@ void AKaijuPlayerController::OnMove(const FInputActionValue& Value)
 	}
 }
 
-void AKaijuPlayerController::Turn(double Yaw, double Pitch)
+double AKaijuPlayerController::Turn(double Yaw, double Pitch)
 {
 	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
 	const double Speed = Session ? Session->GetSave().LookSpeed : 1.0;
 	AddYawInput(Yaw * Speed);
-	AddPitchInput(Pitch * Speed * (Session && Session->GetSave().bInvertLook ? -1.0 : 1.0));
-	Untouched = 0.0;
+	// In one long frame a mouse can come further than half a turn, and that would count as the other way.
+	AddPitchInput(FMath::Clamp(Pitch * Speed, -90.0, 90.0) * (Session && Session->GetSave().bInvertLook ? -1.0 : 1.0));
+	return FVector2D(Yaw, Pitch).Size() * Speed;
 }
 
 void AKaijuPlayerController::OnLookStick(const FInputActionValue& Value)
 {
 	const FVector2D Stick = Value.Get<FVector2D>();
-	if (!Stick.IsNearlyZero())
+	if (!Stick.IsNearlyZero() && HasView())
 	{
 		const float Dt = GetWorld()->GetDeltaSeconds();
 		Turn(Stick.X * StickYaw * Dt, Stick.Y * StickPitch * Dt);
+		Untouched = 0.0;
 	}
 }
 
 void AKaijuPlayerController::OnLookMouse(const FInputActionValue& Value)
 {
 	const FVector2D Mouse = Value.Get<FVector2D>();
-	if (!Mouse.IsNearlyZero())
+	if (!Mouse.IsNearlyZero() && HasView())
 	{
-		Turn(Mouse.X * MouseTurn, Mouse.Y * MouseTurn);
-		Untouched = -MouseStays;
+		Pushed = FMath::Min(Pushed + Turn(Mouse.X * MouseTurn, Mouse.Y * MouseTurn), MouseMeans * 2.0);
+		Untouched = Pushed > MouseMeans ? -MouseStays : Untouched;
 	}
 }
 
@@ -529,6 +543,14 @@ void AKaijuPlayerController::KaijuHold(FName Key)
 void AKaijuPlayerController::KaijuLetGo(FName Key)
 {
 	KaijuPadLetGo(0, Key);
+}
+
+void AKaijuPlayerController::KaijuMouse(float X, float Y)
+{
+	if (UKaijuViewport* Screen = UKaijuViewport::Of(this))
+	{
+		Screen->SimulateMouse(FVector2D(X, Y));
+	}
 }
 
 void AKaijuPlayerController::KaijuClick(float X, float Y)

@@ -1,5 +1,14 @@
 #include "Camera/CameraRules.h"
 
+namespace
+{
+	/** How much the lock-on may do, 0 to 1, this long after the player last turned the view */
+	double Free(const FLockOnStats& Stats, double Untouched)
+	{
+		return FMath::SmoothStep((double)Stats.Waits, (double)(Stats.Waits + Stats.ComesBack), Untouched);
+	}
+}
+
 namespace KaijuCamera
 {
 	double Follow(double Current, double From, double To, double Rate, double Dt)
@@ -39,17 +48,15 @@ namespace KaijuCamera
 		constexpr double FadesOver = 30.0;
 		const double Off = FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(ToRival.Y, ToRival.X)));
 		const double Close = FMath::SmoothStep((double)Stats.Near, (double)Stats.Far, ToRival.Size());
-		const double Free = FMath::SmoothStep((double)Stats.Waits, (double)(Stats.Waits + Stats.ComesBack), Untouched);
 		const double Seen = 1.0 - FMath::SmoothStep((double)Stats.MostAside, Stats.MostAside + FadesOver, FMath::Abs(Off));
-		return Yaw + Off * Close * Free * Seen;
+		return Yaw + Off * Close * Free(Stats, Untouched) * Seen;
 	}
 
 	double LockOn(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Behind, double Untouched, bool bFlying, double Dt)
 	{
 		const double Distance = ToRival.Size();
 		const double Close = FMath::SmoothStep((double)Stats.Near, (double)Stats.Far, Distance);
-		const double Free = FMath::SmoothStep((double)Stats.Waits, (double)(Stats.Waits + Stats.ComesBack), Untouched);
-		const double Strength = Close * Free * (bFlying ? Stats.InFlight : 1.0);
+		const double Strength = Close * Free(Stats, Untouched) * (bFlying ? Stats.InFlight : 1.0);
 		if (Strength <= 0.0)
 		{
 			return Yaw;
@@ -62,6 +69,12 @@ namespace KaijuCamera
 		const double Wanted = Side * FMath::Clamp(FMath::Abs(Off), Most * 0.85, Most);
 		const double Turn = (Off - Wanted) * (1.0 - FMath::Exp(-Stats.Rate * Strength * Dt));
 		return Yaw + FMath::Clamp(Turn, -Stats.FastestTurn * Dt, Stats.FastestTurn * Dt);
+	}
+
+	double Level(const FMonsterCameraStats& Stats, double Pitch, double Untouched, double Dt)
+	{
+		const double Wanted = FMath::Clamp(Pitch, (double)(Stats.RestPitch - Stats.LockOn.LookDown), (double)(Stats.RestPitch + Stats.LockOn.LookUp));
+		return FMath::Lerp(Wanted, Pitch, FMath::Exp(-Stats.LockOn.Rate * Free(Stats.LockOn, Untouched) * Dt));
 	}
 
 	FVector Offset(const FMonsterCameraStats& Stats, double Yaw, double Pitch, double FieldOfView)

@@ -287,6 +287,34 @@ def cracks():
     g.finish(samples["ORM"], "G", P.MP_ROUGHNESS)
     parent = g.save()
 
+    # What stands up in a crater: on top it is the street, and where it broke one sees what the street lies on.
+    broken = {name: texture(f"T_Slab_{name}.png", "/Game/Effects", name) for name in ("Color", "Normal")}
+    g = Graph("/Game/Effects/M_Slab")
+    for name, sampler, into in (("Color", "SAMPLERTYPE_COLOR", P.MP_BASE_COLOR), ("Normal", "SAMPLERTYPE_NORMAL", P.MP_NORMAL)):
+        broken[name].set_editor_property("never_stream", True)
+        # No seam where the picture begins again
+        broken[name].set_editor_property("address_x", unreal.TextureAddress.TA_MIRROR)
+        save(broken[name])
+        one = g.node("TextureSample", texture=broken[name])
+        one.set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, sampler))
+        g.finish(one, "RGB", into)
+    g.finish(g.node("Constant", r=0.95), "", P.MP_ROUGHNESS)
+    slab = g.save()
+    options = unreal.FbxImportUI()
+    for key, value in dict(import_mesh=True, import_as_skeletal=False, import_materials=False, import_textures=False,
+                           automated_import_should_detect_type=False, mesh_type_to_import=unreal.FBXImportType.FBXIT_STATIC_MESH).items():
+        options.set_editor_property(key, value)
+    for key, value in dict(auto_generate_collision=False, generate_lightmap_u_vs=False, build_nanite=False, combine_meshes=True,
+                           normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS).items():
+        options.get_editor_property("static_mesh_import_data").set_editor_property(key, value)
+    for kind in kinds:
+        if kind.startswith("T_Crack"):
+            mesh = bring(f"SM_{kind[2:]}.obj", "/Game/Effects", options, unreal.FbxFactory())
+            slots = [str(slot.get_editor_property("imported_material_slot_name")) for slot in mesh.get_editor_property("static_materials")]
+            unreal.log(f"KAIJU {mesh.get_name()} {slots} {mesh.get_bounding_box()}")
+            unreal.KaijuContentTools.set_materials(mesh, [unreal.load_asset("/Game/City/Materials/MI_Ground_Asphalt") if "Top" in slot else slab for slot in slots])
+            save(mesh)
+
     made = {"Crack": [], "Step": []}
     for kind, maps in zip(kinds, looks):
         name = "MI_" + kind[2:]

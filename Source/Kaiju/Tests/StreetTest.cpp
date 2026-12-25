@@ -7,6 +7,7 @@
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Effects/KaijuSmoke.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectIterator.h"
@@ -24,6 +25,20 @@ namespace
 			Found += It->GetWorld() == Arena.Wrapper.GetTestWorld() && IsValid(It->GetOwner()) && It->DecalSize.Y > Radius * Kaiju::Metre ? 1 : 0;
 		}
 		return Found;
+	}
+
+	/** How high the pieces of street stand up in each crater, in metres. */
+	TArray<double> Slabs(FArena& Arena)
+	{
+		TArray<double> High;
+		for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == Arena.Wrapper.GetTestWorld() && IsValid(It->GetOwner()) && It->GetStaticMesh() && It->GetStaticMesh()->GetName().StartsWith(TEXT("SM_Crack")))
+			{
+				High.Add(It->Bounds.GetBox().Max.Z / Kaiju::Metre);
+			}
+		}
+		return High;
 	}
 }
 
@@ -46,6 +61,8 @@ bool FKaijuCracksTest::RunTest(const FString&)
 	Golem->GetMonsterMovement()->Press(EStrikeClass::Heavy);
 	Arena.Run(2.5);
 	TestEqual(TEXT("The hammer blow leaves one"), CracksWiderThan(Arena, 20.0), 1);
+	const TArray<double> Up = Slabs(Arena);
+	TestTrue(TEXT("In which slabs stand up"), Up.Num() == 1 && Up[0] > 1.2 && Up[0] < 3.0);
 	for (TObjectIterator<UDecalComponent> It; It; ++It)
 	{
 		if (It->GetWorld() == Arena.Wrapper.GetTestWorld())
@@ -63,6 +80,11 @@ bool FKaijuCracksTest::RunTest(const FString&)
 	}
 	Arena.Run(3.0);
 	TestEqual(TEXT("Blow after blow, and the oldest have faded"), CracksWiderThan(Arena, 20.0), 14);
+	TestEqual(TEXT("With their slabs"), Slabs(Arena).Num(), 14);
+	Wave.Broadcast(FVector(1995.0, 0.0, 0.0) * Kaiju::Metre, 100.0);
+	Arena.Run(3.0);
+	TestEqual(TEXT("At the edge of a quay the street breaks as well"), CracksWiderThan(Arena, 20.0), 14);
+	TestEqual(TEXT("But no slab hangs over the water"), Slabs(Arena).Num(), 13);
 	Wave.Broadcast(FVector(0.0, 0.0, 60.0) * Kaiju::Metre, 100.0);
 	Arena.Run(3.0);
 	TestEqual(TEXT("Nothing breaks high above the street"), CracksWiderThan(Arena, 20.0), 14);

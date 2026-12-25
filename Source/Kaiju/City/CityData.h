@@ -89,6 +89,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dust")
 	FDustBurst Glass;
 
+	/** From the street's chimneys */
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Steam;
+
+	/** A foot in the harbour */
+	UPROPERTY(EditAnywhere, Category = "Dust")
+	FDustBurst Splash;
+
+	/** Metres. Ground deeper than this is under water. */
+	UPROPERTY(EditAnywhere, Category = "Water")
+	float WaterLevel = -2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet CarSounds;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
 	FSoundSet LightWallSounds;
 

@@ -36,7 +36,7 @@ struct KAIJU_API FDustBurst
 	UPROPERTY(EditAnywhere, Category = "Dust")
 	float Thickness = 0.5f;
 
-	/** 0 is street dust, 1 is dark smoke. */
+	/** 0 is street dust, 1 is dark smoke, -1 is white steam. */
 	UPROPERTY(EditAnywhere, Category = "Dust")
 	float Shade = 0.f;
 

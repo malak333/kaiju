@@ -97,6 +97,14 @@ UStaticMeshComponent* ADestructibleBuilding::MakePart(const TCHAR* Name)
 	return Part;
 }
 
+void ADestructibleBuilding::LetLightThrough(UPrimitiveComponent& Part, double Fade)
+{
+	// Otherwise whoever is inside is a black shape in a black hole. The shadow on the street stays until the camera is inside, too.
+	Part.SetAffectDistanceFieldLighting(Fade <= 0.0);
+	Part.SetAffectDynamicIndirectLighting(Fade <= 0.0);
+	Part.SetCastShadow(Fade <= 0.86);
+}
+
 void ADestructibleBuilding::Show()
 {
 	const bool bParted = State == EBuildingState::Falling || State == EBuildingState::Leaning;
@@ -175,6 +183,11 @@ void ADestructibleBuilding::Show()
 		bShownFaded = bFaded;
 	}
 	SetNumber(FadeNumber, Most);
+	LetLightThrough(*Body, Most);
+	if (Top)
+	{
+		LetLightThrough(*Top, Most);
+	}
 	SetNumber(WindowsNumber, Windows);
 	SetNumber(TintNumber, Tint.R);
 	SetNumber(TintNumber + 1, Tint.G);
@@ -226,4 +239,17 @@ void ADestructibleBuilding::BreakWindows(double Share)
 		Windows = Share;
 		SetNumber(WindowsNumber, Windows);
 	}
+}
+
+bool ADestructibleBuilding::TopIsBetween(const FVector& From, const FVector& To) const
+{
+	if (!Top || !Top->GetStaticMesh())
+	{
+		return false;
+	}
+	const FTransform& Where = Top->GetComponentTransform();
+	const FVector Start = Where.InverseTransformPosition(From);
+	const FVector End = Where.InverseTransformPosition(To);
+	const FBox Box = Top->GetStaticMesh()->GetBoundingBox().ExpandBy(3.0 * Kaiju::Metre);
+	return Box.IsInsideOrOn(Start) || (From != To && FMath::LineBoxIntersection(Box, Start, End, End - Start));
 }

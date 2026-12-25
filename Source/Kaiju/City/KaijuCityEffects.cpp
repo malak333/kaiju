@@ -6,20 +6,29 @@
 #include "Components/AudioComponent.h"
 #include "Components/DecalComponent.h"
 #include "Effects/KaijuEffects.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
-#include "GeometryCollection/GeometryCollectionActor.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "KaijuUnits.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Monster/MonsterCharacter.h"
+#include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
 
 namespace
 {
 	/** Pieces lie there this long, then sink into the street. Seconds. */
+	/** Seconds a fallen building goes on giving off dust, and between one cloud and the next */
+	constexpr double CloudTime = 1.7;
+	constexpr double CloudEvery = 0.4;
+	/** Pieces of buildings fall as fast as everything else here, faster than in real life. The solver knows them as a group with a gravity of its own. */
+	constexpr double DebrisGravity = 24.5;
+	constexpr int32 DebrisGroup = 1;
 	constexpr double DebrisLife = 6.0;
 	constexpr double SinkTime = 1.6;
 	constexpr int32 MostDebris = 5;
@@ -53,6 +62,18 @@ void UKaijuCityEffects::OnWorldBeginPlay(UWorld& World)
 		Data = &City->GetData();
 		City->OnNews.AddUObject(this, &UKaijuCityEffects::React);
 	}
+	if (Effects)
+	{
+		Effects->OnStep.AddUObject(this, &UKaijuCityEffects::StepOnCars);
+	}
+	if (FPhysScene* Scene = World.GetPhysicsScene())
+	{
+		Scene->GetSolver()->EnqueueCommandImmediate([Solver = Scene->GetSolver()]()
+		{
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(Chaos::FVec3(0.0, 0.0, -DebrisGravity * Kaiju::Metre), DebrisGroup);
+		});
+	}
+	Prepare(World);
 }
 
 void UKaijuCityEffects::React(const FCityEvent& Event)
@@ -122,6 +143,7 @@ void UKaijuCityEffects::React(const FCityEvent& Event)
 	case ECityNews::Lands:
 	{
 		Unmark(*Building);
+		BuryCars(*Building);
 		Scatter(*Building);
 		const EBuildingClass Class = Building->GetClassOf();
 		Effects->Play((Class == EBuildingClass::Weak ? Data->SmallCollapseSounds : Class == EBuildingClass::Medium ? Data->MediumCollapseSounds : Data->LargeCollapseSounds).Sounds,
@@ -130,11 +152,7 @@ void UKaijuCityEffects::React(const FCityEvent& Event)
 		// The dust runs out along everything that came down.
 		const FVector Hinge(Building->GetPiece().Hinge, Building->GetGround());
 		const double Reach = FVector::Dist2D(Hinge, Event.Place) * 2.0;
-		const int32 Clouds = FMath::Clamp(FMath::RoundToInt(Reach / 26.0), 1, 6);
-		for (int32 I = 0; I <= Clouds; ++I)
-		{
-			Effects->Burst(Data->Collapse, Hinge + Way * Reach * I / Clouds, 0.55 + Size * 0.45, Way * 5.0);
-		}
+		Clouds.Add({ Hinge, Way, Reach, Building->GetPiece().HalfWidth, 0.55 + Size * 0.45 });
 		break;
 	}
 	case ECityNews::Flattened:
@@ -194,6 +212,62 @@ void UKaijuCityEffects::Unmark(const ADestructibleBuilding& Building)
 	}
 }
 
+UGeometryCollectionComponent* UKaijuCityEffects::Lay(UWorld& World, const UBuildingData& Kind, const FTransform& Where, const FVector& Speed, const FVector& Spin, const FLinearColor& Tint)
+{
+	// Everything has to be known before it is registered: that is when it gets its bodies.
+	AActor* Actor = World.SpawnActor<AActor>();
+	UGeometryCollectionComponent* Pieces = NewObject<UGeometryCollectionComponent>(Actor);
+	Actor->SetRootComponent(Pieces);
+	Pieces->SetMobility(EComponentMobility::Movable);
+	Pieces->SetWorldTransform(Where);
+	Pieces->SetRestCollection(Kind.Debris);
+	Pieces->SetCollisionProfileName(TEXT("Debris"));
+	Pieces->SetGenerateOverlapEvents(false);
+	Pieces->SetCanEverAffectNavigation(false);
+	Pieces->BodyInstance.bSimulatePhysics = true;
+	Pieces->GravityGroupIndex = DebrisGroup;
+	Pieces->bReceivesDecals = false;
+	Pieces->InitialVelocityType = EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined;
+	Pieces->InitialAngularVelocity = Spin;
+	Pieces->InitialLinearVelocity = Speed;
+	for (int32 Slot = 0; Slot < 3; ++Slot)
+	{
+		Pieces->SetDefaultCustomPrimitiveDataFloat(2 + Slot, Tint.Component(Slot));
+	}
+	Pieces->SetDefaultCustomPrimitiveDataFloat(1, 1.f);
+	Pieces->RegisterComponent();
+	Pieces->CrumbleActiveClusters();
+	return Pieces;
+}
+
+void UKaijuCityEffects::Prepare(UWorld& World)
+{
+	if (IsRunningDedicatedServer())
+	{
+		return;
+	}
+	UKaijuCitySubsystem* City = World.GetSubsystem<UKaijuCitySubsystem>();
+	TSet<const UBuildingData*> Kinds;
+	for (TActorIterator<ADestructibleBuilding> It(&World); It; ++It)
+	{
+		if (It->Data && !Kinds.Contains(It->Data))
+		{
+			Kinds.Add(It->Data);
+		}
+	}
+	for (const UBuildingData* Kind : Kinds)
+	{
+		if (Kind->Debris)
+		{
+			for (UMaterialInterface* Material : Kind->Debris->Materials)
+			{
+				City->SeeThrough(Material);
+			}
+			Lay(World, *Kind, FTransform(FVector(0, 0, -150.0 * Kaiju::Metre)), FVector::ZeroVector, FVector::ZeroVector, FLinearColor::White)->GetOwner()->Destroy();
+		}
+	}
+}
+
 void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
 {
 	if (!Building.Data->Debris || IsRunningDedicatedServer())
@@ -206,33 +280,65 @@ void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
 	const FVector Spin = (FVector::UpVector ^ FVector(Piece.Direction, 0.0)) * FMath::Min(Building.GetFall().Speed, 1.5);
 	const FVector Middle = Where.TransformPosition(FVector(0, 0, (Building.Data->Height + Building.Data->Cut) * 0.5 * Kaiju::Metre));
 
-	AGeometryCollectionActor* Actor = GetWorld()->SpawnActorDeferred<AGeometryCollectionActor>(AGeometryCollectionActor::StaticClass(), Where, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-	UGeometryCollectionComponent* Pieces = Actor->GetGeometryCollectionComponent();
-	Pieces->SetRestCollection(Building.Data->Debris);
-	Pieces->SetCollisionProfileName(TEXT("Debris"));
-	Pieces->SetGenerateOverlapEvents(false);
-	Pieces->SetCanEverAffectNavigation(false);
-	Pieces->bReceivesDecals = false;
-	Pieces->InitialVelocityType = EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined;
-	Pieces->InitialAngularVelocity = Spin;
-	Pieces->InitialLinearVelocity = (Spin ^ (Middle - Hinge)).GetClampedToMaxSize(FastestDebris * Kaiju::Metre);
-	for (int32 Slot = 0; Slot < 3; ++Slot)
-	{
-		Pieces->SetDefaultCustomPrimitiveDataFloat(2 + Slot, Building.Tint.Component(Slot));
-	}
-	Pieces->SetDefaultCustomPrimitiveDataFloat(1, 1.f);
-	Actor->FinishSpawning(Where);
-	Pieces->CrumbleActiveClusters();
-
+	UGeometryCollectionComponent* Pieces = Lay(*GetWorld(), *Building.Data, Where, (Spin ^ (Middle - Hinge)).GetClampedToMaxSize(FastestDebris * Kaiju::Metre), Spin, Building.Tint);
 	if (Debris.Num() >= MostDebris && Debris[0].Pieces.IsValid())
 	{
-		Debris[0].Pieces->Destroy();
+		Debris[0].Pieces->GetOwner()->Destroy();
 	}
 	if (Debris.Num() >= MostDebris)
 	{
 		Debris.RemoveAt(0);
 	}
-	Debris.Add({ Actor });
+	Debris.Add({ Pieces });
+}
+
+void UKaijuCityEffects::StepOnCars(const AMonsterCharacter& Monster, const FVector& Step, double Strength)
+{
+	const double Foot = Monster.GetData()->Radius * 0.55;
+	TArray<FOverlapResult> Near;
+	GetWorld()->OverlapMultiByObjectType(Near, Step * Kaiju::Metre, FQuat::Identity, FCollisionObjectQueryParams(ECC_PhysicsBody),
+		FCollisionShape::MakeSphere(Foot * 2.2 * Kaiju::Metre));
+	for (const FOverlapResult& One : Near)
+	{
+		UPrimitiveComponent* Car = One.GetComponent();
+		if (!Car || !Car->IsSimulatingPhysics())
+		{
+			continue;
+		}
+		const FVector Out = Car->GetComponentLocation() / Kaiju::Metre - Step;
+		// Containers are kicked, not flattened.
+		if (Out.Size2D() < Foot && Out.Z < 5.0 && !Car->ComponentHasTag(TEXT("Flat")) && Car->ComponentHasTag(TEXT("Car")))
+		{
+			Car->ComponentTags.Add(TEXT("Flat"));
+			Car->SetWorldScale3D(Car->GetComponentScale() * FVector(1.08, 1.12, 0.36));
+			Effects->Play(Data->CarSounds.Sounds, Step, 1.0);
+			Effects->Burst(Data->Glass, Step, 0.4);
+		}
+		else if (Out.Size2D() >= Foot * 0.6)
+		{
+			const double Light = FMath::Clamp(FMath::Pow(1500.0 / FMath::Max(1.0, (double)Car->GetMass()), 0.3), 0.35, 1.0);
+			const FVector Kick = (Out.GetSafeNormal2D() * 7.0 + FVector(0, 0, 4.0) + Monster.GetVelocity() / Kaiju::Metre * 0.35) * Strength * Light;
+			Car->AddImpulse(Kick * Kaiju::Metre, NAME_None, true);
+			Car->AddAngularImpulseInRadians(Random.GetUnitVector() * 1.2 * Light, NAME_None, true);
+		}
+	}
+}
+
+void UKaijuCityEffects::BuryCars(const ADestructibleBuilding& Building)
+{
+	const FFallingPiece& Piece = Building.GetPiece();
+	const double Reach = Piece.Reach();
+	const FVector Middle(Piece.Hinge + Piece.Direction * Reach * 0.5, Building.GetGround() + 3.0);
+	TArray<FOverlapResult> Under;
+	GetWorld()->OverlapMultiByObjectType(Under, Middle * Kaiju::Metre, FVector(Piece.Direction, 0.0).ToOrientationQuat(), FCollisionObjectQueryParams(ECC_PhysicsBody),
+		FCollisionShape::MakeBox(FVector(Reach * 0.5, Piece.HalfWidth, 5.0) * Kaiju::Metre));
+	for (const FOverlapResult& One : Under)
+	{
+		if (One.GetActor() && One.GetComponent() && One.GetComponent()->IsSimulatingPhysics())
+		{
+			One.GetActor()->Destroy();
+		}
+	}
 }
 
 void UKaijuCityEffects::RattleWindows()
@@ -303,6 +409,35 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 		}
 	}
 
+	for (int32 I = Clouds.Num() - 1; I >= 0; --I)
+	{
+		FCloud& One = Clouds[I];
+		One.Age += DeltaTime;
+		One.Next -= DeltaTime;
+		if (One.Next <= 0.0)
+		{
+			// All of it at once, then less and less from between the pieces.
+			const double Left = 1.0 - One.Age / CloudTime;
+			One.Next = CloudEvery;
+			const int32 Places = FMath::Clamp(FMath::RoundToInt(One.Reach / 24.0), 1, 5);
+			const FVector Side(-One.Way.Y, One.Way.X, 0.0);
+			for (int32 Place = 0; Place <= Places; ++Place)
+			{
+				// Out from under both sides, and up out of the middle.
+				const FVector Along = One.Hinge + One.Way * One.Reach * (Place + Random.FRandRange(-0.3f, 0.3f)) / Places;
+				const double Strength = One.Size * FMath::Lerp(0.35, 1.0, FMath::Max(Left, 0.0));
+				const double Edge = One.HalfWidth * Random.FRandRange(0.8f, 1.1f);
+				Effects->Burst(Data->Collapse, Along + Side * Edge, Strength, Side * 13.0);
+				Effects->Burst(Data->Collapse, Along - Side * Edge, Strength, Side * -13.0);
+				Effects->Burst(Data->Collapse, Along + FVector(0, 0, One.HalfWidth * Random.FRandRange(0.3f, 1.1f)), Strength * 0.6, FVector(0, 0, 9.0));
+			}
+		}
+		if (One.Age >= CloudTime)
+		{
+			Clouds.RemoveAt(I);
+		}
+	}
+
 	for (int32 I = Smokes.Num() - 1; I >= 0; --I)
 	{
 		FSmoke& One = Smokes[I];
@@ -322,20 +457,31 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 	for (int32 I = Debris.Num() - 1; I >= 0; --I)
 	{
 		FDebris& One = Debris[I];
-		AGeometryCollectionActor* Pieces = One.Pieces.Get();
+		UGeometryCollectionComponent* Pieces = One.Pieces.Get();
 		One.Age += DeltaTime;
 		if (!Pieces || One.Age > DebrisLife + SinkTime)
 		{
 			if (Pieces)
 			{
-				Pieces->Destroy();
+				Pieces->GetOwner()->Destroy();
 			}
 			Debris.RemoveAt(I);
 		}
 		else if (One.Age > DebrisLife && !One.bSinking)
 		{
 			One.bSinking = true;
-			Pieces->GetGeometryCollectionComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Pieces->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+}
+
+void UKaijuCityEffects::ForEachDebris(TFunctionRef<void(UGeometryCollectionComponent&)> Do) const
+{
+	for (const FDebris& One : Debris)
+	{
+		if (UGeometryCollectionComponent* Pieces = One.Pieces.Get())
+		{
+			Do(*Pieces);
 		}
 	}
 }

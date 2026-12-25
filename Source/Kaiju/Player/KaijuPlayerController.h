@@ -118,6 +118,15 @@ public:
 	/** Looks from another side, in degrees, and so many times as far away. */
 	UFUNCTION(Exec)
 	void KaijuView(float Yaw, float Distance);
+	/** Looks from a fixed place, in metres and degrees. */
+	UFUNCTION(Exec)
+	void KaijuEye(float X, float Y, float Z, float Pitch, float Yaw, float FieldOfView);
+	/** Hits the nearest building as hard as asked, the way the monster looks. */
+	UFUNCTION(Exec)
+	void KaijuWreck(float Damage, float Push);
+	/** The weather, 0 to 1 */
+	UFUNCTION(Exec)
+	void KaijuStorm(float Share);
 
 protected:
 	virtual void SetupInputComponent() override;

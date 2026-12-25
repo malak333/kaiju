@@ -4,10 +4,12 @@
 #include "KaijuCityEffects.generated.h"
 
 class ADestructibleBuilding;
-class AGeometryCollectionActor;
+class AMonsterCharacter;
 class UAudioComponent;
+class UBuildingData;
 class UCityData;
 class UDecalComponent;
+class UGeometryCollectionComponent;
 class UKaijuEffects;
 class UMaterialInstanceDynamic;
 struct FCityEvent;
@@ -26,6 +28,9 @@ public:
 	/** For tests */
 	int32 CountMarks() const { return Marks.Num(); }
 
+	/** The broken buildings that still lie about, for the camera to see through */
+	void ForEachDebris(TFunctionRef<void(UGeometryCollectionComponent&)> Do) const;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -42,7 +47,7 @@ private:
 	};
 	struct FDebris
 	{
-		TWeakObjectPtr<AGeometryCollectionActor> Pieces;
+		TWeakObjectPtr<UGeometryCollectionComponent> Pieces;
 		double Age = 0.0;
 		bool bSinking = false;
 	};
@@ -53,11 +58,30 @@ private:
 		double Next = 0.0;
 	};
 
+	/** Dust that keeps welling up where a building came down */
+	struct FCloud
+	{
+		FVector Hinge;
+		FVector Way;
+		double Reach;
+		double HalfWidth;
+		double Size;
+		double Age = 0.0;
+		double Next = 0.0;
+	};
+
 	void React(const FCityEvent& Event);
 	void Mark(const ADestructibleBuilding& Building);
 	void Unmark(const ADestructibleBuilding& Building);
 	void Scatter(const ADestructibleBuilding& Building);
+	/** Makes every kind of debris once and throws it away again. The engine prepares each on its first use, and that takes longer than a frame. */
+	void Prepare(UWorld& World);
+	static UGeometryCollectionComponent* Lay(UWorld& World, const UBuildingData& Kind, const FTransform& Where, const FVector& Speed, const FVector& Spin, const FLinearColor& Tint);
 	void RattleWindows();
+	/** Cars under a foot are flat, and those beside it are kicked aside. */
+	void StepOnCars(const AMonsterCharacter& Monster, const FVector& Step, double Strength);
+	/** Nothing is left to see of cars under a fallen building. */
+	void BuryCars(const ADestructibleBuilding& Building);
 
 	UPROPERTY()
 	TObjectPtr<const UCityData> Data;
@@ -67,6 +91,7 @@ private:
 	TArray<FMark> Marks;
 	TArray<FDebris> Debris;
 	TArray<FSmoke> Smokes;
+	TArray<FCloud> Clouds;
 	double GlassRest = 0.0;
 	FRandomStream Random { 1933 };
 };

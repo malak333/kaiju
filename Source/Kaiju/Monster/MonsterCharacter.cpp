@@ -12,6 +12,8 @@ AMonsterCharacter::AMonsterCharacter(const FObjectInitializer& ObjectInitializer
 {
 	Body = CreateDefaultSubobject<UMonsterBodyComponent>(TEXT("Body"));
 	Body->SetupAttachment(GetCapsuleComponent());
+	// UKaijuSky has a light just for monsters.
+	Body->LightingChannels.bChannel1 = true;
 	// The body shows where the movement ended up this frame, not the last one.
 	Body->AddTickPrerequisiteComponent(GetCharacterMovement());
 

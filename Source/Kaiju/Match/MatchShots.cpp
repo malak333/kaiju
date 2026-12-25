@@ -1,5 +1,6 @@
 #include "Match/MatchShots.h"
 #include "Camera/CameraTypes.h"
+#include "City/StreetProps.h"
 #include "Engine/World.h"
 #include "KaijuUnits.h"
 #include "Match/FallDanger.h"
@@ -18,6 +19,8 @@ namespace
 	constexpr double IntroShot = 1.2;
 	/** Share of the wanted distance that has to be free for a picture from the street */
 	constexpr double TooClose = 0.6;
+	/** Nothing thin stands this near to a scene's camera. Metres. */
+	constexpr double LensRoom = 24.0;
 
 	/** How far the camera can go to both sides of a way, in degrees */
 	double Widest(const double (&Room)[Ways], int32 I)
@@ -57,17 +60,24 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 		// Falling: from the side and from above, where houses don't hide someone who lies in the street. Afterwards: whoever stands.
 		const int32 Who = View == EMatchView::Knockout ? (Winner == 0 ? 1 : 0) : FMath::Max(0, Winner);
 		const FVector Between = Monsters[1 - Who]->GetFeet() - Monsters[Who]->GetFeet();
-		const double Wanted = View == EMatchView::Knockout ? Between.Rotation().Yaw + 65.0 : Monsters[Who]->GetActorRotation().Yaw + 25.0;
-		Last = FindArc(World, Monsters[Who], View == EMatchView::Knockout ? 2.6 : 2.1, Wanted, View == EMatchView::Knockout ? 1.15 : 0.16, Monsters[1 - Who]);
+		Last = View == EMatchView::Knockout ? FindArc(World, Monsters[Who], 2.6, { Between.Rotation().Yaw + 65.0 }, 1.15, Monsters[1 - Who])
+			: FindArc(World, Monsters[Who], 2.1, BestSide(*Monsters[Who]), 0.16, Monsters[1 - Who]);
 		return;
 	}
 	for (int32 I = 0; I < 2; ++I)
 	{
-		Arcs[I] = FindArc(World, Monsters[I], 2.1, Monsters[I]->GetActorRotation().Yaw + 38.0);
+		Arcs[I] = FindArc(World, Monsters[I], 2.1, BestSide(*Monsters[I]));
 	}
 }
 
-FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, double Up, const AMonsterCharacter* Other) const
+FMatchShots::FSide FMatchShots::BestSide(const AMonsterCharacter& Who)
+{
+	// A wolf shows her shape from the side, a giant his from the front. Left or right doesn't matter.
+	const bool bLong = Who.GetData()->Front > Who.GetData()->Radius;
+	return { Who.GetActorRotation().Yaw, bLong ? 58.0 : 20.0, bLong ? 14.0 : 18.0 };
+}
+
+FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, const FSide& Side, double Up, const AMonsterCharacter* Other) const
 {
 	FArc Arc;
 	Arc.Who = Who;
@@ -79,7 +89,7 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	// Her head is well above her shoulders.
 	Arc.AimHeight = Up > 0.5 ? Who->GetData()->Height * 0.3 : Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
 
-	double Room[Ways];
+	double Room[Ways], Leaves[Ways];
 	for (int32 I = 0; I < Ways; ++I)
 	{
 		const FVector Way = FRotator(0.0, 360.0 * I / Ways, 0.0).Vector();
@@ -93,6 +103,12 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 		{
 			// A roof can hide someone who lies in the street although it wouldn't hide them standing.
 			Room[I] = FMath::Min<double>(Room[I], Hit.Time);
+		}
+		Leaves[I] = AStreetProps::Hides(World, To, Feet, Size, Who->GetData()->Height);
+		if (Leaves[I] > 0.25)
+		{
+			// Fine to look from, but not to swing to.
+			Room[I] = FMath::Min(Room[I], 0.985);
 		}
 		if (KaijuFalls::DangerAt(World, FVector2D(To), 12.0, Arc.Height))
 		{
@@ -111,8 +127,8 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	for (int32 I = 0; I < Ways; ++I)
 	{
 		const double Least = FMath::Min3(Room[I], Room[(I + 1) % Ways], Room[(I + Ways - 1) % Ways]);
-		const double Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(WantedYaw, 360.0 * I / Ways));
-		const double Value = Least * (Up > 0.5 ? 8.0 : 3.0) - Turned / 90.0;
+		const double Turned = FMath::Max(0.0, FMath::Abs(FMath::Abs(FMath::FindDeltaAngleDegrees(Side.Yaw, 360.0 * I / Ways)) - Side.Aside) - Side.Free);
+		const double Value = Least * (Up > 0.5 ? 8.0 : 3.0) - Turned / (Side.Aside > 0.0 ? 30.0 : 90.0) - Leaves[I] * 2.5;
 		if (Value > Best)
 		{
 			Best = Value;
@@ -125,7 +141,13 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	if (Clear < TooClose && Up < 0.5)
 	{
 		// Walled in on every side: then from above the roofs.
-		return FindArc(World, Who, Far, WantedYaw, 1.0, Other);
+		return FindArc(World, Who, Far, Side, 1.0, Other);
+	}
+	for (int32 I = 0; I <= 4 && Up < 0.5; ++I)
+	{
+		FMinimalViewInfo Lens;
+		LookAlong(Arc, I * 0.25, 1.05, 0.0, Lens);
+		AStreetProps::ClearLens(World, Lens.Location / Kaiju::Metre, LensRoom);
 	}
 	return Arc;
 }

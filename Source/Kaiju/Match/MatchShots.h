@@ -43,6 +43,15 @@ public:
 
 private:
 	/** A slow walk along a part of a circle round someone. Metres and degrees. */
+	/** Where a camera would like to be: this far to either side of a way, and this much more or less doesn't matter. Degrees. */
+	struct FSide
+	{
+		double Yaw = 0.0;
+		double Aside = 0.0;
+		double Free = 0.0;
+	};
+	static FSide BestSide(const AMonsterCharacter& Who);
+
 	struct FArc
 	{
 		TWeakObjectPtr<const AMonsterCharacter> Who;
@@ -53,7 +62,7 @@ private:
 		double AimHeight = 25.0;
 	};
 
-	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, double WantedYaw, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;
+	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, const FSide& Side, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;
 	void FindFlight(const UWorld& World, const AMonsterCharacter* const (&Monsters)[2]);
 	/** Share runs from 0 to 1 along the arc. Aside turns the view, so that the monster stands beside the middle. */
 	void LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const;

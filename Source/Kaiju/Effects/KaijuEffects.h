@@ -15,6 +15,8 @@ struct FKaijuHitEvent;
 
 /** Origin in centimetres, strength 0 to 1, and how many metres away it is still felt. */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FKaijuShake, const FVector& /*Origin*/, double /*Strength*/, double /*Reach*/);
+/** A foot came down there, in metres, this hard from 0 to 1. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FKaijuStep, const AMonsterCharacter&, const FVector&, double);
 
 /** Dust, sound and shake. It listens to what the rules decided and to the feet, and nothing in the rules ever reads it. */
 UCLASS()
@@ -38,6 +40,7 @@ public:
 	UAudioComponent* Start(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume);
 
 	FKaijuShake OnShake;
+	FKaijuStep OnStep;
 
 	/** For tests */
 	int32 CountPuffs() const { return Puffs.Num(); }

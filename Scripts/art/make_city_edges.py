@@ -1069,13 +1069,17 @@ def post(m, x, y, top, r=0.2, lean=(0.0, 0.0), sound=False, dung=False, deep=4.0
         split = 0.5 * (split + np.roll(split, 1))
         rings += [np.column_stack([head * 0.98, top + split]), np.column_stack([head * 0.70, top + 0.8 * split - 0.05]), np.column_stack([head * 0.45, np.full(n, top - rng.uniform(0.15, 0.4))])]
     tide = 0.33 + 0.14 * np.sin(2 * a + rng.uniform(0, 6))
-    white = top - rng.uniform(0.15, 0.5)
+    white = np.full(n, 99.0)
+    if dung:                                                    # it has run down one side of the pile further than down the other
+        own = np.random.default_rng(int(1e6 * a[0]))            # so that the dirt doesn't move the other piles
+        white = zs[-1] - min(0.9, zs[-1] - zs[-2] - 0.05) * (0.42 + 0.32 * np.cos(a - own.uniform(0, 6)) + own.uniform(-0.14, 0.14, n))
+        rings.insert(len(zs) - 1, np.column_stack([0.5 * (rings[len(zs) - 2][:, :2] + rings[len(zs) - 1][:, :2]), white]))
 
     def coat(c, normal):
-        i = int(round((math.atan2(c[1], c[0]) - a[0]) / (2 * math.pi) * n)) % n
+        i = math.floor((math.atan2(c[1], c[0]) - a[0]) / (2 * math.pi) * n) % n
         if not sound and np.hypot(*c[:2]) < 0.62 * r:
             return ROT
-        return CRUST if c[2] < tide[i] else DUNG if dung and c[2] > white else OLD
+        return CRUST if c[2] < tide[i] else DUNG if c[2] > 0.5 * (white[i] + white[(i + 1) % n]) else OLD
     R, foot = rot(*lean, 0), np.array([x, y, -deep])
     m.add(loft(rings, uv=True).move(0, 0, deep).put(R, foot), lambda c, normal: coat(R.T @ (c - foot) - (0, 0, deep), normal), angle=50)
     return R @ (0, 0, top + deep) + foot
@@ -1156,6 +1160,7 @@ def Pilings_2():
 COPPER, CREAM, IRONGREEN, SHEET, PLASTER = "PaintedMetal__8FA99C", "PaintedMetal__D9D5C6", "PaintedMetal__3A5A4A", "Corrugated__8FA39A", "Limestone__E3DACA"
 WARM = "Light__FFD9A0"
 HALL = "Light__1E140C"                                          # a wall inside that lamps shine on, seen from far away
+LIT, LIT2 = "Light__765B3D", "Light__8F6A40"                     # lit panes: the material shines nine times as bright as its colour, as a bare lamp should
 
 
 def pane(m, side, u0, u1, z0, z1, d, number, nu=0, nz=0, slot="Glass", frame=IRONGREEN, bar=0.08):
@@ -1347,7 +1352,7 @@ def head_house(m, x0, x1, Y):
     m.add(front.put(sweep(np.column_stack([top[:, 0], np.full(len(top), 0.5), top[:, 1] + 0.05]), [(-0.12, -0.62), (0.16, -0.62), (0.16, 0.62), (-0.12, 0.62)], up=(0, 1, 0))), COPPER)
     face = lambda s: front.put(s.put(rot(90), (mid, 0, 16.05)))
     m.add(face(lathe([(1.12, -0.1), (1.42, -0.1), (1.42, 0.18), (1.30, 0.26), (1.12, 0.2)], 28, closed=True)), COPPER)
-    m.add(face(cyl(1.15, 0.16, 28)), "Light__FFF0D8", angle=60)
+    m.add(face(cyl(1.15, 0.16, 28)), "Light__6E6658", angle=60)
     m.add(front.put(joined([box((0.07, 0.03, 0.2), (0, 0, 0.95)).put(rot(0, 30 * k, 0), (mid, -0.17, 16.05)) for k in range(12)]
                            + [box((0.10, 0.03, 0.95), (0, 0, 0.40)).put(rot(0, 128, 0), (mid, -0.18, 16.05)), box((0.13, 0.03, 0.68), (0, 0, 0.26)).put(rot(0, 215, 0), (mid, -0.18, 16.05))])), IRON)
     m.add(front.put(lathe([(0.45, 17.9), (0.45, 18.15), (0.2, 18.3), (0.12, 18.6), (0.3, 18.85), (0.3, 19.05), (0.06, 19.4), (0, 20.6)], 10).move(mid, 0.5)), COPPER)
@@ -1374,7 +1379,7 @@ def head_house(m, x0, x1, Y):
         railing(m, [(*q, 18.0) for q in (*K.rect(4.0, 4.0, *c), K.rect(4.0, 4.0, *c)[0])], IRON, 0.6, 1.0, 0.25)
         for t in sides(K.rect(2 * 2.62, 2 * 2.62, *c)):          # a round window in each slope
             m.add(t.put(lathe([(0.52, -0.5), (0.70, -0.5), (0.70, 0.12), (0.60, 0.2), (0.52, 0.12)], 14, closed=True).put(rot(90), (2.62, 0, 15.75))), COPPER)
-            m.add(t.put(cyl(0.55, 0.5, 14).put(rot(90), (2.62, 0.45, 15.75))), "Light__F0B060", angle=60)
+            m.add(t.put(cyl(0.55, 0.5, 14).put(rot(90), (2.62, 0.45, 15.75))), LIT2, angle=60)
         m.add(rod((*c, 18.0), (*c, 24.0), 0.08, 6), CREAM)
         m.add(ball(0.18, 8, 5).move(*c, 24.05), COPPER)
         flag(m, (*c, 23.7), 0, 3.0, 1.65)
@@ -1446,7 +1451,7 @@ def lit_row(m, line, step, z0, z1, w, trim, skip=lambda p: False):
             s.uv = [np.stack([600 + i + 0.5 + 0.99 * s.v[list(f), 0] / w, 0.005 + 0.99 * (s.v[list(f), 2] - z0) / (z1 - z0)], 1) for f in s.f]
             m.add(s.put(R, at), "Glass", drift=False)
         else:
-            panes.setdefault("Light__C99A62" if r < 0.8 else "Light__F0B060", []).append(slab(-w / 2, w / 2, -0.09, 0.2, z0, z1).put(R, at))
+            panes.setdefault(LIT if r < 0.8 else LIT2, []).append(slab(-w / 2, w / 2, -0.09, 0.2, z0, z1).put(R, at))
         frames.append(slab(-0.04, 0.04, -0.13, 0.1, z0, z1).put(R, at))
         frames.append(slab(-w / 2, w / 2, -0.12, 0.1, z0 + 0.62 * (z1 - z0) - 0.03, z0 + 0.62 * (z1 - z0) + 0.03).put(R, at))
     m.add(joined(frames), trim)
@@ -1504,7 +1509,7 @@ def Ferry():
         m.add(joined([beam((k * (E + f), y - 1.3 + 0.32 * (i + c), 2.0), (k * (E + f), y - 1.3 + 0.32 * (i + 1.4 - c), 3.4), 0.04, 0.05) for i in range(6) for f, c in ((0.08, 0), (0.10, 1.4))]), IRON)
         t = Side((k * (E - 5), y - 1.35 * k), (k * (E - 5), y + 1.35 * k))
         m.add(t.put(joined([slab(0.12 + 1.24 * i, 1.34 + 1.24 * i, -0.08, 0.1, 1.98, 4.4) for i in (0, 1)])), GREENHULL)
-        m.add(t.put(joined([slab(0.34 + 1.24 * i, 1.12 + 1.24 * i, -0.10, 0.1, 2.95, 4.2) for i in (0, 1)] + [slab(0.12, 2.58, -0.06, 0.1, 4.52, 4.88)])), "Light__C99A62")
+        m.add(t.put(joined([slab(0.34 + 1.24 * i, 1.12 + 1.24 * i, -0.10, 0.1, 2.95, 4.2) for i in (0, 1)] + [slab(0.12, 2.58, -0.06, 0.1, 4.52, 4.88)])), LIT2)
         m.add(ball(0.16, 8, 5).move(k * (E - 2), y, 4.92), WARM, angle=80)
     # Upper deck: a promenade round a second house, and the roof over both.
     m.add(prism(oval(41.0, 9.9), 0.32, at=5.92), lambda q, n: DECK if n[2] > 0.8 else TRIM, angle=40)
@@ -1543,7 +1548,7 @@ def Ferry():
         for sy in (-1, 1):
             for i, x in enumerate((18.7, 20.7, 22.7, 24.5)):
                 if m.rng.random() < 0.5:
-                    m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), "Light__C99A62")
+                    m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), LIT)
                 else:
                     pane(m, Side((k * x, k * sy * 2.2), (k * (x - sy), k * sy * 2.2)), -0.42, 0.42, 10.3, 11.2, 0.05, 800 + 20 * (k > 0) + 10 * (sy > 0) + i)
             m.add(here(box((0.34, 0.5, 0.42), (28.6, sy * 2.72, 12.1))), IRON)

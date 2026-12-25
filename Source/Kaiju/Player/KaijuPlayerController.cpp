@@ -243,6 +243,18 @@ void AKaijuPlayerController::OnShake(const FVector& Origin, double Strength, dou
 	}
 }
 
+void AKaijuPlayerController::UpdateForceFeedback(IInputInterface* Interface, const int32 ControllerId)
+{
+	// The engine writes to every controller in every frame, even a zero, and even to one that nobody holds.
+	const FForceFeedbackValues Now = bForceFeedbackEnabled ? ForceFeedbackValues : FForceFeedbackValues();
+	const auto Same = [](float A, float B) { return A == B || (A > 0.f && B > 0.f && FMath::Abs(A - B) < 0.04f); };
+	if (!Same(Now.LeftLarge, Told.LeftLarge) || !Same(Now.LeftSmall, Told.LeftSmall) || !Same(Now.RightLarge, Told.RightLarge) || !Same(Now.RightSmall, Told.RightSmall))
+	{
+		Told = Now;
+		Super::UpdateForceFeedback(Interface, ControllerId);
+	}
+}
+
 void AKaijuPlayerController::OnMove(const FInputActionValue& Value)
 {
 	if (APawn* Monster = GetPawn())

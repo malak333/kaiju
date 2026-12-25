@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "GenericPlatform/IInputInterface.h"
 #include "Rules/FightRules.h"
 #include "KaijuPlayerController.generated.h"
 
@@ -130,6 +131,7 @@ private:
 	void OnPress(EMonsterMove Move);
 	void OnRelease(EMonsterMove Move);
 	void OnLockOn();
+	virtual void UpdateForceFeedback(IInputInterface* Interface, const int32 ControllerId) override;
 	void OnPause();
 	/** Starts the level again. Only without a match, as is the next one. */
 	void OnReset();
@@ -168,6 +170,8 @@ private:
 	/** One bit for each move whose button is down */
 	uint8 Held = 0;
 	double Untouched = 100.0;
+	/** What the controller's motors were told last */
+	FForceFeedbackValues Told;
 	/** What the player chose with the button. Until then it is on for controllers and off for the mouse. */
 	TOptional<bool> bWantsLock;
 };

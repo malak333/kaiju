@@ -79,7 +79,19 @@ private:
 		int32 Kind = 0;
 		int32 Index = 0;
 		FVector2D Place = FVector2D::ZeroVector;
+		/** How far it has gone over */
+		FQuat Lean = FQuat::Identity;
+		bool bBoard = false;
 		bool bStands = true;
+		/** For good, or while it is in front of a player's lens */
+		bool bGone = false;
+		bool bAway = false;
+	};
+	/** A player's lens, and which way his monster is. Metres. */
+	struct FLook
+	{
+		FVector Eye = FVector::ZeroVector;
+		FVector Way = FVector::ForwardVector;
 	};
 	struct FTipping
 	{
@@ -98,6 +110,11 @@ private:
 	/** Gone under a fallen building */
 	void Bury(const FCityEvent& Event);
 	void Hide(FThing& Thing);
+	/** As it is now: upright, leaning, or not at all */
+	void Show(const FThing& Thing, bool bMoves = false);
+	/** The players' own cameras get their view cleared as well, but whatever was in it comes back when they have moved on. */
+	void ClearOwnLenses();
+	bool IsInTheWay(const FThing& Thing, const FLook& Look, double Room) const;
 	void Steam(double Dt);
 
 	static FIntPoint CellOf(const FVector2D& Place);
@@ -110,6 +127,7 @@ private:
 	TArray<FThing> Things;
 	TMap<FIntPoint, TArray<int32>> Cells;
 	TArray<FTipping> Tipping;
+	TArray<int32> Away;
 	TArray<TPair<int32, double>> Steaming;
 	FRandomStream Random { 7 };
 };

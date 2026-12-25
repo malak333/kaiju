@@ -1,4 +1,5 @@
 #include "City/StreetProps.h"
+#include "Camera/PlayerCameraManager.h"
 #include "City/BuildingData.h"
 #include "City/CityData.h"
 #include "City/DestructibleBuilding.h"
@@ -10,6 +11,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "KaijuUnits.h"
+#include "Match/KaijuMatchSubsystem.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
@@ -24,6 +26,11 @@ namespace
 	/** Whatever is this near to the bones of a body on the ground goes over, and this high up they are on the ground. Metres. */
 	constexpr double UnderBody = 7.0;
 	constexpr double BodyLow = 9.0;
+	/** Metres around a player's lens that lamps and signs keep free. They come back a little further away, so nothing flickers at the border. */
+	constexpr double LensRoom = 12.0;
+	constexpr double LensLeaves = 15.0;
+	/** A billboard is a wall: it keeps the same room free this far along the way to the player's monster. Metres. */
+	constexpr double BoardAhead = 30.0;
 	/** Only chimneys this near to someone's camera steam. Metres. */
 	constexpr double SteamSeen = 260.0;
 	constexpr double SteamEvery = 0.55;
@@ -32,6 +39,8 @@ namespace
 AStreetProps::AStreetProps()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// After the cameras, so nothing is in front of a lens for even one picture
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent->SetMobility(EComponentMobility::Movable);
 }
@@ -89,6 +98,7 @@ void AStreetProps::BeginPlay()
 			Thing.Kind = K;
 			Thing.Index = I;
 			Thing.Place = FVector2D(Kinds[K].Places[I].GetLocation()) / Kaiju::Metre;
+			Thing.bBoard = Kinds[K].Mesh && Kinds[K].Mesh->GetName().Contains(TEXT("Billboard"));
 			Cells.FindOrAdd(CellOf(Thing.Place)).Add(Things.Num() - 1);
 			if (Kinds[K].Use == EStreetPropUse::Steams)
 			{
@@ -161,10 +171,23 @@ void AStreetProps::TipAround(const FVector2D& From, double Radius, double Speed)
 void AStreetProps::Hide(FThing& Thing)
 {
 	Thing.bStands = false;
+	Thing.bGone = true;
+	Show(Thing);
+}
+
+void AStreetProps::Show(const FThing& Thing, bool bMoves)
+{
 	FTransform Where = Kinds[Thing.Kind].Places[Thing.Index];
-	Where.SetScale3D(FVector(0.001));
-	Where.AddToTranslation(FVector(0, 0, -2000.0));
-	Parts[Thing.Kind]->UpdateInstanceTransform(Thing.Index, Where, true, true, true);
+	if (Thing.bGone || Thing.bAway)
+	{
+		Where.SetScale3D(FVector(0.001));
+		Where.AddToTranslation(FVector(0, 0, -2000.0));
+	}
+	else
+	{
+		Where.SetRotation(Thing.Lean * Where.GetRotation());
+	}
+	Parts[Thing.Kind]->UpdateInstanceTransform(Thing.Index, Where, true, true, !bMoves);
 }
 
 void AStreetProps::Bury(const FCityEvent& Event)
@@ -190,7 +213,14 @@ void AStreetProps::Bury(const FCityEvent& Event)
 			Hide(Things[I]);
 		}
 	});
-	Tipping.RemoveAll([&](const FTipping& One) { return !Things[One.Thing].bStands && Building->GetFootprint().Distance(Things[One.Thing].Place) < 5.0; });
+	for (int32 I = Tipping.Num() - 1; I >= 0; --I)
+	{
+		if (FThing& Thing = Things[Tipping[I].Thing]; Building->GetFootprint().Distance(Thing.Place) < 5.0)
+		{
+			Hide(Thing);
+			Tipping.RemoveAtSwap(I);
+		}
+	}
 }
 
 void AStreetProps::Steam(double Dt)
@@ -210,7 +240,7 @@ void AStreetProps::Steam(double Dt)
 			Steaming.RemoveAtSwap(I);
 			continue;
 		}
-		if (One.Value > 0.0)
+		if (One.Value > 0.0 || Things[One.Key].bAway)
 		{
 			continue;
 		}
@@ -255,19 +285,73 @@ void AStreetProps::Tick(float DeltaTime)
 	for (int32 I = Tipping.Num() - 1; I >= 0; --I)
 	{
 		FTipping& One = Tipping[I];
-		const FThing& Thing = Things[One.Thing];
+		FThing& Thing = Things[One.Thing];
 		const double Height = Kinds[Thing.Kind].Height;
 		One.Speed += 1.5 * 9.8 / Height * FMath::Sin(One.Angle + 0.05) * DeltaTime;
 		One.Angle = FMath::Min(LiesAt, One.Angle + One.Speed * DeltaTime);
-		FTransform Where = Kinds[Thing.Kind].Places[Thing.Index];
-		Where.SetRotation(FQuat(One.Axis, One.Angle) * Where.GetRotation());
-		Parts[Thing.Kind]->UpdateInstanceTransform(Thing.Index, Where, true, true, false);
+		Thing.Lean = FQuat(One.Axis, One.Angle);
+		if (!Thing.bAway)
+		{
+			Show(Thing, true);
+		}
 		if (One.Angle >= LiesAt)
 		{
 			Tipping.RemoveAtSwap(I);
 		}
 	}
+	ClearOwnLenses();
 	Steam(DeltaTime);
+}
+
+void AStreetProps::ClearOwnLenses()
+{
+	TArray<FLook, TInlineAllocator<2>> Looks;
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && Match && Match->IsOwnView(); ++It)
+	{
+		const APlayerCameraManager* Camera = It->Get()->PlayerCameraManager;
+		if (const AMonsterCharacter* Mine = Camera ? Cast<AMonsterCharacter>(Camera->GetViewTarget()) : nullptr)
+		{
+			const FVector Eye = Camera->GetCameraLocation();
+			Looks.Add({ Eye / Kaiju::Metre, (Mine->GetActorLocation() - Eye).GetSafeNormal() });
+		}
+	}
+	for (const FLook& Look : Looks)
+	{
+		ForNear(FVector2D(Look.Eye), BoardAhead + LensRoom, [&](int32 I)
+		{
+			FThing& Thing = Things[I];
+			if (!Thing.bAway && IsInTheWay(Thing, Look, LensRoom))
+			{
+				Thing.bAway = true;
+				Away.Add(I);
+				Show(Thing);
+			}
+		});
+	}
+	for (int32 I = Away.Num() - 1; I >= 0; --I)
+	{
+		FThing& Thing = Things[Away[I]];
+		if (!Looks.ContainsByPredicate([&](const FLook& Look) { return IsInTheWay(Thing, Look, LensLeaves); }))
+		{
+			Thing.bAway = false;
+			Show(Thing);
+			Away.RemoveAtSwap(I);
+		}
+	}
+}
+
+bool AStreetProps::IsInTheWay(const FThing& Thing, const FLook& Look, double Room) const
+{
+	const FStreetPropKind& Kind = Kinds[Thing.Kind];
+	if (!Thing.bBoard && Kind.Height >= LeavesFrom)
+	{
+		return false;
+	}
+	const FVector Foot = Kind.Places[Thing.Index].GetTranslation() / Kaiju::Metre;
+	FVector Here, There;
+	FMath::SegmentDistToSegmentSafe(Foot, Foot + FVector(0.0, 0.0, Kind.Height), Look.Eye, Look.Eye + Look.Way * (Thing.bBoard ? BoardAhead : 0.0), Here, There);
+	return FVector::DistSquared(Here, There) < Room * Room;
 }
 
 template <typename TDo>
@@ -347,14 +431,13 @@ void AStreetProps::ClearLens(const UWorld& World, const FVector& Eye, double Rad
 		{
 			FThing& Thing = It->Things[I];
 			const FStreetPropKind& Kind = It->Kinds[Thing.Kind];
-			const bool bBoard = Kind.Mesh && Kind.Mesh->GetName().Contains(TEXT("Billboard"));
-			if (!bBoard && FVector2D::Distance(Thing.Place, FVector2D(Eye)) > Radius)
+			if (!Thing.bBoard && FVector2D::Distance(Thing.Place, FVector2D(Eye)) > Radius)
 			{
 				return;
 			}
 			const double Top = Kind.Places[Thing.Index].GetTranslation().Z / Kaiju::Metre + Kind.Height;
 			// A bench far below the lens is out of the picture.
-			if (Thing.bStands && (bBoard || Kind.Height < LeavesFrom) && Top > Eye.Z - Radius * 0.35)
+			if (Thing.bStands && (Thing.bBoard || Kind.Height < LeavesFrom) && Top > Eye.Z - Radius * 0.35)
 			{
 				It->Hide(Thing);
 			}

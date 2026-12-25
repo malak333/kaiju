@@ -1,4 +1,5 @@
 #include "Effects/KaijuEffects.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "City/CityData.h"
 #include "City/KaijuCitySubsystem.h"
 #include "Body/BodyMotion.h"
@@ -16,6 +17,8 @@
 #include "Monster/MonsterMovementComponent.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "SubmixEffects/AudioMixerSubmixEffectDynamicsProcessor.h"
+#include "SubmixEffects/AudioMixerSubmixEffectEQ.h"
 
 namespace
 {
@@ -88,9 +91,46 @@ void UKaijuEffects::Initialize(FSubsystemCollectionBase& Collection)
 	Ears.NonSpatializedRadiusEnd = 20.f * Kaiju::Metre;
 }
 
+void UKaijuEffects::Master()
+{
+	// Clearer on top, louder as a whole, and three towers coming down at once still don't crackle.
+	USubmixEffectSubmixEQPreset* Tone = NewObject<USubmixEffectSubmixEQPreset>(this);
+	FSubmixEffectSubmixEQSettings Bands;
+	const auto Lift = [&Bands](float Frequency, float Octaves, float Decibels)
+	{
+		FSubmixEffectEQBand& Band = Bands.EQBands.AddDefaulted_GetRef();
+		Band.Frequency = Frequency;
+		Band.Bandwidth = Octaves;
+		Band.GainDb = Decibels;
+		Band.bEnabled = true;
+	};
+	Lift(260.f, 1.2f, -2.f);
+	Lift(3200.f, 1.6f, 4.f);
+	Lift(8500.f, 1.6f, 5.f);
+	// SetSettings would only tell effects that already run.
+	Tone->Settings = Bands;
+
+	USubmixEffectDynamicsProcessorPreset* Limit = NewObject<USubmixEffectDynamicsProcessorPreset>(this);
+	FSubmixEffectDynamicsProcessorSettings Loudness;
+	Loudness.DynamicsProcessorType = ESubmixEffectDynamicsProcessorType::Limiter;
+	Loudness.InputGainDb = 6.5f;
+	Loudness.ThresholdDb = -9.f;
+	Loudness.KneeBandwidthDb = 6.f;
+	Loudness.LookAheadMsec = 5.f;
+	Loudness.AttackTimeMsec = 1.f;
+	Loudness.ReleaseTimeMsec = 180.f;
+	Limit->Settings = Loudness;
+
+	UAudioMixerBlueprintLibrary::ClearMasterSubmixEffects(this);
+	UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(this, Tone);
+	UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(this, Limit);
+	Mastering = { Tone, Limit };
+}
+
 void UKaijuEffects::OnWorldBeginPlay(UWorld& World)
 {
 	Super::OnWorldBeginPlay(World);
+	Master();
 	if (UKaijuCombatSubsystem* Combat = World.GetSubsystem<UKaijuCombatSubsystem>())
 	{
 		Combat->OnHit.AddUObject(this, &UKaijuEffects::ReactToHit);

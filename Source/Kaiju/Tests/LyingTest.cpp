@@ -133,6 +133,33 @@ bool FKaijuWayOutTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKaijuLandsAtTest, "Kaiju.Rules.Lying.LandsAt", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FKaijuLandsAtTest::RunTest(const FString&)
+{
+	// He stands at 0 with a fist 20 m ahead. She is a long body that faces him, with her muzzle at 28.
+	FLyingBody He, She;
+	for (double Z = 2.0; Z < 46.0; Z += 4.0) { He.Trunk.Add(FVector(0, 0, Z)); }
+	He.Arms = { FVector(8, -9, 30), FVector(20, -3, 24), FVector(4, 10, 18) };
+	She.Middle = FVector2D(45, 0);
+	for (double X = 28.0; X < 62.0; X += 3.0) { She.Trunk.Add(FVector(X, 0, 22)); }
+	const auto Touches = [](const FVector& At, const FLyingBody& Body, double Thick)
+	{
+		double Least = 1e9;
+		for (const FVector& Place : Body.Below(1e9)) { Least = FMath::Min(Least, FVector::Dist(At, Place)); }
+		return Least > Thick * 0.55 && Least < Thick * 1.45;
+	};
+	const FVector Punch = KaijuRules::LandsAt(He, She, 5.0);
+	TestTrue(FString::Printf(TEXT("A punch lands on her muzzle, on his side of it (%s)"), *Punch.ToCompactString()), Punch.X > 19.0 && Punch.X < 24.0 && Punch.Z > 22.0 && Punch.Z < 25.0 && Touches(Punch, She, 5.0));
+	const FVector Bite = KaijuRules::LandsAt(She, He, 7.0);
+	TestTrue(FString::Printf(TEXT("And a bite on whatever of him is nearest to her jaws, on her side (%s)"), *Bite.ToCompactString()), Bite.X > 23.0 && Touches(Bite, He, 7.0));
+	He.Arms.Add(FVector(33, 2, 21));
+	const FVector Deep = KaijuRules::LandsAt(He, She, 5.0);
+	TestTrue(FString::Printf(TEXT("A fist deep in her went in where it came from (%s)"), *Deep.ToCompactString()), Deep.X < 33.0 && Deep.Y > 0.0);
+	TestFalse(TEXT("Two bodies in one place are no trouble"), KaijuRules::LandsAt(She, She, 5.0).ContainsNaN() || KaijuRules::LandsAt(FLyingBody(), FLyingBody(), 5.0).ContainsNaN());
+	return true;
+}
+
 KAIJU_WORLD_TEST(FKaijuLyingWallsTest, "Lying.Walls")
 
 bool FKaijuLyingWallsTest::RunTest(const FString&)

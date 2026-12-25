@@ -239,6 +239,8 @@ void FBodyMotion::StepMove(const FMonsterFightStats& FightStats, const FMonsterF
 	const double At = Fight.StrikeTime;
 	const double Swing = Strike.SwingStart();
 	const double End = Strike.WindUp + Strike.Active;
+	// A jab or a bite is there when it counts, and stays there a moment. A heavy blow sweeps on through whatever it hits.
+	const double Arrives = Kind == EMoveKind::Blows && Fight.Attack == EStrikeClass::Light ? Strike.WindUp + Strike.Active * 0.3 : End;
 
 	const EPart Part = Fight.bHolding ? (bCharges ? EPart::Charge : EPart::Hold) : At < Swing ? EPart::Back : At < End ? EPart::Through : EPart::After;
 	if (Part != LastPart && LastPart != EPart::None)
@@ -274,7 +276,7 @@ void FBodyMotion::StepMove(const FMonsterFightStats& FightStats, const FMonsterF
 		Action = KaijuRules::BlendLayers(ActionFrom, Layer(Strike.HoldPose), 1.0 - FMath::Square(1.0 - Strain));
 		break;
 	case EPart::Through:
-		Action = KaijuRules::BlendLayers(ActionFrom, Layer(Strike.StrikePose), FMath::Pow(Share(At, Swing, End), 1.3));
+		Action = KaijuRules::BlendLayers(ActionFrom, Layer(Strike.StrikePose), FMath::Pow(Share(At, Swing, Arrives), 1.3));
 		break;
 	case EPart::Hold:
 	{

@@ -38,6 +38,14 @@ namespace
 	constexpr double LongestTip = 0.6;
 	/** A cloud every so many metres along a body that comes down */
 	constexpr double CloudEvery = 10.0;
+	/** Jets of dust out of a light and a heavy blow, and how far they reach in metres: past the head or the fist that is in the way */
+	constexpr int32 LightJets = 11;
+	constexpr int32 HeavyJets = 15;
+	constexpr double LightReach = 19.0;
+	constexpr double HeavyReach = 27.0;
+	/** From the spine of a monster to its skin, as a share of its radius. Whoever is long is slim. */
+	constexpr double SkinAt = 1.15;
+	constexpr double SlimSkinAt = 0.8;
 }
 
 FDustBurst FDustBurst::Make(int32 Puffs, float Size, float Growth, float Radius, float Speed, float Rise, float Life, float Thickness, int32 Pieces, float PieceSize, float PieceSpeed)
@@ -59,8 +67,9 @@ FDustBurst FDustBurst::Make(int32 Puffs, float Size, float Growth, float Radius,
 
 UKaijuEffectsData::UKaijuEffectsData()
 {
-	LightHit = FDustBurst::Make(8, 4.f, 2.5f, 2.f, 12.f, 2.f, 1.1f, 0.4f, 12, 0.5f, 18.f);
-	HeavyHit = FDustBurst::Make(20, 7.f, 3.f, 4.f, 26.f, 6.f, 2.2f, 0.55f, 40, 0.8f, 32.f);
+	// Out of a blow it comes small, thick and fast.
+	LightHit = FDustBurst::Make(12, 2.8f, 4.2f, 2.f, 25.f, 2.f, 1.1f, 0.4f, 24, 0.65f, 24.f);
+	HeavyHit = FDustBurst::Make(18, 3.6f, 4.8f, 2.f, 36.f, 3.f, 1.5f, 0.45f, 44, 0.8f, 34.f);
 	Wave = FDustBurst::Make(44, 9.f, 3.f, 12.f, 46.f, 3.f, 3.2f, 0.5f, 40, 0.8f, 26.f);
 	Crash = FDustBurst::Make(30, 9.f, 3.f, 8.f, 24.f, 8.f, 3.5f, 0.65f, 50, 1.2f, 26.f);
 	Down = FDustBurst::Make(24, 9.f, 3.4f, 9.f, 26.f, 8.f, 3.4f, 0.65f, 20, 0.9f, 24.f);
@@ -243,17 +252,29 @@ void UKaijuEffects::ReactToHit(const FKaijuHitEvent& Event)
 		Play(Data->CrashSounds, At, Hard * 1.6);
 		return;
 	}
+	const bool bHeavy = Event.Outcome.Reaction == EHitReaction::Launch || Event.Outcome.Damage >= 100.0;
+	const double Hard = FMath::Clamp(Event.Outcome.Damage / (bHeavy ? 140.0 : 45.0), 0.6, 1.0);
+	FVector Way = FVector::ZeroVector;
 	if (const AMonsterCharacter* Attacker = Event.Attacker.Get())
 	{
-		// On the side the blow came from, at the height both bodies share.
+		// Landslide throws up the ground someone stands on. Everything else has a fist, a jaw or a shoulder.
+		const bool bFromBelow = Event.Move == EMonsterMove::Ultimate;
 		const FVector From = Attacker->GetActorLocation() / Kaiju::Metre;
-		const double Height = FMath::Min(Attacker->GetData()->Height, Victim->GetData()->Height) * 0.6;
-		At += (From - At).GetSafeNormal2D() * Victim->GetData()->Radius;
-		At.Z = Victim->GetFeet().Z / Kaiju::Metre + Height;
+		Way = bFromBelow ? FVector::DownVector : FVector(KaijuRules::WayOf(FVector2D(At - From)), 0.0);
+		FLyingBody Striking = Attacker->GetLying();
+		if (const TOptional<FVector> Muzzle = Attacker->GetMuzzle())
+		{
+			Striking.Trunk.Add(*Muzzle);
+		}
+		At = bFromBelow ? Victim->GetFeet() / Kaiju::Metre : KaijuRules::LandsAt(Striking, Victim->GetLying(), Victim->GetData()->Radius * (Victim->GetData()->Front > 0.f ? SlimSkinAt : SkinAt));
+		// Letting go of someone is no blow.
+		const bool bThrown = Event.Move == EMonsterMove::Grab && Event.Outcome.Reaction == EHitReaction::Launch;
+		if (UKaijuSpray* Spray = bThrown ? nullptr : GetWorld()->GetSubsystem<UKaijuSpray>())
+		{
+			Spray->Blast(At, Way, (bHeavy ? HeavyReach : LightReach) * FMath::Sqrt(Hard), bHeavy ? HeavyJets : LightJets, Event.Outcome.Velocity * 0.15);
+		}
 	}
-	const bool bHeavy = Event.Outcome.Reaction == EHitReaction::Launch || Event.Outcome.Damage >= 100.0;
-	const double Hard = FMath::Clamp(Event.Outcome.Damage / (bHeavy ? 140.0 : 45.0), 0.5, 1.0);
-	Burst(bHeavy ? Data->HeavyHit : Data->LightHit, At, Hard, Event.Outcome.Velocity * 0.2);
+	Burst(bHeavy ? Data->HeavyHit : Data->LightHit, At, Hard, Event.Outcome.Velocity * 0.2, Way);
 	Play(bHeavy ? Data->HeavyHitSounds : Data->LightHitSounds, At, Hard * (bHeavy ? 1.7 : 1.1));
 }
 
@@ -301,7 +322,7 @@ void UKaijuEffects::Splash(const FVector& At, double Large, double Strength, con
 	}
 }
 
-void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift)
+void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift, const FVector& Way)
 {
 	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
 	if (City && At.Z < City->GetData().WaterLevel - 0.5)
@@ -310,15 +331,19 @@ void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Stre
 		Splash(At, FMath::Clamp(FMath::Sqrt(Dust.Puffs * Dust.Size / 60.0), 0.5, 2.0), Strength, Drift * 0.6);
 		return;
 	}
+	FVector Right, Ahead;
+	(Way.IsZero() ? FVector::UpVector : Way).FindBestAxisVectors(Right, Ahead);
+	const auto Around = [&](double Angle, double Back) { return Right * FMath::Cos(Angle) + Ahead * FMath::Sin(Angle) - Way * Back; };
+	const bool bBlow = !Way.IsZero();
 	const int32 Count = FMath::CeilToInt(Dust.Puffs * Strength);
 	for (int32 I = 0; I < Count; ++I)
 	{
-		const double Angle = (I + Random.FRand() * 0.8) / Count * UE_DOUBLE_TWO_PI;
-		const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
+		const FVector Out = Around((I + Random.FRand() * 0.8) / Count * UE_DOUBLE_TWO_PI, Random.FRandRange(0.f, 0.6f));
 		FPuff& Puff = Puffs.AddDefaulted_GetRef();
 		Puff.Size = Dust.Size * Random.FRandRange(0.7f, 1.2f) * FMath::Lerp(0.7, 1.0, Strength);
-		Puff.At = At + Out * Dust.Radius * Random.FRandRange(0.6f, 1.1f) + FVector(0, 0, Puff.Size * 0.25);
-		Puff.Speed = Out * Dust.Speed * Random.FRandRange(0.5f, 1.2f) * Strength + FVector(0, 0, Dust.Rise * Random.FRandRange(0.4f, 1.3f)) + Drift;
+		Puff.At = At + Out * Dust.Radius * Random.FRandRange(bBlow ? 0.f : 0.6f, 1.1f) + FVector(0, 0, Puff.Size * 0.25);
+		// On the street it runs outwards as a ring. A blow leaves some of it hanging where it landed.
+		Puff.Speed = Out * Dust.Speed * (bBlow && I % 3 == 0 ? 0.08f : Random.FRandRange(0.5f, 1.2f)) * Strength + FVector(0, 0, Dust.Rise * Random.FRandRange(0.4f, 1.3f)) + Drift;
 		Puff.Growth = Dust.Growth * Random.FRandRange(0.8f, 1.2f);
 		Puff.Age = 0.f;
 		Puff.Life = Dust.Life * Random.FRandRange(0.7f, 1.2f);
@@ -336,8 +361,7 @@ void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Stre
 	}
 	for (int32 I = 0; I < Grit; ++I)
 	{
-		const double Angle = Random.FRand() * UE_DOUBLE_TWO_PI;
-		const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
+		const FVector Out = Around(Random.FRand() * UE_DOUBLE_TWO_PI, Random.FRandRange(0.f, 0.9f));
 		FPiece& Piece = Pieces.AddDefaulted_GetRef();
 		// Many small ones, few big ones.
 		Piece.Size = Dust.PieceSize * FMath::Lerp(0.35f, 1.5f, FMath::Cube(Random.FRand()));

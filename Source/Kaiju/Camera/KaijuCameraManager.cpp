@@ -37,9 +37,8 @@ namespace
 	constexpr double GripRate = 7.0;
 	/** Two bodies need more room than one: the share it steps back by while gripped. */
 	constexpr double GripRoom = 0.4;
-	/** Metres of rock or fur round a joint, and from a wolf's head to the tip of her nose */
+	/** Metres of rock or fur round a joint */
 	constexpr double Flesh = 4.0;
-	constexpr double Muzzle = 11.0;
 	/** Room for a head is made quickly and given back slowly, or the picture would nod with every step. Per second. */
 	constexpr double RoomRate = 9.0;
 	constexpr double RoomReturns = 1.2;
@@ -263,10 +262,9 @@ void AKaijuCameraManager::KeepWhole(const AMonsterCharacter& Monster, const AMon
 		{
 			Point(Joint, Flesh);
 		}
-		const int32 Head = One.GetBody()->GetMotion().GetRig().Find(TEXT("head"));
-		if (Stance.Joints.IsValidIndex(Head) && One.GetData()->Front > One.GetData()->Radius)
+		if (const TOptional<FVector> Muzzle = One.GetMuzzle())
 		{
-			Point(Stance.Joints[Head] + Stance.Turns[Head].RotateVector(FVector(Muzzle, 0, 0)), 1.0);
+			Point(Place.InverseTransformPosition(*Muzzle * Kaiju::Metre) / Kaiju::Metre, 1.0);
 		}
 	};
 	Add(Monster);

@@ -197,6 +197,12 @@ bool FKaijuFadeTest::RunTest(const FString&)
 	TestEqual(TEXT("The one behind the monster stays solid"), Fade.FadeOf(Buildings[1]), 0.0);
 	for (int32 I = 0; I < 60; ++I) { Fade.Update(*Golem, Aside, 1.0 / 60.0); }
 	TestEqual(TEXT("It comes back once the view is clear"), Fade.FadeOf(Buildings[0]), 0.0);
+
+	// Swinging round at 240 m/s, it must be gone when the camera gets behind it: from y = 40 on, it hides his chest.
+	Fade.Clear();
+	double Y = 200.0;
+	for (; Y > 40.0; Y -= 4.0) { Fade.Update(*Golem, FVector(-80, Y, 12.5) * Kaiju::Metre, 1.0 / 60.0); }
+	TestTrue(FString::Printf(TEXT("A camera on the move clears its view in time (%.2f)"), Fade.FadeOf(Buildings[0])), Fade.FadeOf(Buildings[0]) > 0.95);
 	return true;
 }
 

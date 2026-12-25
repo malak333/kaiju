@@ -34,8 +34,8 @@ public:
 	/** Feet landing, a body coming down, a blow being swung. */
 	void ReactToBody(const AMonsterCharacter& Monster, const FBodyEvents& Events);
 
-	/** Places in metres. Drift is added to every puff. */
-	void Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift = FVector::ZeroVector);
+	/** Places in metres. Drift is added to every puff. On the street it goes outwards; out of a blow it goes all round the Way of that blow. */
+	void Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift = FVector::ZeroVector, const FVector& Way = FVector::ZeroVector);
 	/** The same on the water of the harbour. A burst that starts under water turns into one of these by itself. Large is 1 for a foot. */
 	void Splash(const FVector& At, double Large, double Strength, const FVector& Drift = FVector::ZeroVector);
 	void Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From = 0.0);

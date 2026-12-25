@@ -91,7 +91,8 @@ def city_material(grime_image, first):
     share = number(g, "TintByBuilding", 0.0)
     dirt = number(g, "Grime", 1.0)
     shown = g.code(
-        "float3 C = Albedo * Tint.rgb * lerp(1.0, Own, Share);\n"
+        "// Whatever no building tints, like bricks on a heap or the stone of a quay, has zeros there. That means its own colour, not black.\n"
+        "float3 C = Albedo * Tint.rgb * lerp(1.0, any(Own) ? Own : 1.0, Share);\n"
         "// Big soft patches, water streaks down the walls, and dust settled on whatever faces up.\n"
         "float Top = saturate(Up.z * 1.6 - 0.6);\n"
         "float Patch = lerp(1.18, 0.68, Dirt.x);\n"

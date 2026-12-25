@@ -12,8 +12,9 @@
 
 namespace
 {
-	/** m/s, for a body in someone's hands or jaws */
+	/** m/s, for a body in someone's hands, and for one that jaws drag along: that much weight trails behind instead of whipping round */
 	constexpr double FastestSwing = 220.0;
+	constexpr double FastestTow = 60.0;
 	/** Degrees per second that a body comes round in a grip, and in its own leap */
 	constexpr double SwingTurn = 300.0;
 	constexpr double LeapTurn = 900.0;
@@ -73,7 +74,7 @@ void UMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bo
 		// Wherever the hands go, but never faster than a body can be swung. The hands are there already, after a whole frame, and it
 		// takes as long, or it would hit a wall twice as hard whenever a long frame comes in two parts.
 		const FVector To = (HeldAt() - UpdatedComponent->GetComponentLocation() / Kaiju::Metre) / FMath::Max3((double)DeltaTime, (double)MIN_TICK_TIME, FrameLeft);
-		const FVector Swung = (IsFalling() ? FVector(To.X, To.Y, 0.0) : To).GetClampedToMaxSize(FastestSwing) * Kaiju::Metre;
+		const FVector Swung = (IsFalling() ? FVector(To.X, To.Y, 0.0) : To).GetClampedToMaxSize(IsDragged() ? FastestTow : FastestSwing) * Kaiju::Metre;
 		Velocity = IsFlying() ? Swung : FVector(Swung.X, Swung.Y, 0.0);
 		return;
 	}

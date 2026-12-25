@@ -141,8 +141,9 @@ void UMonsterMovementComponent::LimitInput(FMonsterMoveInput& Input) const
 		{
 			Input.Stick = GetAim();
 			Input.bSprint = true;
+			// It is as heavy to turn with as to run with.
 			Input.SpeedShare = KaijuRules::DragShare(*Special, CastChecked<AMonsterCharacter>(CharacterOwner)->GetData()->Mass, Rival->GetData()->Mass);
-			Input.TurnShare = 0.6;
+			Input.TurnShare = Input.SpeedShare * 0.6;
 		}
 		break;
 	default:

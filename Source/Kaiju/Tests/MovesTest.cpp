@@ -304,6 +304,39 @@ bool FKaijuDragCrashTest::RunTest(const FString&)
 	return true;
 }
 
+KAIJU_WORLD_TEST(FKaijuDragWhirlTest, "Move.DragWhirl")
+
+bool FKaijuDragWhirlTest::RunTest(const FString&)
+{
+	// She stands there, bites and throws herself round, and he meets the tower beside them. He is three times as heavy as she is.
+	double Smooth = 0.0;
+	for (const float Rate : { 120.f, 60.f, 30.f, 20.f })
+	{
+		FDuel Duel;
+		Duel.Arena.Frame = 1.f / Rate;
+		if (!Duel.Start(*this, FVector::ZeroVector, FVector(-36, 0, 0))) { return false; }
+		Put(Duel.Arena, EBuildingClass::Strong, FVector(-10, 46, 0));
+		double Hardest = 0.0, Fastest = 0.0, Furthest = 0.0;
+		Duel.Golem->GetMonsterMovement()->OnCrash.AddLambda([&](const FMonsterCrash& Crash) { Hardest = FMath::Max(Hardest, Crash.Speed); });
+		PressMove(Duel.Fenrir, EMonsterMove::Grab);
+		Duel.Arena.TimeUntil([&] { return StateOf(Duel.Golem) == EMonsterState::Held; }, [] {});
+		const double Before = Duel.Golem->GetHealth();
+		Duel.Fenrir->GetMonsterMovement()->SetSprint(true);
+		Duel.Arena.TimeUntil([&] { return StateOf(Duel.Golem) != EMonsterState::Held; }, [&]
+		{
+			Duel.Fenrir->AddMovementInput(FVector(-1, 1, 0));
+			Fastest = FMath::Max(Fastest, Speed(Duel.Golem));
+			Furthest = FMath::Max(Furthest, Duel.Golem->GetMonsterMovement()->GetTornFrom());
+		});
+		const double Cost = Before - Duel.Golem->GetHealth();
+		AddInfo(FString::Printf(TEXT("At %.0f frames per second he swings round at up to %.0f m/s, never more than %.1f m off her jaws, and hits it with %.0f m/s, which costs him %.0f"), Rate, Fastest, Furthest, Hardest, Cost));
+		TestTrue(TEXT("He hits it, no harder than when she runs him into one"), Hardest > 15.0 && Hardest <= 60.0);
+		Smooth = Rate == 120.f ? Hardest : Smooth;
+		TestEqual(FString::Printf(TEXT("As hard at %.0f frames per second as at 120"), Rate), Hardest, Smooth, Smooth * 0.2);
+	}
+	return true;
+}
+
 KAIJU_WORLD_TEST(FKaijuRollTest, "Move.Avalanche")
 
 bool FKaijuRollTest::RunTest(const FString&)

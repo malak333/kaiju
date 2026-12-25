@@ -568,10 +568,10 @@ KAIJU_WORLD_TEST(FKaijuGlanceTest, "Move.UnchainedWalls")
 
 bool FKaijuGlanceTest::RunTest(const FString&)
 {
-	// Six seconds with the stick held straight into one thing after another. She may never stand still; only a dead end makes her turn on the spot.
-	enum { Small, Middle, Tower, Slanted, Corner, Edge, Closed };
-	const TCHAR* Names[] = { TEXT("a small house"), TEXT("a middle house"), TEXT("a tower"), TEXT("a slanted tower"), TEXT("a corner"), TEXT("the edge of the arena"), TEXT("a dead end") };
-	for (const int32 What : { Small, Middle, Tower, Slanted, Corner, Edge, Closed })
+	// Six seconds with the stick held straight into one thing after another. She may never stand still; only a dead end makes her turn on the spot for a moment.
+	enum { Small, Middle, Tower, Slanted, Corner, Edge, Closed, Alley, Gap, Recess };
+	const TCHAR* Names[] = { TEXT("a small house"), TEXT("a middle house"), TEXT("a tower"), TEXT("a slanted tower"), TEXT("a corner"), TEXT("the edge of the arena"), TEXT("a dead end"), TEXT("a narrow alley"), TEXT("a gap between two towers"), TEXT("a tower that stands back") };
+	for (const int32 What : { Small, Middle, Tower, Slanted, Corner, Edge, Closed, Alley, Gap, Recess })
 	{
 		double Far[2] = {};
 		for (int32 Rate = 0; Rate < 2; ++Rate)
@@ -585,6 +585,16 @@ bool FKaijuGlanceTest::RunTest(const FString&)
 			if (What == Small) { House = Put(Duel.Arena, EBuildingClass::Weak, FVector(60, 0, 0)); }
 			else if (What == Middle) { House = Put(Duel.Arena, EBuildingClass::Medium, FVector(60, 0, 0)); }
 			else if (What == Edge) { Duel.Arena.AddBox(FVector(90, 0, 100), FVector(10, 900, 200), ECC_Building); }
+			else if (What == Alley || What == Gap)
+			{
+				// 13 m wide, and she is 16
+				for (const double Side : { -46.6, 46.6 }) { House = Put(Duel.Arena, What == Alley ? EBuildingClass::Medium : EBuildingClass::Strong, FVector(100, Side, 0), 0.0, FVector2D(120, 80)); }
+			}
+			else if (What == Recess)
+			{
+				// As the towers of the city stand in a row: 12 m deep, and too short for her to come round in it
+				for (const double Side : { -140.0, -47.0, 0.0, 47.0, 140.0 }) { House = Put(Duel.Arena, EBuildingClass::Strong, FVector(Side == 0.0 ? 102 : 90, Side + 8.0, 0), 0.0, FVector2D(60, FMath::Abs(Side) > 100.0 ? 140 : 44)); }
+			}
 			else { House = ADestructibleBuilding::Spawn(*Duel.Arena.Wrapper.GetTestWorld(), *UBuildingData::MakeBlock(EBuildingClass::Strong, FVector2D(40, What == Tower ? 700 : 240), 200.0, 20.0), FVector(90, 0, 0) * Kaiju::Metre, What == Slanted ? 25.0 : 0.0); }
 			if (What == Corner || What == Closed) { Put(Duel.Arena, EBuildingClass::Strong, FVector(20, 140, 0), 0.0, FVector2D(180, 40)); }
 			if (What == Closed) { Put(Duel.Arena, EBuildingClass::Strong, FVector(20, -60, 0), 0.0, FVector2D(180, 40)); }
@@ -604,7 +614,7 @@ bool FKaijuGlanceTest::RunTest(const FString&)
 			Far[Rate] = Sum / Time;
 			AddInfo(FString::Printf(TEXT("Into %s at %d frames: %.0f m/s on average, never below %.0f, slow for %.2f s, ends at %.0f %.0f, house at %.0f of its health"),
 				Names[What], Rate ? 120 : 30, Far[Rate], Slowest, Still, Flat(Duel.Fenrir).X, Flat(Duel.Fenrir).Y, House ? House->GetHealth() : 0.0));
-			TestTrue(TEXT("She keeps running"), What == Closed ? Far[Rate] > 40.0 && Still < 1.2 : Far[Rate] > 55.0 && Slowest > 40.0);
+			TestTrue(TEXT("She keeps running"), What == Closed || What == Recess ? Far[Rate] > 45.0 && Still < 0.7 : Far[Rate] > 55.0 && Slowest > 40.0);
 			TestEqual(TEXT("It costs her nothing"), Duel.Fenrir->GetHealth(), 3200.0);
 			if (What == Small) { TestFalse(TEXT("Nothing small stands behind her"), House->IsStanding()); }
 			if (What == Middle) { TestTrue(TEXT("Out on the other side of the middle one, which is damaged"), Flat(Duel.Fenrir).X > 200.0 && House->GetState() == EBuildingState::Damaged); }
@@ -612,6 +622,30 @@ bool FKaijuGlanceTest::RunTest(const FString&)
 		}
 		TestEqual(TEXT("At every frame rate"), Far[0], Far[1], 8.0);
 	}
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuTurnInsideTest, "Move.UnchainedInside")
+
+bool FKaijuTurnInsideTest::RunTest(const FString&)
+{
+	// Someone who stops in a house is pushed out of it, but she runs out by herself: here to the front, while she still slides backwards.
+	double Took[2] = {};
+	for (const bool bHouse : { false, true })
+	{
+		FDuel Duel;
+		if (!Duel.Start(*this, FVector(-900, 0, 0), FVector::ZeroVector)) { return false; }
+		UMonsterMovementComponent* Legs = Duel.Fenrir->GetMonsterMovement();
+		Legs->SetHeading(0.0);
+		if (bHouse) { Put(Duel.Arena, EBuildingClass::Medium, FVector(110, 0, 0), 0.0, FVector2D(130, 40)); }
+		Duel.Fenrir->SetUltimate(1.0);
+		Tap(Duel.Fenrir, EMonsterMove::Ultimate);
+		Duel.Arena.TimeUntil([&] { return Flat(Duel.Fenrir).X > 90.0; }, [&] { FDuel::Run(Duel.Fenrir); });
+		Legs->Velocity = FVector(-12, 0, 0) * Kaiju::Metre;
+		Took[bHouse] = Duel.Arena.TimeUntil([&] { return Flat(Duel.Fenrir).X > 150.0; }, [&] { FDuel::Run(Duel.Fenrir); });
+	}
+	AddInfo(FString::Printf(TEXT("60 m on after %.2f s on the street and %.2f s in a house"), Took[0], Took[1]));
+	TestEqual(TEXT("The house costs her no time"), Took[1], Took[0], 0.1);
 	return true;
 }
 

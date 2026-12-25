@@ -181,8 +181,10 @@ private:
 		FVector2D Normal = FVector2D(1.0, 0.0);
 		double In = 0.0;
 		double Off = 0.0;
+		/** Where she would stand then */
+		FVector At = FVector::ZeroVector;
 	};
-	bool FindStop(const FVector2D& Way, double Within, FStop& Out) const;
+	bool FindStop(const FVector& From, const FVector2D& Way, double Within, FStop& Out) const;
 	void DropFromGrip();
 	/** Where its holder wants it, in metres */
 	FVector HeldAt() const;

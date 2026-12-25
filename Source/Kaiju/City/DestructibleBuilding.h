@@ -61,6 +61,7 @@ public:
 	static void LetLightThrough(UPrimitiveComponent& Part, double Fade);
 	/** 0 is solid, 1 is gone */
 	void SetFade(const void* Viewer, double Fade);
+	bool IsSeenThrough() const { return !Fades.IsEmpty(); }
 	/** 0 to 1 of its windows */
 	void BreakWindows(double Share);
 	double GetWindows() const { return Windows; }

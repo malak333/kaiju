@@ -34,8 +34,6 @@ namespace
 	constexpr int32 MostDebris = 5;
 	/** m/s the pieces start with at most */
 	constexpr double FastestDebris = 38.0;
-	constexpr int32 MostSmokes = 10;
-	constexpr double SmokeEvery = 0.4;
 	/** A run this fast blows out windows this near. */
 	constexpr double GlassSpeed = 45.0;
 	constexpr double GlassReach = 20.0;
@@ -107,11 +105,6 @@ void UKaijuCityEffects::React(const FCityEvent& Event)
 	}
 	case ECityNews::Damaged:
 		Effects->Play(Data->GlassSounds.Sounds, Event.Place, 1.1);
-		if (Smokes.Num() >= MostSmokes)
-		{
-			Smokes.RemoveAt(0);
-		}
-		Smokes.Add({ Building, FVector(Building->GetFootprint().Nearest(FVector2D(Event.Place) - Event.Direction * 100.0), Building->GetGround() + Building->GetHeight() * Random.FRandRange(0.45f, 0.75f)) });
 		break;
 	case ECityNews::Groans:
 		Effects->Play(Data->GroanSounds.Sounds, Event.Place + FVector(0, 0, 15.0), 1.0 + Size * 0.7);
@@ -435,22 +428,6 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 		if (One.Age >= CloudTime)
 		{
 			Clouds.RemoveAt(I);
-		}
-	}
-
-	for (int32 I = Smokes.Num() - 1; I >= 0; --I)
-	{
-		FSmoke& One = Smokes[I];
-		if (!One.Building.IsValid() || !One.Building->IsStanding())
-		{
-			Smokes.RemoveAt(I);
-			continue;
-		}
-		One.Next -= DeltaTime;
-		if (One.Next <= 0.0)
-		{
-			One.Next = SmokeEvery * Random.FRandRange(0.8f, 1.2f);
-			Effects->Burst(Data->Smoke, One.Place, 1.0, FVector(3.0, 1.5, 0.0));
 		}
 	}
 

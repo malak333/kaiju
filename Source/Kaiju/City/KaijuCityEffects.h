@@ -14,7 +14,7 @@ class UKaijuEffects;
 class UMaterialInstanceDynamic;
 struct FCityEvent;
 
-/** What breaking buildings look and sound like: groans, the shadow on the street, dust, debris, smoke and glass. It decides nothing. */
+/** What breaking buildings look and sound like: groans, the shadow on the street, dust, debris and glass. It decides nothing. */
 UCLASS()
 class KAIJU_API UKaijuCityEffects : public UTickableWorldSubsystem
 {
@@ -51,13 +51,6 @@ private:
 		double Age = 0.0;
 		bool bSinking = false;
 	};
-	struct FSmoke
-	{
-		TWeakObjectPtr<const ADestructibleBuilding> Building;
-		FVector Place;
-		double Next = 0.0;
-	};
-
 	/** Dust that keeps welling up where a building came down */
 	struct FCloud
 	{
@@ -90,7 +83,6 @@ private:
 
 	TArray<FMark> Marks;
 	TArray<FDebris> Debris;
-	TArray<FSmoke> Smokes;
 	TArray<FCloud> Clouds;
 	double GlassRest = 0.0;
 	FRandomStream Random { 1933 };

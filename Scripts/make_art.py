@@ -126,10 +126,11 @@ def dust():
     age, seed, thick, size, shade = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.3, 0.2, 0.6, 1.0, 0.0)))
     uv = g.node("TextureCoordinate")
 
-    # Turns each square to face the camera.
+    # Turns each square to face the camera. A shade above 1 means fire, and fire is taller than it is wide.
     local = g.node("PreSkinnedPosition")
-    face = g.code("return ((ResolvedView.ViewRight * (UV.x - 0.5) + ResolvedView.ViewUp * (0.5 - UV.y)) * 100.0 - Local) * Size;",
-                  3, UV=uv, Local=local, Size=size)
+    face = g.code("float2 Shape = Shade > 1.0 ? float2(0.62, 1.55) : 1.0;\n"
+                  "return ((ResolvedView.ViewRight * (UV.x - 0.5) * Shape.x + ResolvedView.ViewUp * (0.5 - UV.y) * Shape.y) * 100.0 - Local) * Size;",
+                  3, UV=uv, Local=local, Size=size, Shade=shade)
     g.finish(face, "", P.MP_WORLD_POSITION_OFFSET)
 
     # Seed picks one of the four puffs and turns it, slowly turning on.
@@ -146,8 +147,13 @@ def dust():
     g.finish(normal, "", P.MP_NORMAL)
 
     color = g.node("VectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.40, 0.35, 0.29, 1))
-    tint = g.code("return lerp(Color.rgb, Shade > 0 ? float3(0.035, 0.033, 0.032) : float3(0.80, 0.80, 0.79), abs(Shade)) * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"), Shade=shade)
+    tint = g.code("return lerp(Color.rgb, Shade > 0 ? float3(0.035, 0.033, 0.032) : float3(0.80, 0.80, 0.79), min(1.0, abs(Shade))) * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"), Shade=shade)
     g.finish(tint, "", P.MP_BASE_COLOR)
+    # Yellow inside and red at the edges
+    fire = g.code("float Hot = smoothstep(0.35, 0.95, Alpha * Puff.z) * saturate(Shade - 1.0);\n"
+                  "return lerp(float3(0.75, 0.085, 0.008), float3(1.0, 0.36, 0.06), Hot) * max(0.0, Shade - 1.0) * Fire;", 3, Shade=shade, Puff=(puff, "RGB"), Alpha=(puff, "A"),
+                  Fire=g.node("ScalarParameter", parameter_name="Fire", default_value=1.0))
+    g.finish(fire, "", P.MP_EMISSIVE_COLOR)
     rough = g.node("Constant", r=1.0)
     g.finish(rough, "", P.MP_ROUGHNESS)
     shine = g.node("Constant", r=0.0)

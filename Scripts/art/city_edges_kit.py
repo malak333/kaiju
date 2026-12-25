@@ -6,18 +6,19 @@ Shells and Models come from city_props_kit.py: closed surfaces in metres, textur
   dressed, rugged, stone, block, moulding   the stones themselves; painted and single fit the texture to them.
   Piece, finished    a model that already exists, as arrays to cut, bend and lay down.
   broken_slab, bars, girder   floors and steel after a fall.
-  Mound, fragments   a heap of rubble and the lumps that lie on it.
+  Mound, rock .. bar, strewn   a heap of rubble and what lies on it.
 """
 import math
 import re
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 import city_towers_kit as K
-from city_props_kit import Shell, loft, newell, noise3, signed_volume, tube, unit  # noqa: E402
+from city_props_kit import Shell, box, loft, newell, noise3, signed_volume, tube, unit  # noqa: E402
 
 
 # ------------------------------------------------------------------------------------------------ shells
@@ -582,8 +583,28 @@ def ragged_ball(c, r, seed, amp=0.9, step=0.8):
     return Shell(v + amp * (0.7 * noise3(v, 0.3, seed) + 0.35 * noise3(v, 0.95, seed + 4)), s.f)
 
 
+def scored(p, **at):
+    """The same piece with new edges where planes across the axes run through it, as in x=(-1, 0, 1). Only then a large plate can be dented."""
+    bm, me = bmesh.new(), p.mesh()
+    bm.from_mesh(me)
+    for axis, places in at.items():
+        n = np.eye(3)["xyz".index(axis)]
+        for q in places:
+            bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=n * q, plane_no=n)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    bm.to_mesh(me)
+    bm.free()
+    out = piece_of(me)
+    bpy.data.meshes.remove(me)
+    return out
+
+
 def crushed(p, rng, flat=0.6, belt=0.75, dents=0.10):
     """A car that something fell on: the roof is pressed down to the belt line, and nothing on it is straight any more."""
+    lo, hi = p.boxes()
+    stiff = ((hi - lo).max(1) > 1.8) & (np.bincount(p.shell) < 200)                          # long parts of few triangles could not bend
+    if stiff.any():
+        p = together([p.only(~stiff), scored(p.only(stiff), x=np.arange(lo[:, 0].min() + 0.5, hi[:, 0].max(), 1.1), y=(0,), z=np.arange(0.6, hi[:, 2].max(), 0.9))])
     v = p.v.copy()
     lo, hi = v.min(0), v.max(0)
     over = np.clip(v[:, 2] - belt, 0, None)
@@ -639,25 +660,121 @@ class Mound:
         return Piece(v, t, np.where(flat[:, None, None], p[..., :2], side), np.array([slot] * len(t), object), np.zeros(len(t), int))
 
 
-CUBE = np.array([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)], float)
-QUADS = np.array([(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+# ------------------------------------------------------------------------------------------------ rubble
+# What lies on a mound, each made once in a few forms and then strewn. The longest side of a form is about 1.
+CORE = {"Concrete": "Inside", "Concrete__8E8F8D": "Inside"}     # what a material shows where it broke, if not itself
 
 
-def fragments(at, size, R, slot, rng, rough=0.30):
-    """Many broken lumps at once, twelve triangles each. at, size: one row each; R: a matrix each; slot: a name each."""
-    n = len(at)
-    c = CUBE[None] * (1 + rng.uniform(-rough, rough, (n, 8, 3)))
-    c[:, 4:] *= np.stack([rng.uniform(0.35, 1.0, n), rng.uniform(0.35, 1.0, n), np.ones(n)], 1)[:, None]
-    c[:, 4:, :2] += rng.uniform(-0.45, 0.45, (n, 1, 2))
-    local = c * np.asarray(size)[:, None] / 2
-    v = np.einsum("nij,nkj->nki", R, local) + np.asarray(at)[:, None]
-    q = local[:, QUADS]                                          # n, 6, 4, 3
-    uv = np.stack([q[:, k][..., list(two)] for k, two in enumerate(((0, 1), (0, 1), (0, 2), (1, 2), (0, 2), (1, 2)))], 1)
-    uv = uv + rng.uniform(0, 8, (n, 6, 1, 2))
-    t = QUADS[None] + 8 * np.arange(n)[:, None, None]
-    tri = np.stack([t[..., [0, 1, 2]], t[..., [0, 2, 3]]], 2).reshape(-1, 3)
-    tuv = np.stack([uv[..., [0, 1, 2], :], uv[..., [0, 2, 3], :]], 2).reshape(-1, 3, 2)
-    return Piece(v.reshape(-1, 3), tri, tuv, np.repeat(np.asarray(slot, object), 12), np.repeat(np.arange(n), 12))
+def chipped(size, rng, slot, breaks=5, rough=True):
+    """A lump of a wall or a floor: two flat faces, and all round and over the corners it is broken."""
+    half = np.array(size, float) / 2
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=2.0)
+    bmesh.ops.scale(bm, vec=half, verts=bm.verts)
+    bm.normal_update()
+    broken = {f for f in bm.faces if abs(f.normal.z) < 0.5}
+    for f in broken:
+        f.material_index = 1
+    for k in range(breaks):
+        a = 2 * math.pi * (k + rng.uniform(-0.35, 0.35)) / breaks
+        n = unit(np.array([math.cos(a), math.sin(a), rng.normal(0, 0.55)]))
+        cut = bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], plane_co=n * (np.abs(n) @ half) * rng.uniform(0.5, 0.82), plane_no=n, clear_outer=True)
+        for f in bmesh.ops.contextual_create(bm, geom=[e for e in cut["geom_cut"] if isinstance(e, bmesh.types.BMEdge)])["faces"]:
+            f.material_index = 1
+    for f in [f for f in bm.faces if rough and f.material_index and f.calc_area() > 0.03]:
+        bmesh.ops.poke(bm, faces=[f], offset=rng.uniform(-0.05, 0.035), center_mode="MEAN")
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.verts.index_update()
+    s = outward(Shell(np.array([v.co[:] for v in bm.verts]), [[v.index for v in f.verts] for f in bm.faces]))
+    p = solid(s, slot)
+    p.slot = np.repeat(np.array([CORE.get(slot, slot) if f.material_index else slot for f in bm.faces], object), [len(f) - 2 for f in s.f])
+    bm.free()
+    return p
+
+
+def rock(rng, slot):
+    return chipped((1, rng.uniform(0.65, 0.95), rng.uniform(0.38, 0.65)), rng, slot)
+
+
+def lump(rng, slot):
+    """As a rock, with half the triangles."""
+    return chipped((1, rng.uniform(0.65, 0.95), rng.uniform(0.38, 0.65)), rng, slot, 4, False)
+
+
+def plate(rng, slot):
+    return chipped((1, rng.uniform(0.6, 0.95), rng.uniform(0.10, 0.2)), rng, slot, 5, False)
+
+
+def shard(rng, slot):
+    """A splinter of a pane."""
+    return chipped((1, rng.uniform(0.5, 0.9), 0.02), rng, slot, 3, False)
+
+
+def pebble(rng, slot):
+    """A small stone in twelve triangles."""
+    s = box((1, rng.uniform(0.6, 0.95), rng.uniform(0.45, 0.8)))
+    v = s.v * rng.uniform(0.55, 1.0, (8, 3))
+    return solid(Shell(v, s.f), slot)
+
+
+def brick(rng, slot):
+    """One brick. Each side shows one of those in the picture, whose courses are 1/15 m high and hold 19 bricks in 4 m."""
+    s = box((1, 0.47, 0.33)).bake()
+    uv = [(u / np.ptp(u, axis=0) - (u / np.ptp(u, axis=0)).mean(0)) * (0.19, 0.055) + (2 / 19, 1 - 1 / 30) for u in s.uv]
+    return solid(Shell(s.v * rng.uniform(0.9, 1.0, (8, 3)), s.f, uv), slot)
+
+
+def board(rng, slot):
+    """A plank or a joist, splintered at both ends. The grain runs along it."""
+    w, h = rng.uniform(0.05, 0.09), rng.uniform(0.02, 0.05)
+    y = np.array([-0.5, -0.15, 0.2, 0.5]) * w
+    ring = np.concatenate([np.stack([0 * y, y, 0 * y - h / 2], 1), np.stack([0 * y, y, 0 * y + h / 2], 1)[::-1]])
+    bend = rng.uniform(-0.02, 0.02)
+    ends = [np.tile(rng.uniform(0, 0.12, 4), 2) for _ in range(2)]
+    ends = [np.concatenate([e[:4], e[3::-1]]) for e in ends]
+    rings = [ring + np.stack([-0.5 + ends[0], 0 * ends[0], 0 * ends[0]], 1), ring + (0, bend, bend), ring + np.stack([0.5 - ends[1], 0 * ends[1], 0 * ends[1]], 1)]
+    return solid(outward(loft(rings)).bake(along=True), slot)
+
+
+def sheet(rng, slot):
+    """A torn piece of sheet metal, folded once and twisted."""
+    w, t = rng.uniform(0.4, 0.75), 0.012
+    fold, twist, at = rng.uniform(-0.9, 0.9), rng.uniform(-0.5, 0.5), rng.uniform(-0.2, 0.2)
+    rings = []
+    for x in (-0.5, at - 0.03, at + 0.03, 0.5):
+        y = np.array([-0.5, 0.0, 0.5]) * w * rng.uniform(0.8, 1.05)
+        q = x + (rng.uniform(-0.12, 0.12, 3) if abs(x) == 0.5 else 0.0)
+        top = np.stack([q * np.ones(3), y, fold * (np.clip(q - at, 0, 1) - max(0, -at)) + twist * q * y + rng.normal(0, 0.012, 3)], 1)
+        rings.append(np.concatenate([top - (0, 0, t), top[::-1]]))
+    return solid(outward(loft(rings)), slot)
+
+
+def bar(rng, slot):
+    """A bent reinforcing bar."""
+    t = np.linspace(-0.5, 0.5, 5)
+    return solid(outward(tube(np.stack([t, rng.uniform(-0.35, 0.35) * t * t + rng.normal(0, 0.02, 5), rng.uniform(-0.25, 0.25) * t * t + rng.normal(0, 0.015, 5)], 1), 0.009, 4)), slot)
+
+
+def strewn(p, at, R, size, rng):
+    """One form many times. at: one row each; R: a matrix each; size: a number each."""
+    n, k = len(at), len(p.v)
+    v = np.einsum("nij,kj->nki", R, p.v) * size[:, None, None] + at[:, None]
+    t = p.t[None] + k * np.arange(n)[:, None, None]
+    if p.slot[0].startswith("Brick") and k == 8:                # from brick to brick, two courses up or down
+        uv = p.uv[None] + (rng.integers(0, 19, (n, 2)) * (4 / 19, 2 / 15))[:, None, None]
+    else:
+        uv = p.uv[None] * size[:, None, None, None] + rng.uniform(0, 8, (n, 1, 1, 2))
+    return Piece(v.reshape(-1, 3), t.reshape(-1, 3), uv.reshape(-1, 3, 2), np.tile(p.slot, n), np.repeat(np.arange(n), len(p.t)))
+
+
+def seen_from_above(m):
+    """A function (x, y, z) -> height of the first thing below z that was added to a Model so far; -99 where there is none, or only one seen from inside."""
+    tree, down = BVHTree.FromPolygons(np.vstack(m.V).tolist(), m.F), Vector((0, 0, -1))
+
+    def top(x, y, z=99.0):
+        hits = [tree.ray_cast(Vector(p), down) for p in zip(x, y, np.broadcast_to(z, np.shape(x)))]
+        return np.array([at.z if at is not None and n.z > 0 else -99.0 for at, n, _, _ in hits])
+    return top
 
 
 def turned(n, rng, lean=35.0):

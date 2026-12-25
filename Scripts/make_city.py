@@ -29,6 +29,8 @@ WALLS = {"BrickRed", "BrickBrown", "BrickPale", "Limestone", "Concrete", "Panel"
 GRIME = dict(Steel=0.5, PaintedMetal=0.6, Leaves=0.25, Grass=0.5, Corrugated=0.8, Rubble=0.5, Inside=0.4)
 # Metres from the lens within which these dissolve. Nobody wants to look through a tree.
 LENS = dict(Leaves=26.0, Bark=20.0)
+# Trees move in the wind, more in a storm, see wind(). Their shadows don't: StreetProps.cpp sees to that, or they would cost 0.4 ms in the park.
+SWAYS = True
 FLAT = unreal.TextureGroup.TEXTUREGROUP_WORLD
 
 
@@ -266,9 +268,9 @@ def instance(name, parent, numbers=None, colors=None, pictures=None, flat=False,
 
 
 def near_lens(g, room, leaf=None, thick=None):
-    """Opacity of a tree that gives way to the lens piece by piece, never as a cloud of dots: first its leaves, those next to the lens
-    before all others, then twigs, then limbs, and the trunk at last. `leaf` is the number of a leaf (0 to 1), `thick` how thick wood is.
-    How near a tree is counts from the line of its trunk, whether it stands or lies. Shadows stay whole."""
+    """Opacity of a tree that gives way to the lens piece by piece, never as a cloud of dots: leaves go one by one, those next to the lens
+    before all others, and twigs, limbs and trunk go with the last of them, so that no bare tree is left standing. `leaf` is the number of a
+    leaf (0 to 1), `thick` how thick wood is. How near a tree is counts from the line of its trunk, whether it stands or lies. Shadows stay whole."""
     ends = []
     for height in (0, 1000):
         end = g.node("TransformPosition", transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE,
@@ -277,19 +279,53 @@ def near_lens(g, room, leaf=None, thick=None):
         ends.append(end)
     size = number(g, "LensRoom", room)
     tree = g.code("float3 Trunk = LWCToFloat(Top) - LWCToFloat(Foot); float3 Eye = LWCToFloat(ResolvedView.WorldCameraOrigin) - LWCToFloat(Foot);\n"
-                  "return Room < 1.0 ? 1.0 : smoothstep(10.0, 20.0, length(Eye - Trunk * saturate(dot(Eye, Trunk) / dot(Trunk, Trunk))) * 0.01);", 1, Foot=ends[0], Top=ends[1], Room=size)
+                  "return Room < 1.0 ? 1.0 : smoothstep(15.0, 20.0, length(Eye - Trunk * saturate(dot(Eye, Trunk) / dot(Trunk, Trunk))) * 0.01);", 1, Foot=ends[0], Top=ends[1], Room=size)
+    left = g.code("return Room < 1.0 ? 1.0 : min(Tree, smoothstep(Room * 0.5, Room, distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01));", 1,
+                  World=g.node("WorldPosition"), Tree=tree, Room=size)
     if leaf:
-        seen = g.code("float Away = distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01;\n"
-                      "return Room < 1.0 || min(Tree * 2.0 - 1.0, smoothstep(Room * 0.5, Room, Away)) > Own * 0.98 + 0.01 ? 1.0 : 0.0;", 1, World=g.node("WorldPosition"), Tree=tree, Own=leaf, Room=size)
+        seen = g.code("return Left > Own * 0.98 + 0.01 ? 1.0 : 0.0;", 1, Left=left, Own=leaf)
     else:
+        # The trunk goes within half a metre: a post that one can look through is worse than one that is there or not.
         dither = g.node("MaterialFunctionCall")
         dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
-        g.join(g.code("return saturate(Tree / 0.3);", 1, Tree=tree), "", dither, lib.get_material_expression_input_names(dither)[0])
-        seen = g.code("return Thick > 0.6 ? Dither : Tree > 0.65 - 0.45 * sqrt(Thick) ? 1.0 : 0.0;", 1, Thick=thick, Dither=dither, Tree=tree)
+        g.join(g.code("return saturate(Tree / 0.03);", 1, Tree=tree), "", dither, lib.get_material_expression_input_names(dither)[0])
+        seen = g.code("return Thick > 0.6 ? Dither : Left > 0.07 - 0.1 * Thick ? 1.0 : 0.0;", 1, Thick=thick, Dither=dither, Left=left)
     shadow = g.node("ShadowReplace")
     g.join(seen, "", shadow, "Default")
     g.join(g.node("Constant", r=1.0), "", shadow, "Shadow")
     g.finish(shadow, "", P.MP_OPACITY_MASK)
+
+
+def wind(g, leaf=None):
+    """Trees give way to the wind: the trunk bends, limbs rock, each tree in its own time, and leaves tremble; gusts run across the city.
+    A storm dims the sun (KaijuSky), and that is how a material learns of it. Shadows stay as they are when nothing moves."""
+    g.material.set_editor_property("max_world_position_offset_displacement", 90.0 if SWAYS else 0.0)
+    if not SWAYS:
+        return
+    places = [g.node("TransformPosition", transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE,
+                     transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD) for _ in range(2)]
+    for place, height in zip(places, (0, 100)):
+        g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, height, 0)), "", place, "")
+    more = dict(Leaf=leaf) if leaf else {}
+    moved = g.code(
+        "float3 P = (LWCToFloat(World) - LWCToFloat(Foot)) * 0.01, Up = normalize(LWCToFloat(Top) - LWCToFloat(Foot)); float2 At = LWCToFloat(Foot).xy * 0.01;\n"
+        "float High = max(dot(P, Up), 0.0), Wide = length(P - Up * High), Own = frac(dot(At, float2(0.137, 0.371))) * 6.28;\n"
+        "float Storm = saturate((1.0 - dot(View.AtmosphereLightIlluminanceOuterSpace[0].rgb, float3(0.2126, 0.7152, 0.0722)) / 8.0) / 0.78);\n"
+        "float Late = Time - dot(At, float2(0.95, 0.31)) / 14.0;\n"
+        "float Blow = lerp(0.35, 1.7, Storm) * (0.60 + 0.25 * sin(Late * 0.83) + 0.15 * sin(Late * 1.91 + 1.0));\n"
+        "// One that lies on the ground doesn't bend any more.\n"
+        "float3 Move = float3(0.95, 0.31, 0.0) * 0.0016 * High * High * saturate(Up.z * 3.0 - 2.0) * (0.75 + 0.25 * sin(Time * 1.7 + Own));\n"
+        "Move += sin(Time * float3(2.1, 1.7, 2.6) + Own + P.yzx * 1.3 + P.zxy * 0.7) * 0.06 * saturate(Wide * 0.4) * saturate(High * 0.4);\n"
+        + ("Move += sin(Time * (6.0 + 5.0 * Leaf) + Leaf * float3(97.0, 61.0, 43.0)) * 0.018;\n" if leaf else "") +
+        "return Move * Blow * 100.0;", 3, World=g.node("WorldPosition", world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS),
+        Foot=places[0], Top=places[1], Time=g.node("Time"), **more)
+    shadow = g.node("ShadowReplace")
+    g.join(moved, "", shadow, "Default")
+    g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 0, 0)), "", shadow, "Shadow")
+    sways = g.node("StaticSwitchParameter", parameter_name="Sways", default_value=False)
+    g.join(shadow, "", sways, "True")
+    g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 0, 0)), "", sways, "False")
+    g.finish(sways, "", P.MP_WORLD_POSITION_OFFSET)
 
 
 def leaf_material(sheet):
@@ -316,6 +352,7 @@ def leaf_material(sheet):
     g.finish(g.code("return lerp(0.30, 1.0, smoothstep(0.0, 0.75, Sky));", 1, Sky=(leaf, "G")), "", P.MP_AMBIENT_OCCLUSION)
     g.finish(number(g, "Thick", 0.45), "", P.MP_OPACITY)
     near_lens(g, LENS["Leaves"], leaf=(leaf, "R"))
+    wind(g, leaf=(leaf, "R"))
     return g.save()
 
 
@@ -332,13 +369,14 @@ def bark_material(first):
     g.finish(g.code("return normalize(float3(N.xy * smoothstep(0.03, 0.25, Thick), N.z));", 3, N=(normal, "RGB"), Thick=(wood, "A")), "", P.MP_NORMAL)
     g.finish(orm, "G", P.MP_ROUGHNESS)
     g.finish(g.code("return M.r * lerp(0.35, 1.0, smoothstep(0.0, 0.7, Sky));", 1, M=(orm, "RGB"), Sky=(wood, "G")), "", P.MP_AMBIENT_OCCLUSION)
-    near_lens(g, LENS["Bark"], thick=(wood, "A"))
+    near_lens(g, LENS["Leaves"], thick=(wood, "A"))
+    wind(g)
     return g.save()
 
 
 def lawn_material(images, litter, clouds):
-    """The ground of the park, painted by where it lies: a lawn that is worn along the paths and thin in places, gravel paths with frayed
-    edges, fallen leaves. Corner colours take grass away and add leaves (white: neither), so that the beds under the trees run into the lawn without a seam."""
+    """The ground of the park, painted by where it lies: a trodden lawn, thin in places, gravel paths between their kerbs, fallen leaves in
+    drifts. Corner colours take grass away and add leaves (white: neither), so that the beds under the trees run into the lawn without a seam."""
     g = Graph("/Game/City/Materials/M_Lawn", **USED, tangent_space_normal=False)
     world = g.node("WorldPosition")
 
@@ -350,31 +388,35 @@ def lawn_material(images, litter, clouds):
         one = picture(g, name, image, kind)
         g.join(where, "", one, "UVs")
         return one
-    grass_at, dirt_at = at(TILES["Grass"]), at(TILES["Dirt"], 0.6)
+    lawn_at, stones_at = at(2.0), at(2.3)
     leaves = seen("Litter", litter, "Color", at(3.0, 0.35))
-    slots = dict(Grass=(seen("GrassColor", images["Grass"]["Color"], "Color", grass_at), "RGB"), Dirt=(seen("DirtColor", images["Dirt"]["Color"], "Color", dirt_at), "RGB"),
-                 Stones=(seen("GravelColor", images["Dirt"]["Color"], "Color", at(2.1, 1.9)), "RGB"),
+    # The same turf lies there twice, turned and in another size, so that nobody finds the pattern again.
+    slots = dict(Grass=(seen("LawnColor", images["Lawn"]["Color"], "Color", lawn_at), "RGB"), Again=(seen("LawnAgain", images["Lawn"]["Color"], "Color", at(3.1, 2.2)), "RGB"),
+                 Dirt=(seen("DirtColor", images["Dirt"]["Color"], "Color", at(TILES["Dirt"], 0.6)), "RGB"), Stones=(seen("GravelColor", images["Gravel"]["Color"], "Color", stones_at), "RGB"),
                  Wide=(seen("Wide", clouds, "ORM", at(71.0, 0.2)), "R"), Near=(seen("Near", clouds, "ORM", at(11.0, 1.1)), "R"), Leaf=(leaves, "RGB"), Number=(leaves, "A"),
                  World=world, Kept=(g.node("VertexColor"), "RGB"), Middle=g.node("VectorParameter", parameter_name="Middle", default_value=unreal.LinearColor(90, -55, 2.6, 0)))
-    where = ("float2 Q = abs(World.xy * 0.01 - Middle.xy); float Blades = saturate(dot(Grass, 2.6));\n"
-             "float Edge = min(Q.x, Q.y) - Middle.z + (Near - 0.5) * 0.7 + (Blades - 0.5) * 0.25;\n"
-             "float Path = 1.0 - smoothstep(-0.10, 0.10, Edge);\n"
-             "float Worn = 0.75 * exp(-max(Edge, 0.0) / 0.5) + 0.62 * smoothstep(0.62, 0.86, Wide * 0.62 + Near * 0.5) + 1.25 * (1.0 - Kept.r);\n"
+    where = ("float2 Q = abs(World.xy * 0.01 - Middle.xy); float Edge = min(Q.x, Q.y) - Middle.z;\n"
+             "float3 Turf = lerp(Grass, Again, smoothstep(0.35, 0.65, Near)); float Blades = saturate(dot(Turf, 1.9));\n"
+             "float Path = 1.0 - smoothstep(-0.03, 0.03, Edge), Rim = exp(-abs(Edge) / 0.25);\n"
+             "float Worn = 0.70 * exp(-max(Edge, 0.0) / 0.45) * smoothstep(0.35, 0.75, Near) + 0.62 * smoothstep(0.62, 0.86, Wide * 0.62 + Near * 0.5) + 1.25 * (1.0 - Kept.r);\n"
              "float Bare = max(Path, smoothstep(0.42, 0.92, Worn + (0.5 - Blades) * 0.5));\n"
-             "float Fallen = saturate(0.09 + 0.26 * smoothstep(0.45, 0.80, Near) + 0.80 * (1.0 - Kept.g)) * (1.0 - 0.45 * Path);\n"
+             "// The wind sweeps leaves together, in hollows and along the kerbs, and leaves the rest nearly clean.\n"
+             "float Fallen = saturate(0.02 + 0.36 * smoothstep(0.50, 0.90, Near) * smoothstep(0.30, 0.75, Wide) + 0.34 * Rim * smoothstep(0.25, 0.65, Near) + 0.80 * (1.0 - Kept.g));\n"
              "float Lies = smoothstep(-0.07, 0.07, Number - 1.0 + Fallen) * step(0.05, Number);\n")
     # Further away the numbers of the leaves have run together. There the ground takes on their colour instead.
     leaves_far = "float Far = 0.32 * Fallen * smoothstep(18.0, 45.0, distance(World, LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01);\n"
-    color = g.code(where + leaves_far + "float3 Green = Grass * lerp(float3(0.92, 1.02, 0.80), float3(1.45, 1.26, 0.88), Wide) * lerp(0.88, 1.12, Near);\n"
-                   "float3 Gravel = lerp(dot(Stones, 0.333), Stones, 0.45) * lerp(0.85, 1.15, saturate(dot(Dirt, 2.4))) * lerp(1.75, 2.10, Near);\n"
+    color = g.code(where + leaves_far + "float3 Green = Turf * lerp(float3(0.96, 1.00, 0.84), float3(1.42, 1.20, 0.88), Wide) * lerp(0.86, 1.14, Near);\n"
+                   "// From above one looks into the dark between the blades, from the side only at their tips.\n"
+                   "Green *= lerp(0.86, 1.28, (1.0 - Look.z) * (1.0 - Look.z));\n"
+                   "float3 Gravel = Stones * lerp(0.80, 1.16, saturate(dot(Dirt, 2.4))) * lerp(0.90, 1.08, Near) * lerp(0.66, 1.0, smoothstep(0.0, 1.1, -Edge));\n"
                    "float3 Earth = lerp(Dirt * float3(0.86, 0.80, 0.72), Gravel, Path);\n"
-                   "return lerp(lerp(lerp(Green, Earth, Bare), float3(0.24, 0.13, 0.04), Far), Leaf * lerp(0.8, 1.1, Wide), Lies);", 3, **slots)
+                   "return lerp(lerp(lerp(Green, Earth, Bare), float3(0.24, 0.13, 0.04), Far), Leaf * lerp(0.65, 0.95, Wide), Lies);", 3, Look=g.node("CameraVectorWS"), **slots)
     g.finish(color, "", P.MP_BASE_COLOR)
     g.finish(g.code(where + "return lerp(lerp(0.86, 0.95, Bare), 0.72, Lies);", 1, **slots), "", P.MP_ROUGHNESS)
-    bumps = {name: (seen(name + "Normal", images[name]["Normal"], "Normal", spot), "RGB") for name, spot in (("Grass", grass_at), ("Dirt", dirt_at))}
-    # Texture lies flat on the world, so its slopes can be added to the ground's own.
-    g.finish(g.code(where + "float2 Slope = lerp(GrassNormal.xy * 0.5, DirtNormal.xy * 0.8, Bare) * (1.0 - 0.6 * Lies); return normalize(Up + float3(Slope, 0.0));", 3,
-                    GrassNormal=bumps["Grass"], DirtNormal=bumps["Dirt"], Up=g.node("VertexNormalWS"), **slots), "", P.MP_NORMAL)
+    # Texture lies flat on the world and is not turned here, so its slopes can be added to the ground's own.
+    bumps = {f"{name}Normal": (seen(f"{name}Normal", images[name]["Normal"], "Normal", spot), "RGB") for name, spot in (("Lawn", lawn_at), ("Gravel", stones_at))}
+    g.finish(g.code(where + "float2 Slope = lerp(LawnNormal.xy * 0.7, GravelNormal.xy, Bare) * (1.0 - 0.6 * Lies); return normalize(Up + float3(Slope, 0.0));", 3,
+                    Up=g.node("VertexNormalWS"), **bumps, **slots), "", P.MP_NORMAL)
     g.finish(g.node("Constant", r=0.3), "", P.MP_SPECULAR)
     return g.save()
 
@@ -401,27 +443,34 @@ def rock_material(images, grass):
 LEAF_COLORS = dict(
     Plane=("55662A", "A8842F", "D2CC5A", LENS["Leaves"]), Elm=("47591F", "B08D2C", "C6CC50", LENS["Leaves"]),
     Locust=("8A8C30", "C9A635", "EAD660", LENS["Leaves"]), Pear=("3F5423", "9E5A28", "B8C44C", LENS["Leaves"]),
-    Grass=("4C5C25", "85763E", "A9B44C", 0), Privet=("56682E", "93823A", "BCC654", 0), Spindle=("6B4A32", "87482E", "C98048", 0), Fallen=("A9812F", "6A4424", "D8A845", 0))
-BARKS = dict(Plane=("BarkPlane", "6A6048", LENS["Bark"]), Elm=("BarkElm", "564A3C", LENS["Bark"]), Shrub=("BarkElm", "5E5344", 0))
+    Grass=("4C5C25", "85763E", "A9B44C", 0), Privet=("6F8340", "A28F46", "B9C356", 0), Spindle=("6B4A32", "87482E", "C98048", 0), Fallen=("A9812F", "6A4424", "D8A845", 0))
+BARKS = dict(Plane=("BarkPlane", "6A6048", LENS["Leaves"]), Elm=("BarkElm", "564A3C", LENS["Leaves"]), Shrub=("BarkElm", "5E5344", 0))
 
 
 def green():
     """Everything that grows, and the ground of the park."""
-    def images(name):
-        return {kind: texture(f"T_{name}_{kind}.png", "/Game/City/Textures", kind) for kind in ("Color", "Normal", "ORM")}
+    def images(name, kinds=("Color", "Normal", "ORM")):
+        return {kind: texture(f"T_{name}_{kind}.png", "/Game/City/Textures", kind) for kind in kinds}
 
     def there(name):
         return {kind: assets.load_asset(f"/Game/City/Textures/T_{name}_{kind}") for kind in ("Color", "Normal", "ORM")}
+
+    def grown(name, parent, room, colors, pictures=None):
+        one = instance(name, parent, {"LensRoom": room}, colors, pictures, twin=False)
+        if SWAYS and room > 0:                                   # shrubs and grass are too low for the wind
+            lib.set_material_instance_static_switch_parameter_value(one, "Sways", True)
+            lib.update_material_instance(one)
+            save(one)
     leaf = leaf_material(texture("T_Foliage.png", "/Game/City/Textures", "ORM"))
     for name, (fresh, turned, shine, room) in LEAF_COLORS.items():
-        instance(f"Leaf_{name}", leaf, {"LensRoom": room}, {"Fresh": linear(fresh), "Turned": linear(turned), "Shine": linear(shine)}, twin=False)
+        grown(f"Leaf_{name}", leaf, room, {"Fresh": linear(fresh), "Turned": linear(turned), "Shine": linear(shine)})
     barks = {name: images(name) for name in ("BarkPlane", "BarkElm")}
     bark = bark_material(barks["BarkElm"])
     for name, (image, twig, room) in BARKS.items():
-        instance(f"Bark_{name}", bark, {"LensRoom": room}, {"Twig": linear(twig)}, barks[image], twin=False)
-    ground = {name: there(name) for name in ("Grass", "Dirt")}
+        grown(f"Bark_{name}", bark, room, {"Twig": linear(twig)}, barks[image])
+    ground = {"Dirt": there("Dirt"), "Lawn": images("Lawn", ("Color", "Normal")), "Gravel": images("Gravel", ("Color", "Normal"))}
     instance("Lawn", lawn_material(ground, texture("T_Litter.png", "/Game/City/Textures", "Color"), assets.load_asset("/Game/City/Textures/T_Clouds")), twin=False)
-    instance("Schist", rock_material(images("Schist"), ground["Grass"]["Color"]), twin=False)
+    instance("Schist", rock_material(images("Schist"), there("Grass")["Color"]), twin=False)
     # Kerbs belong to no building that could tint them.
     instance("Granite", assets.load_asset("/Game/City/Materials/MI_Limestone"), {"TintByBuilding": 0.0}, {"Tint": linear("A39E94")}, twin=False)
 

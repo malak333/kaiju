@@ -1,4 +1,4 @@
-"""Paints what trees and the park's rock need beside the sets of make_city_textures.py, in the same way: bark, schist, and a sheet of leaves.
+"""Paints what trees and the park need beside the sets of make_city_textures.py, in the same way: bark, schist, lawn, gravel, and a sheet of leaves.
 
     python make_city_green.py [--only Bark]
 
@@ -12,11 +12,12 @@ import sys
 import time
 
 import numpy as np
+from PIL import Image, ImageDraw
 
 import make_city_textures as sets
 from make_city_textures import F, MM, OUT, as_bytes, blur, check, cracks, fbm, lin, over, palette, per_id, ramp, rng_of, save, shade, warp, worley, write_set
 
-sets.SETS.update({"BarkPlane": (1.2, 1024, False), "BarkElm": (1.2, 1024, False), "Schist": (3, 2048, False)})
+sets.SETS.update({"BarkPlane": (1.2, 1024, False), "BarkElm": (1.2, 1024, False), "Schist": (3, 2048, False), "Lawn": (2, 1024, False), "Gravel": (2, 1024, False)})
 
 
 def make_bark_plane():
@@ -113,6 +114,71 @@ def make_schist():
     over(col, "8D9484", 0.55 * lichen)
     over(col, "3A3B36", 0.5 * ramp(fbm(n, (k, "black"), 4, 160, 0.9, sy=2), 1.3, 2.3))
     write_set(name, h, col, np.clip(0.74 + 0.05 * grit - 0.05 * depth * 0.5 - 0.46 * scale + 0.12 * lichen, 0.2, 1), strength=1.0, keep=0.6)
+
+
+# ---------------------------------------------------------------- the ground of the park
+
+def make_lawn():
+    """Mown grass from above. It stands in tufts, light at the tips and dark between them, because from the shoulder of a monster nobody
+    sees blades any more, but tufts are still there."""
+    name = k = "Lawn"
+    tile, n, _ = sets.SETS[name]
+    r = rng_of(k)
+    big = 2 * n
+    fine, lump = fbm(n, (k, "fine"), 80, 500, 0.4), fbm(n, (k, "lump"), 6, 120, 1.0)
+    dry = fbm(n, (k, "dry"), 5, 40, 1.0)
+    thatch = palette(np.clip(0.5 + 0.18 * lump + 0.16 * fine, 0, 1), "2C2A1A", "413C26", "5D5436")
+    paint = Image.fromarray(as_bytes(sets.to_srgb(thatch))).resize((big, big))
+    high = Image.fromarray((3 * MM * lump + 2 * MM * fine).astype(F)).resize((big, big))
+    colours, heights = ImageDraw.Draw(paint), ImageDraw.Draw(high)
+    greens = np.stack([lin(c) for c in ("38451F", "4A5727", "5D6931", "73793D", "8F8A50", "AC9F6E")])
+
+    def blade(x, y, a, long, tone, light, z):
+        """Three pieces, from the dark foot to the light tip, that lean over more and more."""
+        c = greens[int(tone)] + (greens[int(tone) + 1] - greens[int(tone)]) * (tone - int(tone))
+        bend = r.normal(0, 0.30)
+        for i, (part, lit, wide) in enumerate(((0.40, 0.50, 4), (0.34, 0.92, 4), (0.26, 1.18, 3))):
+            x1, y1 = x + np.cos(a + bend * i) * long * part, y + np.sin(a + bend * i) * long * part
+            fill = tuple(int(v) for v in as_bytes(sets.to_srgb(np.clip(c * lit * light, 0, 1))))
+            for ox in ((0,) if 90 < x < big - 90 else (0, -big, big)):
+                for oy in ((0,) if 90 < y < big - 90 else (0, -big, big)):
+                    colours.line([x + ox, y + oy, x1 + ox, y1 + oy], fill=fill, width=wide)
+                    heights.line([x + ox, y + oy, x1 + ox, y1 + oy], fill=z + (0.012, 0.020, 0.017)[i], width=wide)
+            x, y = x1, y1
+    for i in range(3600):
+        x, y = r.random(2) * big
+        here = dry[int(y / 2) % n, int(x / 2) % n]
+        size, z, light = r.uniform(0.030, 0.058), 0.016 * i / 3600 + r.uniform(0, 0.006), (0.62 + 0.42 * i / 3600) * r.uniform(0.86, 1.14)
+        tone = 1.7 + 0.30 * here + r.normal(0, 0.42)
+        lean, much = r.uniform(0, 2 * np.pi), r.uniform(0, 0.8)
+        for a in r.uniform(0, 2 * np.pi, 26):
+            long = size * r.uniform(0.55, 1.1) * (1 + much * np.cos(a - lean)) / tile * big
+            blade(x + r.normal(0, 7), y + r.normal(0, 7), a, long, np.clip(tone + r.normal(0, 0.45), 0, 2.99) + 2 * (r.random() < 0.07), light, z)
+    col = np.asarray(paint, F) / 255
+    col = sets.halve(np.where(col <= 0.04045, col / 12.92, ((col + 0.055) / 1.055) ** 2.4)).astype(F)
+    h = sets.halve(np.asarray(high, F))
+    write_set(name, h, col, 0.85 + 0.03 * fine, strength=0.6, keep=0.2, ao=0.8)
+
+
+def make_gravel():
+    """Crushed stone, trodden into its own dust."""
+    name = k = "Gravel"
+    tile, n, _ = sets.SETS[name]
+    r = rng_of(k)
+    px = tile / n
+    fine, lump = fbm(n, (k, "fine"), 120, 500, 0.3), fbm(n, (k, "lump"), 8, 160, 1.0)
+    ground = 1.6 * MM * lump + 0.9 * MM * fine
+    pile = sets.Pile(ground / px)
+    sets.scatter(pile, r, 26000, 1.5, 7.5, 2.4, lambda r, s: dict(sets.rough_stone(r, s), sink=0.45))
+    stone = ramp(pile.edge, 0.1, 0.9) * (pile.id > 0)
+    # Dust fills the gaps and covers whatever lies low.
+    dust = ramp(pile.z * px - ground, 2.4 * MM, 0.6 * MM) * ramp(lump, -1.6, 1.0)
+    stone = stone * (1 - 0.85 * dust)
+    h = np.where(stone > 0.05, pile.z * px, ground)
+    col = palette(np.clip(0.5 + 0.12 * lump + 0.14 * fine, 0, 1), "69645A", "807A6E", "96907F")
+    over(col, palette(per_id(pile.id, k, "tone"), "5B5A57", "7A776F", "9A958A", "877E70", "B2ADA2", "706C66"), 0.92 * stone)
+    shade(col, 1 - 0.30 * sets.hollows(h, 3, 3 * MM))
+    write_set(name, h, col, 0.90 - 0.10 * stone + 0.02 * fine, strength=0.8, keep=0.3)
 
 
 # ---------------------------------------------------------------- leaves
@@ -212,7 +278,7 @@ def make_litter():
     save(OUT / "T_Litter.png", np.dstack([as_bytes(sets.to_srgb(small_paint)), as_bytes(small_number)]))
 
 
-MAKERS = {"BarkPlane": make_bark_plane, "BarkElm": make_bark_elm, "Schist": make_schist, "Foliage": make_foliage, "Litter": make_litter}
+MAKERS = {"BarkPlane": make_bark_plane, "BarkElm": make_bark_elm, "Schist": make_schist, "Lawn": make_lawn, "Gravel": make_gravel, "Foliage": make_foliage, "Litter": make_litter}
 
 
 def main():

@@ -320,7 +320,8 @@ def _pinnate(pairs, wide, leaflet):
     return np.array(v, float), np.array(f)
 
 
-PLANE = _fan([(0, 0), (-0.30, -0.05), (-0.52, 0.16), (-0.33, 0.28), (-0.58, 0.60), (-0.24, 0.56), (-0.17, 0.80), (0, 1)], [(0, 0.45)])
+# Broad, with shallow bays: with deep ones the whole crown looks like a heap of stars.
+PLANE = _fan([(0, 0), (-0.27, -0.05), (-0.50, 0.15), (-0.45, 0.31), (-0.59, 0.55), (-0.38, 0.63), (-0.24, 0.82), (0, 1)], [(0, 0.45)])
 ELM = _fan([(0, 0), (-0.27, 0.30), (-0.21, 0.66), (0, 1)], [])
 PEAR = _fan([(0, 0), (-0.33, 0.24), (-0.31, 0.62), (0, 1)], [(0, 0.5)])
 LOCUST = _pinnate(10, 0.18, 0.068)

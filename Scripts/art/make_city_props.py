@@ -2178,7 +2178,7 @@ def plane(name, seed, limbs, out, up, middle, lean):
     wood.grow(crown.fill(rng, 0.36, -0.05, 1.2), 0.11, 0.2, 15, 0.9, 0.05, 0.05, 1.5, 1.5)
     wood.ease().thicken(0.0035, 0.19, 11).sag(0.12, 0.03).kill(rng, 6, 0.006, 0.016, 6.5)
     m = Mesh(name)
-    shade = foliage(m, "Leaf_Plane", "Bark_Plane", "plane", wood, rng, (0, 0, middle - 0.8), 0.135, 0.075, 0.006, 0.04, 0.35, 0.6, 0.75, 0.10)
+    shade = foliage(m, "Leaf_Plane", "Bark_Plane", "plane", wood, rng, (0, 0, middle - 0.8), 0.120, 0.074, 0.006, 0.04, 0.55, 0.72, 0.7, 0.10)
     bark(m, "Bark_Plane", wood, rng, shade)
     return m
 
@@ -2368,18 +2368,18 @@ def Tufts_2():
 
 
 def shrub(name, seed, high, wide, leaf, size, yellow):
-    """Many thin stems from one foot in uneven clumps, with long shoots that nobody has cut."""
+    """Many thin stems from one foot in uneven clumps, one side higher than the other, with long shoots that nobody has cut."""
     rng = np.random.default_rng(seed)
-    lobes = ring_of_lobes(rng, 9, high * 0.46, wide * 0.36, high * 0.36, (wide * 0.13, wide * 0.24), -0.7, 0.9)
-    crown = Crown(lobes + [(0, 0, high * 0.4, wide * 0.24, wide * 0.24, high * 0.32)], seed, 0.13, 3.0)
+    lobes = ring_of_lobes(rng, 7, high * 0.44, wide * 0.38, high * 0.34, (wide * 0.12, wide * 0.25), -0.8, 1.0)
+    crown = Crown(lobes + [(wide * 0.10, wide * 0.05, high * 0.48, wide * 0.21, wide * 0.21, high * 0.36)], seed, 0.20, 2.2)
     wood = Wood(np.array([(0, 0, -0.10), (0.01, 0, 0.0), (0, 0.01, 0.06)]))
     wood.grow(spread_out(rng, crown.points(rng, 0.02, 0.35), 16, 0.40), 0.11, 0.17, 1, 1.0, 0.1, 0.9)
-    wood.grow(crown.fill(rng, 0.17, -0.02, 9), 0.08, 0.09, 1, 0.9, 0.12, 0.3)
-    tips = rng.permutation(np.flatnonzero(wood.p[:, 2] > high * 0.6))[:14]
-    wood.grow(wood.p[tips] + rng.normal(0, 0.09, (len(tips), 3)) + UP * rng.uniform(0.15, 0.35, (len(tips), 1)), 0.07, 0.05, 1, 1.2, 0.3)
+    wood.grow(crown.fill(rng, 0.19, -0.02, 9), 0.09, 0.10, 1, 0.9, 0.12, 0.3)
+    tips = rng.permutation(np.flatnonzero(wood.p[:, 2] > high * 0.55))[:22]
+    wood.grow(wood.p[tips] + rng.normal(0, 0.12, (len(tips), 3)) + UP * rng.uniform(0.15, 0.45, (len(tips), 1)), 0.07, 0.05, 1, 1.2, 0.3)
     wood.ease().thicken(0.0025, 0.04, 1).sag(0.10, 0.012)
     m = Mesh(name)
-    shade = foliage(m, leaf, "Bark_Shrub", "pear", wood, rng, (0, 0, high * 0.35), size, size * 0.62, 0.007, 0.008, 0.10, 0.9, 0.6, yellow)
+    shade = foliage(m, leaf, "Bark_Shrub", "pear", wood, rng, (0, 0, high * 0.35), size, size * 0.60, 0.007, 0.012, 0.35, 0.8, 0.7, yellow)
     bark(m, "Bark_Shrub", wood, rng, shade)
     return m
 
@@ -2387,13 +2387,13 @@ def shrub(name, seed, high, wide, leaf, size, yellow):
 @prop(None, (15000, 110000), False)
 def Shrub_1():
     """Privet, 1.5 m."""
-    return shrub("SM_Shrub_1", 311, 1.5, 2.1, "Leaf_Privet", 0.064, 0.10)
+    return shrub("SM_Shrub_1", 311, 1.5, 2.1, "Leaf_Privet", 0.088, 0.10)
 
 
 @prop(None, (15000, 110000), False)
 def Shrub_2():
     """Spindle bush in its red autumn dress, 1.2 m."""
-    return shrub("SM_Shrub_2", 322, 1.2, 1.8, "Leaf_Spindle", 0.060, 0.35)
+    return shrub("SM_Shrub_2", 322, 1.2, 1.8, "Leaf_Spindle", 0.080, 0.35)
 
 
 # ================================================================================================ running

@@ -77,6 +77,8 @@ void AStreetProps::Build()
 		Part->SetCastShadow(Kind.bShadows);
 		// Paint on the road breaks with the road.
 		Part->SetReceivesDecals(Kind.Use == EStreetPropUse::Fixed);
+		// Trees sway in the wind, but the shadows of all of them drawn anew in every frame would cost too much.
+		Part->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
 		Part->RegisterComponent();
 		Part->AddInstances(Kind.Places, false, true);
 		Parts.Add(Part);

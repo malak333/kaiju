@@ -4,8 +4,8 @@ piers and a ferry for the river in the west.
 Run:  blender -b --factory-startup -P make_city_edges.py [-- --only Anchorage,Pilings] [--jobs 4] [--check]
 
 Writes Art/Generated/City/SM_<Name>.fbx, imports every file again into an empty scene, measures it and prints a table.
-Everything is modelled in metres with the front facing +X; the kits turn it into centimetres. Run the other make_city scripts
-first: the wreckage is made of their buildings and cars.
+Everything is modelled in metres; the kits turn it into centimetres. Fronts face +X where a maker says nothing else, and origins are
+where make_map.py wants them. Run the other make_city scripts first: the wreckage is made of their buildings and cars.
 """
 import math
 import os
@@ -37,6 +37,13 @@ def edge(size=None, tris=None):
         EDGES[fn.__name__] = (fn, size, tris)
         return fn
     return deco
+
+
+def in_place(m, turn=0.0, at=(0, 0, 0)):
+    """Turns a finished model about its upright axis and moves it, so that make_map.py finds origin and heading where it expects them."""
+    R = rot(0, 0, turn)
+    m.V = [v @ R.T + at for v in m.V]
+    return m
 
 
 # ================================================================================================ the anchorage of the bridge
@@ -591,7 +598,9 @@ def Anchorage():
 
 
 # ================================================================================================ wreckage across an avenue
-# Origin on the street in the middle of the avenue, front towards +X, the houses stand at y = -20 and +20.
+# Origin on the street in the middle of the avenue, front towards +X. Behind the edge of the arena the walls of the houses stand at y = -27
+# and +27, and the rubble runs up against both. The outer avenues have a house on one side only and stand 3 m nearer to the water: there
+# the first wreck (in the west) and the second one (in the east) reach further to the house, and on the other side down into the river.
 CAR = {"PaintedMetal__1B1C1E": IRON, "Steel__E9D27A": "Steel", "Light__FFE6BC": "Steel", "Light__FF9A2E": "Steel", "Light__C81E12": "PaintedMetal__7E2F26", "Light__FFF0C8": "Steel"}
 AMBER = "Light__FF7A2A"
 DARKGLASS = "Steel__15181C"                                     # no light burns in a fallen house
@@ -602,8 +611,8 @@ def source(name):
     return finished(os.path.join(OUT, "SM_%s.fbx" % name))
 
 
-def mound(seed, crest, line, front=11.5, back=-13.0):
-    """Rubble from house to house. crest: (y, height) along it; line: (y, x) where the crest runs."""
+def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6):
+    """Rubble from house to house. crest: (y, height) along it, from end to end; line: (y, x) where the crest runs. deep: how far down it reaches."""
     (cy, cz), (ly, lx) = np.array(crest, float).T, np.array(line, float).T
 
     def height(X, Y):
@@ -612,19 +621,19 @@ def mound(seed, crest, line, front=11.5, back=-13.0):
         top, ridge = np.interp(Y, cy, cz), np.interp(Y, ly, lx)
         toe = np.where(X > ridge, front + 2.4 * n(0.16, 1), back + 1.6 * n(0.16, 2))
         f = 1 - np.clip((X - ridge) / (toe - ridge), 0, 1.3) ** 1.2
-        z = top * f * (1 + 0.20 * n(0.2, 3)) + np.clip(3 * f, 0, 1) * (0.9 * n(0.3, 4) + 0.55 * n(0.75, 5) + 0.3 * n(1.7, 6))
-        end = np.clip((22.4 - np.abs(Y)) / 2.6, 0, 1)
-        return z * end * (2 - end) - 0.5 * (1 - end)
-    return Mound(height, back - 2.5, front + 3.0, -22.4, 22.4)
+        z = np.where(f > 0, top * (1 + 0.20 * n(0.2, 3)), 12.0) * f + np.clip(3 * f, 0, 1) * (0.9 * n(0.3, 4) + 0.55 * n(0.75, 5) + 0.3 * n(1.7, 6))
+        end = np.clip(np.minimum(Y - cy[0], cy[-1] - Y) / 2.6, 0, 1)
+        return z * end * (2 - end) - (deep - 0.1) * (1 - end)
+    return Mound(height, back - 2.5, front + 3.0, cy[0], cy[-1], floor=-deep)
 
 
-def litter(m, heap, n, kinds, size=(0.22, 1.25), x=(-14, 14), loose=0.10):
-    """Lumps all over a mound, and a few that rolled down onto the street. kinds: slot -> (share, length, width, height)."""
+def litter(m, heap, n, kinds, x, y=(-21.6, 21.6), size=(0.22, 1.25), loose=0.10, low=0.15):
+    """Lumps all over a mound as far down as `low`, and a few that rolled out onto the street. kinds: slot -> (share, length, width, height)."""
     rng = m.rng
-    px, py = rng.uniform(*x, 4 * n), rng.uniform(-21.6, 21.6, 4 * n)
+    px, py = rng.uniform(*x, 4 * n), rng.uniform(*y, 4 * n)
     z = heap.at(px, py)
-    ok = np.nonzero((z > 0.15) | (rng.random(4 * n) < loose) & (px > 0))[0][:n]
-    px, py, z = px[ok], py[ok], np.maximum(z[ok], 0.0)
+    ok = np.nonzero((z > low) | (rng.random(4 * n) < loose) & (px > 0))[0][:n]
+    px, py, z = px[ok], py[ok], np.maximum(z[ok], min(low, 0.0))
     names = list(kinds)
     share = np.array([kinds[k][0] for k in names], float)
     pick = rng.choice(len(names), len(ok), p=share / share.sum())
@@ -699,15 +708,22 @@ def spikes(m, heap, rows, slot="Rust"):
         m.add(girder(p, 0.55 * h, h, rng.uniform(-0.4, 0.4) + rng.uniform(-1.4, 1.4) * k, torn=(0.1, 0.6), rng=rng), slot, angle=40)
 
 
-@edge((33.5, 45, 16.7), (120000, 300000))
+def at_the_edge(m):
+    """make_map.py puts the origin of a wreck 15 m behind the edge of the arena, and nothing may stand in front of that."""
+    return in_place(m, at=(15.0 - max(v[:, 0].max() for v in m.V), 0, 0))
+
+
+@edge((33.5, 65, 17.9), (120000, 300000))
 def StreetEnd_1():
     """A brick house has come down across the avenue: two corners of it lean over the floors that fell between them."""
     m = Model("SM_StreetEnd_1", 81)
     rng = m.rng
-    heap = mound(3, [(-22.4, 6.5), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (22.4, 6.4)], [(-22.4, -3), (-8, -5.5), (0, -4), (8, -6), (22.4, -3)])
+    heap = mound(3, [(-34, -1.2), (-30, 2.2), (-26, 4.9), (-21, 6.3), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (21, 6.6), (27, 9.6), (31, 9.6)],
+                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=2.6)
     heap.piece().add(m, 60)
-    litter(m, heap, 4200, {"BrickRed": (5, 1.2, 0.8, 0.6), "BrickBrown": (4, 1.2, 0.8, 0.6), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "Limestone__E3DACA": (0.5, 1.4, 0.7, 0.6),
-                           "Wood": (2, 4.0, 0.35, 0.18), "Inside": (1.5, 1.6, 1.2, 0.25)}, x=(-9, 14))
+    bits = {"BrickRed": (5, 1.2, 0.8, 0.6), "BrickBrown": (4, 1.2, 0.8, 0.6), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "Limestone__E3DACA": (0.5, 1.4, 0.7, 0.6),
+            "Wood": (2, 4.0, 0.35, 0.18), "Inside": (1.5, 1.6, 1.2, 0.25)}
+    litter(m, heap, 4200, bits, (-9, 14))
     # Two corners of the house: one shows its front, the other its rooms.
     paint = {"Limestone__BFB6A4": "Limestone__E3DACA", "PaintedMetal__4A5A50": "PaintedMetal__2F4A5C"}
     a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5))])
@@ -739,9 +755,18 @@ def StreetEnd_1():
     source("Lamp").put(rot(8, 26, 160), (12.2, 1.2, 0.0)).add(m)
     source("TrafficLight").recolour({"Light__FF2415": IRON, "Light__2EE57A": IRON, "Light__FF7A2A": AMBER, "Steel__9DA3A0": "Steel", "PaintedMetal__E4E4DE": "PaintedMetal__DCDDD8",
                                      "PaintedMetal__E2A90F": "PaintedMetal__F2B705"}).put(rot(0, 0, -62) @ rot(82, 0, 0), (13.6, -11.6, 0.35)).add(m)
-    for x, y, t in ((14.3, -13.5, 8), (14.9, -5.0, -6), (15.0, 3.0, 12), (14.2, 17.0, -9)):
+    # The back, and the ends: a floor that leans on the house, a piece of the front under it, and on the other side what slid down to the water.
+    litter(m, heap, 900, bits, (-14.5, -9))
+    litter(m, heap, 1300, bits, (-15, 14), (-33.6, -21.6), loose=0, low=-2.2)
+    litter(m, heap, 850, bits, (-9, 14), (21.6, 30))
+    floor(m, 8.4, 8.4, rot(57, 5, 8), (-2.4, 24.3, 9.6), 0.3, slot="Concrete__8E8F8D", ribs=3)
+    f = broken_off("Loft_A_Top", (-6, -19, 8), (3.5, -14.8, 17.5), 37, rough=1.4, slots=paint)
+    set_down(m, f, rot(7, -55, 11) @ rot(0, 0, 90), (6.9, 23.0, 3.7), heap)
+    floor(m, 6.8, 6.0, rot(-13, 25, -17), (3.6, -22.6, 4.3), 0.3, slot="Concrete__8E8F8D", finish="Wood", ribs=2)
+    spikes(m, heap, ((1.0, -24.5, -35, 44, 8.5, 0.55, 0.5), (3.5, 19.6, 25, 33, 7.5, 0.5, -0.5)))
+    for x, y, t in ((14.0, -22.0, -10), (14.3, -13.5, 8), (14.9, -5.0, -6), (15.0, 3.0, 12), (14.2, 17.0, -9), (14.6, 24.5, 7)):
         warning(m, x, y, t)
-    return m
+    return at_the_edge(m)
 
 
 def heaved(m, heap, spots, rng):
@@ -817,15 +842,17 @@ def lift_shaft(m, R, at, w=7.8, d=5.4, high=15.5, storey=3.6):
         floor(m, out[0] + 1.0, w + out[1] + out[2], R @ lean, R @ ((d + out[0]) / 2 - 0.3, (out[2] - out[1]) / 2, z) + at, 0.28, slot="Concrete__8E8F8D", every=0.42, long=(0.3, 1.5))
 
 
-@edge((32.5, 46.5, 19), (120000, 300000))
+@edge((32.5, 65, 19.3), (120000, 300000))
 def StreetEnd_2():
     """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
     m = Model("SM_StreetEnd_2", 82)
     rng = m.rng
-    heap = mound(7, [(-22.4, 6.4), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (22.4, 8.6)], [(-22.4, -3), (-8, -5), (4, -4.5), (12, -5), (22.4, -3)])
+    heap = mound(7, [(-31, 9.4), (-27, 9.4), (-21, 6.6), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (21, 8.2), (26, 5.4), (30, 2.4), (34, -1.2)],
+                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=2.6)
     heap.piece().add(m, 60)
-    litter(m, heap, 3800, {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
-                           DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}, x=(-9, 14))
+    bits = {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
+            DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}
+    litter(m, heap, 3800, bits, (-9, 14))
 
     def folded(p):
         x, y, z = p.T
@@ -850,9 +877,18 @@ def StreetEnd_2():
     set_down(m, box_, rot(9, -11, 24), (9.6, -15.6, 1.3), heap)
     crushed(source("Cab").recolour(CAR), rng, 0.8, 0.6).put(rot(-3, 5, -28), (13.4, 13.6, 0.1)).add(m)
     source("Lamp").put(rot(0, 0, 0) @ rot(28, 0, 0) @ rot(0, 0, 150), (14.6, 2.6, 0.0)).add(m)
-    for x, y, t in ((15.6, -14.0, -8), (16.2, -7.0, 6), (16.4, 5.6, -5), (16.0, 17.0, 10)):
+    # The back and the ends, as in the first wreck.
+    litter(m, heap, 900, bits, (-14.5, -9))
+    litter(m, heap, 800, bits, (-9, 14), (-30, -21.6))
+    litter(m, heap, 1250, bits, (-15, 14), (21.6, 33.6), loose=0, low=-2.2)
+    floor(m, 7.8, 8.2, rot(-56, -4, -7), (-2.2, -24.3, 9.4), 0.34, every=0.4, long=(0.5, 2.2), ribs=3)
+    floor(m, 7.0, 6.2, rot(9, 27, 15), (4.4, 22.8, 4.9), 0.34, slot="Concrete__8E8F8D", every=0.4, long=(0.5, 2.0), ribs=2)
+    f = broken_off("Glass_A_Top", (-15, -24.2, 100), (-6, -20.4, 109), 19, rough=1.2)
+    set_down(m, f, rot(-9, -57, 13) @ rot(0, 0, 90), (6.4, -22.6, 2.8), heap)
+    spikes(m, heap, ((1.5, 25.0, 30, 42, 8, 0.55, -0.5),))
+    for x, y, t in ((15.6, -23.0, 9), (15.6, -14.0, -8), (16.2, -7.0, 6), (16.4, 5.6, -5), (16.0, 17.0, 10), (15.4, 24.0, -7)):
         warning(m, x, y, t)
-    return m
+    return at_the_edge(m)
 
 
 def copper_crown(rng):
@@ -912,15 +948,16 @@ def copper_crown(rng):
     return p
 
 
-@edge((34.5, 46.5, 18), (100000, 300000))
+@edge((34.5, 58, 17.5), (100000, 300000))
 def StreetEnd_3():
     """The copper crown of a skyscraper lies across the avenue. Some of its great windows still burn."""
     m = Model("SM_StreetEnd_3", 83)
     rng = m.rng
-    heap = mound(11, [(-22.4, 7.6), (-15, 7.0), (-6, 5.6), (3, 4.8), (10, 6.0), (17, 8.4), (22.4, 9.6)], [(-22.4, -4), (-6, -3), (8, -4), (17, -6), (22.4, -6)], front=12.0)
+    heap = mound(11, [(-29, 8.6), (-22, 7.4), (-15, 7.0), (-6, 5.6), (3, 4.8), (10, 6.0), (17, 8.4), (22, 9.4), (29, 10.6)], [(-22, -4), (-6, -3), (8, -4), (17, -6), (22, -6)], front=12.0)
     heap.piece().add(m, 60)
-    litter(m, heap, 4000, {"BrickBrown": (5, 1.2, 0.8, 0.6), "Limestone__B9B4AC": (3, 1.5, 0.9, 0.7), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "PaintedMetal__8FA99C": (1.2, 2.2, 1.3, 0.10),
-                           "Rust": (1.0, 4.5, 0.14, 0.14), "Inside": (1.5, 1.6, 1.2, 0.25)}, x=(-10, 14))
+    bits = {"BrickBrown": (5, 1.2, 0.8, 0.6), "Limestone__B9B4AC": (3, 1.5, 0.9, 0.7), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "PaintedMetal__8FA99C": (1.2, 2.2, 1.3, 0.10),
+            "Rust": (1.0, 4.5, 0.14, 0.14), "Inside": (1.5, 1.6, 1.2, 0.25)}
+    litter(m, heap, 4000, bits, (-10, 14))
     set_down(m, copper_crown(rng), rot(0, 0, -21) @ rot(-93.5, 0, 0) @ rot(0, 0, 28), (-6.0, -18.6, 4.2), heap)
     heaved(m, heap, [(10.2, -15.0, 4.6, 5.4, 24, 8), (11.6, -8.8, 4.2, 5.0, 17, -12), (11.4, -3.0, 4.4, 4.6, 27, 5), (13.4, 1.8, 3.6, 4.4, 15, -20), (12.4, 7.0, 4.0, 4.4, 21, 14),
                      (13.6, 12.4, 3.4, 4.6, 13, -6), (9.4, -19.6, 3.6, 3.6, 19, 20)], rng)
@@ -929,13 +966,21 @@ def StreetEnd_3():
     crushed(source("Van").recolour({**CAR, "PaintedMetal__2F5D50": "PaintedMetal__C9C6BC", "Wood__C9A24A": "Wood"}), rng, 0.35, 1.3).put(rot(-7, -12, 150), (12.4, -12.6, 0.75)).add(m)
     source("Lamp").put(rot(0, 0, 10) @ rot(-31, 0, 0) @ rot(0, 0, -70), (15.2, -4.6, 0.0)).add(m)
     police(m, 15.6, 9.2, 118)
-    for x, y, t in ((15.8, -15.0, 6), (16.4, -8.0, -7), (16.6, -0.5, 9), (15.4, 16.8, -12)):
+    # The back, and against the houses a floor on one side and on the other a piece of the brick shaft that carried the crown.
+    litter(m, heap, 750, bits, (-14.5, -10))
+    for y in ((-28, -21.6), (21.6, 28)):
+        litter(m, heap, 620, bits, (-10, 14), y)
+    floor(m, 7.2, 7.0, rot(-52, 7, 11), (1.6, -24.6, 7.6), 0.32, slot="Concrete__8E8F8D", ribs=2)
+    f = broken_off("Spire_B_Top", (-6.5, -17.6, 141), (4.0, -13.0, 152.5), 51, rough=1.5)
+    set_down(m, f, rot(-6, -50, -9) @ rot(0, 0, 90), (4.8, 22.0, 4.4), heap)
+    for x, y, t in ((15.0, -22.6, -9), (15.8, -15.0, 6), (16.4, -8.0, -7), (16.6, -0.5, 9), (15.4, 16.8, -12), (14.8, 24.0, 8)):
         warning(m, x, y, t)
-    return m
+    return at_the_edge(m)
 
 
 # ================================================================================================ the river in the west
-# Origin at the water line, long side along X. What stands in the river reaches 4 m below it.
+# Modelled with the water line at z = 0 and the long side along X, then turned to lie as make_map.py places it. What stands in the river
+# reaches 4 m below the water.
 OLD, ROT, CRUST, DUNG = "Wood__6E675C", "Wood__4A443A", "Dirt__8E9C80", "Limestone__E3DACA"
 
 
@@ -1034,21 +1079,22 @@ def pile_field(m, long, wide, rows, lines, whole, tops, lean, bents, slipped, pa
             x += w + 0.03
 
 
-@edge((60, 14, 7.8), (15000, 40000))
+@edge((14, 60, 7.8), (15000, 40000))
 def Pilings():
-    """What is left of a long pier: rows of old piles, a few of them still tied by their beams, and the last planks at the city end (+X)."""
+    """What is left of a long pier: rows of old piles, a few of them still tied by their beams, and the last planks at the landward end (+Y).
+    Origin at the water line."""
     m = Model("SM_Pilings", 91)
     bents = {1: (1, 4), 4: (0, 2), 6: (2, 6), 11: (1, 5), 12: (3, 6), 16: (0, 4), 19: (0, 6), 22: (0, 6), 23: (0, 6), 24: (0, 6), 25: (1, 6)}
     pile_field(m, 60, 13.6, 26, 7, (0.60, 0.92), (1.2, 3.6), 2.4, bents, ((1, 2), (6, 4), (12, 5), (16, 1), (19, 5), (22, 2)), (23, 25))
-    return m
+    return in_place(m, 90)
 
 
-@edge((31, 12.5, 7.4), (6000, 30000))
+@edge((12.5, 31, 7.4), (6000, 30000))
 def Pilings_2():
-    """A shorter field, nearer to its end: few rows are still tied, and most of the piles have lost their heads."""
+    """A shorter field, nearer to its end: few rows are still tied, and most of the piles have lost their heads. Lies like Pilings."""
     m = Model("SM_Pilings_2", 92)
     pile_field(m, 30, 11.6, 14, 6, (0.55, 0.85), (0.9, 3.2), 4.5, {3: (0, 2), 7: (2, 5), 11: (1, 5), 12: (0, 3)}, ((3, 1), (7, 4), (11, 3)), None)
-    return m
+    return in_place(m, 90)
 
 
 COPPER, CREAM, IRONGREEN, SHEET, PLASTER = "PaintedMetal__8FA99C", "PaintedMetal__D9D5C6", "PaintedMetal__3A5A4A", "Corrugated__8FA39A", "Limestone__E3DACA"
@@ -1282,8 +1328,8 @@ def head_house(m, x0, x1, Y):
 
 @edge((131.5, 32.5, 28.2), (60000, 150000))
 def PierShed():
-    """An old finger pier with a shed of two storeys: cargo doors below, a gallery for the passengers above.
-    Its head house stands at the +X end and faces the city; the deck lies 2 m over the water, level with the street."""
+    """An old finger pier with a shed of two storeys: cargo doors below, a gallery for the passengers above. Its head house stands at the -X end
+    and faces the city from there. Origin on the deck, which is level with the street and 2 m over the water."""
     m = Model("SM_PierShed", 93)
     X0, X1, Y = -65.0, 65.0, 15.0
     pier_deck(m, X0, X1, Y)
@@ -1309,7 +1355,7 @@ def PierShed():
     for x in np.arange(a + 7, b, 14.0):
         m.add(lathe([(0.55, 15.3), (0.55, 16.0), (0.85, 16.1), (0.85, 16.6), (0.95, 16.65), (0.35, 17.05), (0.12, 17.15), (0, 17.5)], 12).move(x, 0), "Steel__7F868A")
     head_house(m, b, 62.4, Y)
-    return m
+    return in_place(m, 180, (0, 0, -1.97))                      # the planks lie on the coping of the quay, not in one plane with it
 
 
 def oval(l, b, n=48):

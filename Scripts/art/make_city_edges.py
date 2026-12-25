@@ -131,6 +131,9 @@ def railing(m, path, mat=IRON, high=1.15, every=2.2, bars=0.0):
             m.add(joined([box((0.025, 0.025, high - 0.16), a + (b - a) * (i + 0.5) / k + (0, 0, high / 2 + 0.08)) for i in range(k)]), mat)
 
 
+BEHIND = 0.03                                                   # how far a wall keeps behind the stones that line its openings
+
+
 def hollow(a, d0, d1, grow=0.0, sill=None):
     """The space of an arch from depth d0 out to d1, to cut with or to fill."""
     p = a.outline(20, grow, sill)
@@ -303,9 +306,10 @@ def Anchorage():
     bays = [Arch(6.6 + 13.2 * i, 4.4, 14.4, 23.6, 1.1) for i in range(4)]
     portal = Arch(14.0, 7.0, 1.2, 17.6, 1.5)
     niche = Arch(4.3, 1.7, 15.0, 25.6, 0.8)
-    vault = wall[west].put(hollow(portal, -15.0, 1.5))
-    cuts = [wall[i].put(hollow(a, -2.0, 1.5, sill=a.sill - 0.3)) for i in long_ for a in bays]
-    cuts += [wall[i].put(hollow(niche, -1.3, 1.5, sill=niche.sill - 0.3)) for i in corner]
+    # Every opening is a little wider than the stones that line it, or the two would flicker through one another.
+    vault = wall[west].put(hollow(portal, -15.0, 1.5, BEHIND))
+    cuts = [wall[i].put(hollow(a, -2.0, 1.5, BEHIND, a.sill - 0.3)) for i in long_ for a in bays]
+    cuts += [wall[i].put(hollow(niche, -1.3, 1.5, BEHIND, niche.sill - 0.3)) for i in corner]
     # Between the towers a shelf on which the girders of the approach rested.
     core = carved(prism(K.offset(plan, -0.12), 36.4 + 6.5, at=-6.5), vault, slab(X0 - 2, SHELF, -13.6, 13.6, 34.3, 40), *cuts)
 
@@ -317,7 +321,7 @@ def Anchorage():
     m.add(slab(X1 - 0.5, 33.2, -17.9, 17.9, -6.5, 36.4), DARK, drift=False)
 
     # ---- the foot: rock-faced, with cut corner stones, a moulded top and a terrace
-    m.add(carved(prism(K.offset(foot, -0.15), TOP - 0.1 + 6.5, at=-6.5), vault), DARK, drift=False)
+    m.add(carved(prism(K.offset(foot, -0.15), TOP - 0.1 + 6.5, at=-6.5), wall[west].put(hollow(portal, -15.0 - BEHIND, 1.5, 2 * BEHIND, portal.sill - BEHIND))), DARK, drift=False)
     high, low = 1.5, -4.5
     boat = Arch(31.0, 2.6, -4.4, 0.0, 0.9)
     for i, s in enumerate(base):
@@ -397,7 +401,7 @@ def Anchorage():
             m.add(wall[i].put(stone([(a.u - 5.9, 13.75), (a.u + 5.9, 13.75), (a.u + 5.9, 14.4), (a.u - 5.9, 14.4)], -1.8, 0.45, 0.10)), STONE, drift=False)
             holes = [Arch(a.u + x, 0.72, 16.2, 19.0, 0.3) for x in (-2.3, 0.0, 2.3)] if k % 2 == i // 4 else [Arch(a.u + x, 1.05, 16.2, 19.6, 0.3) for x in (-1.9, 1.9)]
             eye = Arch(a.u, 1.0, 23.0, 23.9, 0.3)
-            fill = carved(hollow(a, -2.1, -1.1, 0.3), *[hollow(h, -1.75, 0.0) for h in holes + [eye]])
+            fill = carved(hollow(a, -2.1, -1.1, 0.3), *[hollow(h, -1.75, 0.0, 0.0, h.sill - BEHIND) for h in holes + [eye]])
             m.add(wall[i].put(fill), "BrickBrown" if (k + i) % 3 else "BrickRed", drift=False)
             for h in holes + [eye]:
                 window(m, wall[i], h, -1.62, number)
@@ -460,7 +464,7 @@ def Anchorage():
         t = 2 * math.pi * i / 26
         for r, tip in ((0.70, 0.5), (0.86, -0.5)):
             leaf = loft([[(x * w, y * w, z) for x, y in ((-0.11, -0.05), (0.11, -0.05), (0.07, 0.06), (-0.07, 0.06))] for z, w in ((-0.17, 0.4), (0.0, 1.0), (0.19, 0.25))])
-            wreath.append(leaf.put(rot(0, 90 - math.degrees(t) - 90 * 0 + 40 * tip, 0), (14 + r * math.cos(t), -0.42, 28.65 + r * math.sin(t))))
+            wreath.append(leaf.put(rot(0, 90 - math.degrees(t) + 40 * tip, 0), (14 + r * math.cos(t), -0.42, 28.65 + r * math.sin(t))))
     m.add(s.put(joined(wreath)), STONE, drift=False)
     for k in (-1, 1):                                            # and what may have been two ropes, before the rain
         t = np.linspace(0, 1, 12)
@@ -540,7 +544,7 @@ def Anchorage():
     def lengthwise(section, x0, x1, slot, **more):
         """A strip along the road: its outline (y, height over the road)."""
         m.add(outward(loft([[(x, y, level(x) + h) for y, h in section] for x in (x0, x1)])), slot, **more)
-    lengthwise([(-14.35, -1.4), (14.35, -1.4), (14.35, -0.12), (-14.35, -0.12)], SHELF + 0.05, -11.02, DARK)
+    lengthwise([(-14.35, -1.4), (14.35, -1.4), (14.35, -0.12), (-14.35, -0.12)], SHELF + 0.05, -11.05, DARK)
     lengthwise([(-12.1, -0.3), (12.1, -0.3), (12.1, 0.0), (-12.1, 0.0)], -27.0, -11.02, "Asphalt", drift=False)
     for k in (-1, 1):
         lengthwise([(k * 10.8, -0.4), (k * 14.4, -0.4), (k * 14.4, 0.32), (k * 10.9, 0.32), (k * 10.8, 0.24)], -27.2, -11.02, PAVING)
@@ -555,7 +559,7 @@ def Anchorage():
         hole = Arch(3.9, 1.35, 37.1, 40.2, 0.6)
         body = K.rect(7.8, 7.8, *c)
         ss = sides(body)
-        m.add(carved(prism(K.offset(body, -0.12), 8.6, at=34.4), *[t.put(hollow(hole, -1.5, 1.0, sill=hole.sill - 0.2)) for t in ss]), DARK, drift=False)
+        m.add(carved(prism(K.offset(body, -0.12), 8.6, at=34.4), *[t.put(hollow(hole, -1.5, 1.0, BEHIND, hole.sill - 0.2)) for t in ss]), DARK, drift=False)
         for k, t in enumerate(ss):
             far = lambda j, q: 1.35 if (j + q) % 2 else 0.8
             gaps = [hole.gap, lambda za, zb, k=k: (-1, far(int(round((za - 35.4) / 0.8)), k % 2)), lambda za, zb, k=k: (7.8 - far(int(round((za - 35.4) / 0.8)), 1 - k % 2), 9)]
@@ -818,7 +822,7 @@ def StreetEnd_2():
     """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
     m = Model("SM_StreetEnd_2", 82)
     rng = m.rng
-    heap = mound(7, [(-22.4, 6.4), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 6.2), (22.4, 8.6)], [(-22.4, -3), (-8, -5), (4, -4.5), (12, -5), (22.4, -3)])
+    heap = mound(7, [(-22.4, 6.4), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (22.4, 8.6)], [(-22.4, -3), (-8, -5), (4, -4.5), (12, -5), (22.4, -3)])
     heap.piece().add(m, 60)
     litter(m, heap, 3800, {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
                            DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}, x=(-9, 14))
@@ -831,10 +835,13 @@ def StreetEnd_2():
         return q + noise3(p, 0.21, 3) * (0.25 + 0.055 * z)[:, None]
     steel_frame(m, [-9.5, -4.5, 0.5], [-7.0, -1.5, 4.0, 9.5, 15.0], [-0.4, 4.0, 8.2, 12.4, 16.4], folded, "PaintedMetal__6E2C22")
     lift_shaft(m, rot(5, -7, -9), np.array([-9.6, -1.2, 1.4]))
+    # Two of the floors stand on edge behind the frame: without them one would see the street go on.
+    floor(m, 13.0, 10.6, rot(5, -73, 4), (-9.4, 6.6, 7.9), 0.34, slot="Concrete", every=0.4, long=(0.5, 2.2), ribs=4)
+    floor(m, 8.5, 6.8, rot(-9, -61, -11), (-7.2, 11.6, 6.4), 0.34, slot="Concrete__8E8F8D", every=0.4, long=(0.5, 2.2), ribs=3)
     # A corner of its concrete front, and the glass of another side that came down in one piece.
     a = broken_off("Slab_A_Top", (-31.6, -18.6, 60), (-14, -6.6, 75), 5, [((-14, -14, 74), (5, 6, 5))])
     set_down(m, a, rot(-11, -21, 0) @ rot(0, 0, 100), (-2.5, -13.2, 0.8), heap)
-    b = broken_off("Glass_A_Top", (4.5, -24.2, 120), (22.5, -13, 137), 9, [((5, -23, 124), (5, 4, 6)), ((14, -23, 134), (3, 3, 3))])
+    b = broken_off("Glass_A_Top", (4.5, -24.2, 120), (22.5, -13, 137), 9, [((5, -23, 124), (5, 4, 6)), ((22, -23, 136), (5, 5, 4))])
     set_down(m, b, rot(-8, -57, -12) @ rot(0, 0, 90), (6.0, 10.2, 0.4), heap)
     spikes(m, heap, ((5.5, -5.0, 30, 30, 9, 0.6, 0.5), (4, 1.5, -20, 22, 8, 0.5, -0.5), (-3, -3.5, 75, 58, 11, 0.7, 0.5), (3.5, -16.5, -30, 38, 7.5, 0.5, 0.6), (1.5, 18.0, 40, 50, 9, 0.6, -0.6)))
     truck = source("Truck").recolour({**CAR, "PaintedMetal__D9D4C6": "PaintedMetal__D9D5C6", "PaintedMetal__3B6B7A": "PaintedMetal__274B73"})
@@ -969,7 +976,7 @@ def post(m, x, y, top, r=0.2, lean=(0.0, 0.0), sound=False, dung=False, deep=4.0
             return ROT
         return CRUST if c[2] < tide[i] else DUNG if dung and c[2] > white else OLD
     R, foot = rot(*lean, 0), np.array([x, y, -deep])
-    m.add(loft(rings, uv=True).move(0, 0, deep).put(R, foot).move(0, 0, 0), lambda c, normal: coat(R.T @ (c - foot) - (0, 0, deep), normal), angle=50)
+    m.add(loft(rings, uv=True).move(0, 0, deep).put(R, foot), lambda c, normal: coat(R.T @ (c - foot) - (0, 0, deep), normal), angle=50)
     return R @ (0, 0, top + deep) + foot
 
 
@@ -1075,10 +1082,11 @@ def flag(m, at, turn=0.0, long=2.6, high=1.4):
     m.add(loft([ring - (0, 0, high * q / 3) for q in range(4)]).put(rot(0, 0, turn), at), "PaintedMetal__7E2F26", angle=60)
 
 
-def shed_side(m, side, first, bay, n, number, shut=0.7):
-    """One wall of the shed with n bays: cargo doors below, a gallery in front of tall windows above, and the columns that carry it and the roof."""
+def shed_side(m, side, first, bay, n, number, shut=0.7, inner=0.0):
+    """One wall of the shed with n bays: cargo doors below, a gallery in front of tall windows above, and the columns that carry it and the roof.
+    inner: how far this gallery keeps inside the next one, so that their floors don't lie in one plane where they cross."""
     rng, L = m.rng, side.long
-    G, E = 7.2, 11.55                                           # floor of the gallery, eaves
+    G, E, D = 7.2 - inner, 11.55 - inner, 2.45 - inner          # floor of the gallery, eaves, how far the gallery stands out
     skin = lambda u0, u1, z0, z1, d=0.0: slab(u0, u1, -d, 0.34, z0, z1)
     cuts = [first + bay * i for i in range(n + 1)]
     walls = [skin(-0.02, cuts[0] + 0.9, 2.0, E), skin(cuts[-1] - 0.9, L + 0.02, 2.0, E)] + [skin(u - 0.9, u + 0.9, 2.0, E) for u in cuts[1:-1]]
@@ -1099,16 +1107,19 @@ def shed_side(m, side, first, bay, n, number, shut=0.7):
             if open_ and k:
                 x0 -= half * rng.uniform(0.75, 1.0)
             x1 = x0 + half + 0.04
-            doors.append(slab(x0, x1, -d - 0.03, -d + 0.03, 2.04, 5.72))
-            iron += [slab(x0, x1, -d - 0.07, -d, z, z + 0.16) for z in (2.04, 3.80, 5.54)] + [slab(x, x + 0.16, -d - 0.07, -d, 2.04, 5.70) for x in (x0, x1 - 0.16)]
+            doors.append(slab(x0 + 0.01, x1 - 0.01, -d - 0.03, -d + 0.03, 2.05, 5.71))
+            iron += [slab(x0, x1, -d - 0.07, -d, z, z + 0.16) for z in (2.04, 3.80, 5.54)] + [slab(x, x + 0.16, -d - 0.06, -d, 2.04, 5.70) for x in (x0, x1 - 0.16)]
             iron.append(beam((x0 + 0.1, -d - 0.035, 2.15), (x1 - 0.1, -d - 0.035, 3.85), 0.06, 0.14, up=(0, 1, 0)))
         if open_:                                                # a lit hall, and what waits in it
             m.add(side.put(slab(a - 0.6, b + 0.6, 2.35, 2.40, 2.0, 6.9)), HALL)
+            m.add(side.put(joined([slab(q - 0.1, q + 0.1, 2.05, 2.34, 2.0, 6.9) for q in np.arange(a - 0.3, b + 0.6, 1.3)] + [slab(a - 0.6, b + 0.6, 2.15, 2.34, z, z + 0.22) for z in (3.2, 4.9)])), "Wood")
             m.add(side.put(ball(0.16, 8, 5).move(c, 1.3, 5.3)), WARM, angle=80)
             m.add(side.put(rod((c, 1.3, 5.3), (c, 1.3, 7.1), 0.03, 4)), IRON)
             for _ in range(rng.integers(3, 7)):
-                w = rng.uniform(0.7, 1.4, 3)
-                m.add(side.put(box(w, (0, 0, 0), 0.02).put(rot(0, 0, rng.uniform(-14, 14)), (rng.uniform(a, b), rng.uniform(0.9, 1.6), 2.0 + w[2] / 2))), "Wood" if rng.random() < 0.6 else "Wood__7D7568")
+                w, x, z = rng.uniform(0.7, 1.4, 3), rng.uniform(a, b), 2.0
+                for _ in range(rng.integers(1, 3)):
+                    m.add(side.put(box(w, (0, 0, 0), 0.02).put(rot(0, 0, rng.uniform(-14, 14)), (x, rng.uniform(0.9, 1.5), z + w[2] / 2))), "Wood" if rng.random() < 0.6 else "Wood__7D7568")
+                    z, w = z + w[2], 0.8 * w
         if rng.random() < 0.45:                                  # freight on the apron
             x, k = rng.uniform(a, b), rng.integers(1, 4)
             for j in range(k):
@@ -1119,7 +1130,6 @@ def shed_side(m, side, first, bay, n, number, shut=0.7):
     m.add(side.put(joined(doors)), "PaintedMetal__2F4438")
     m.add(side.put(joined(iron)), IRONGREEN)
     # The gallery with its columns, braces and railing.
-    D = 2.45
     m.add(side.put(slab(-D - 0.2, L + D + 0.2, -D - 0.2, 0.1, G - 0.05, G + 0.16)), lambda q, k: "Wood" if abs(k[2]) > 0.7 else CREAM)
     m.add(side.put(joined([slab(-D - 0.12, L + D + 0.12, -D - 0.12, -D + 0.12, G - 0.45, G - 0.04), slab(-D - 0.12, L + D + 0.12, -D - 0.10, -D + 0.10, E - 0.42, E + 0.02)])), IRONGREEN)
     posts = [-D] + cuts + [L + D]
@@ -1146,7 +1156,7 @@ def shed_side(m, side, first, bay, n, number, shut=0.7):
 
 def pier_deck(m, X0, X1, Y):
     """Piles, the deck on them, and the timbers against which the ships lie."""
-    m.add(slab(X0 + 1.6, X1, -Y + 1.7, Y - 1.7, -4.0, 1.2), ROT)
+    m.add(slab(X0 + 1.6, X1 - 0.2, -Y + 1.7, Y - 1.7, -4.0, 1.2), ROT)
     m.add(slab(X0, X1, -Y, Y, 1.0, 2.0, 0.05), lambda q, n: "Wood__7D7568" if n[2] > 0.7 else PAVING)
     rim = [(X1, -Y), (X0, -Y), (X0, Y), (X1, Y)]
     for a, b in zip(rim, rim[1:]):
@@ -1187,8 +1197,9 @@ def head_house(m, x0, x1, Y):
     tall = Arch(T / 2, 1.35, 7.7, 9.9, 0.35)
     low = Arch(T / 2, 1.35, 2.0, 5.0, 0.35)
     flank = [Arch(u, 1.1, z, s, 0.3) for u in (2.6, 6.2, 9.8) for z, s in ((3.2, 5.0), (8.0, 9.7))]
-    cuts = [front.put(hollow(gate, -3.0, 1.0, sill=1.5))] + [front.put(hollow(a, -0.45, 1.0)) for a in slits + doors]
-    cuts += [t.put(hollow(a, -0.45, 1.0)) for t in (left, right) for a in (tall, low)] + [t.put(hollow(a, -0.45, 1.0)) for t in (south, north) for a in flank]
+    cut = lambda a: hollow(a, -0.45, 1.0, BEHIND, a.sill - BEHIND)
+    cuts = [front.put(hollow(gate, -3.0, 1.0, BEHIND, 1.5))] + [front.put(cut(a)) for a in slits + doors]
+    cuts += [t.put(cut(a)) for t in (left, right) for a in (tall, low)] + [t.put(cut(a)) for t in (south, north) for a in flank]
     m.add(carved(prism(plan, 11.0, at=1.95), *cuts), PLASTER, drift=False)
     number = 400
     for t, arches in ((front, slits + doors), (left, (tall, low)), (right, (tall, low)), (south, flank), (north, flank)):
@@ -1283,14 +1294,14 @@ def PierShed():
     m.add(slab(a + 0.3, b + 0.5, -W + 0.3, W - 0.3, 6.9, 11.6), "Inside")
     shed_side(m, ss[0], 0.0, 7.0, 16, 0)
     shed_side(m, ss[2], 0.0, 7.0, 16, 100)
-    shed_side(m, ss[3], 1.1, 7.0, 3, 200, 1.0)
+    shed_side(m, ss[3], 1.1, 7.0, 3, 200, 1.0, 0.015)
     # The roof, its seams, the lantern of windows along the ridge, and the ventilators on it.
     e, r = W + 3.1, 4.1
     roof = [(-e, 11.52), (e, 11.52), (e, 11.72), (r, 13.4), (-r, 13.4), (-e, 11.72)]
     m.add(prism(roof, b + 0.4 - (a - 3.1), "x", a - 3.1), lambda q, n: "Wood" if n[2] < -0.7 else "Corrugated__7C7B78" if n[2] > 0.5 else CREAM)
     seams = [beam((x, k * e, 11.74), (x, k * r, 13.42), 0.09, 0.10) for x in np.arange(a - 2.6, b + 0.2, 1.75) for k in (-1, 1)]
     m.add(joined(seams), "Corrugated__7C7B78")
-    m.add(slab(a + 1.0, b + 0.4, -r + 0.35, r - 0.35, 13.2, 14.75), SHEET)
+    m.add(slab(a + 1.0, b + 0.3, -r + 0.35, r - 0.35, 13.2, 14.75), SHEET)
     m.add(prism([(-r - 0.35, 14.7), (r + 0.35, 14.7), (r + 0.35, 14.85), (0, 15.6), (-r - 0.35, 14.85)], b + 0.4 - a, "x", a), lambda q, n: "Corrugated__7C7B78" if n[2] > 0.5 else CREAM)
     for k, t in enumerate((sides(np.array([(a + 1.0, -r + 0.35), (b, -r + 0.35), (b, r - 0.35), (a + 1.0, r - 0.35)]))[q] for q in (0, 2, 3))):
         for i in range(int(t.long / 3.5)):
@@ -1349,6 +1360,25 @@ def rail(m, line, z, step, slot, high=1.05, closed=True):
     m.add(joined([beam(a + (0, 0, z + h), b + (0, 0, z + h), 0.05, 0.05) for a, b in pairs for h in (high, 0.7 * high, 0.38 * high)]), slot)
 
 
+def passenger(rng, crowd, R, at, coat):
+    """Somebody on deck. Two of three have both hands on the rail in front of them (-y), the others stand about behind.
+    crowd: shells by material."""
+    near = rng.random() < 0.67
+    turn = rot(0, 0, rng.uniform(-20, 20) if near else rng.uniform(-180, 180))
+    at = at + R @ (rng.uniform(-0.2, 0.2), 0 if near else rng.uniform(0.35, 0.8), 0)
+    ring = lambda w, d, z: [(w * math.cos(t), d * math.sin(t), z) for t in np.arange(6) * math.pi / 3]
+    skin = ("Limestone__C9B394", "Wood__B58A5E", "PaintedMetal__4A4038")[rng.integers(3)]
+    parts = [(coat, loft([ring(0.17, 0.13, 0.60), ring(0.17, 0.12, 0.98), ring(0.24, 0.13, 1.36), ring(0.20, 0.11, 1.48), ring(0.07, 0.07, 1.55)])),
+             (skin, ball(0.12, 6, 4).move(0, -0.03, 1.66))]
+    hand = (0.22, -0.40, 1.03) if near else (0.27, -0.07, 0.82)
+    for k in (-1, 1):
+        parts.append((IRON, rod((0.09 * k, 0, 0), (0.09 * k, 0, 0.7), 0.085, 4)))
+        parts.append((coat, tube([(0.25 * k, 0, 1.38), (0.31 * k, -0.04, 1.10), (hand[0] * k, *hand[1:])], 0.06, 4)))
+    size = rng.uniform(0.9, 1.05)
+    for slot, s in parts:
+        crowd.setdefault(slot, []).append(s.put(R @ turn * size, at))
+
+
 @edge((85, 20, 23), (20000, 80000))
 def Ferry():
     """A double-ended passenger ferry, alike at both ends: green hull, cream decks with lit windows, an ochre funnel. Long side along X."""
@@ -1362,14 +1392,18 @@ def Ferry():
     # The deck house of the main deck, open at both ends where the passengers walk on.
     E = 33.5
     low = np.clip(oval(36.5, 9.2), -E, E)
-    m.add(prism(low, 4.0, at=1.95), lambda q, n: CREAM_ if q[2] > 3.05 else GREENHULL, angle=40)
+    ways = [(k, y) for k in (-1, 1) for y in (-3.3, 0.0, 3.3)]
+    halls = [slab(*sorted((k * (E - 5), k * (E + 1))), y - 1.35, y + 1.35, 1.0, 5.0) for k, y in ways]
+    m.add(carved(prism(low, 4.0, at=1.95), *halls), lambda q, n: CREAM_ if q[2] > 3.05 or abs(q[0]) < E - 0.01 and abs(q[1]) < 6 else GREENHULL, angle=40)
     m.add(prism(np.clip(oval(36.6, 9.3), -E - 0.1, E + 0.1), 0.14, at=3.0), TRIM)
     lit_row(m, low, 1.95, 3.45, 4.95, 1.15, TRIM, lambda p: abs(p[0]) > E - 0.6)
-    for k in (-1, 1):
-        for y in (-3.3, 0.0, 3.3):                               # the way in: three lit openings with a lattice gate drawn across half of each
-            m.add(slab(*sorted((k * (E - 1), k * (E + 0.04))), y - 1.35, y + 1.35, 2.0, 5.0), HALL)
-            m.add(joined([slab(*sorted((k * (E - 1), k * (E + 0.16))), y + a, y + a + 0.16, 1.98, 5.16) for a in (-1.5, 1.34)] + [slab(*sorted((k * (E - 1), k * (E + 0.16))), y - 1.5, y + 1.5, 5.0, 5.18)]), TRIM)
-            m.add(joined([beam((k * (E + f), y - 1.3 + 0.32 * (i + c), 2.0), (k * (E + f), y - 1.3 + 0.32 * (i + 1.4 - c), 3.4), 0.04, 0.05) for i in range(6) for f, c in ((0.08, 0), (0.10, 1.4))]), IRON)
+    for k, y in ways:                                            # the ways in: a lobby with lit doors at its end, and a lattice gate drawn across half of it
+        m.add(joined([slab(*sorted((k * (E - 1), k * (E + 0.16))), y + a, y + a + 0.16, 1.98, 5.16) for a in (-1.5, 1.34)] + [slab(*sorted((k * (E - 1), k * (E + 0.17))), y - 1.51, y + 1.51, 4.98, 5.18)]), TRIM)
+        m.add(joined([beam((k * (E + f), y - 1.3 + 0.32 * (i + c), 2.0), (k * (E + f), y - 1.3 + 0.32 * (i + 1.4 - c), 3.4), 0.04, 0.05) for i in range(6) for f, c in ((0.08, 0), (0.10, 1.4))]), IRON)
+        t = Side((k * (E - 5), y - 1.35 * k), (k * (E - 5), y + 1.35 * k))
+        m.add(t.put(joined([slab(0.12 + 1.24 * i, 1.34 + 1.24 * i, -0.08, 0.1, 1.98, 4.4) for i in (0, 1)])), GREENHULL)
+        m.add(t.put(joined([slab(0.34 + 1.24 * i, 1.12 + 1.24 * i, -0.10, 0.1, 2.95, 4.2) for i in (0, 1)] + [slab(0.12, 2.58, -0.06, 0.1, 4.52, 4.88)])), "Light__C99A62")
+        m.add(ball(0.16, 8, 5).move(k * (E - 2), y, 4.92), WARM, angle=80)
     # Upper deck: a promenade round a second house, and the roof over both.
     m.add(prism(oval(41.0, 9.9), 0.32, at=5.92), lambda q, n: DECK if n[2] > 0.8 else TRIM, angle=40)
     m.add(prism(oval(41.08, 9.98), 0.14, at=6.0), GREENHULL)
@@ -1392,21 +1426,24 @@ def Ferry():
         house = np.array([(25.6, -2.5), (29.6, -2.5), (31.0, -1.5), (31.5, 0), (31.0, 1.5), (29.6, 2.5), (25.6, 2.5)])
         m.add(here(prism(house, 3.0, at=9.4)), lambda q, n: CREAM_ if q[2] > 10.4 or abs(n[2]) > 0.5 else GREENHULL)
         m.add(here(prism(K.offset(house, 0.05), 0.12, at=10.42)), TRIM)
-        for a, b in zip(house, house[1:]):
-            t = Side(a, b)
+        for j, (a, b) in enumerate(zip(house, house[1:])):
+            t = Side(k * a, k * b)
             n = max(1, int(round(t.long / 1.4)))
             for i in range(n):
                 u0, u1 = t.long * i / n + 0.12, t.long * (i + 1) / n - 0.12
-                m.add(here(t.put(slab(u0, u1, -0.05, 0.2, 10.8, 11.95))), HALL)
-                m.add(here(t.put(slab(u0 - 0.1, u1 + 0.1, -0.03, 0.2, 10.72, 12.03))), TRIM)
+                pane(m, t, u0, u1, 10.8, 11.95, 0.05, 700 + 40 * (k > 0) + 4 * j + i)
+                m.add(t.put(slab(u0 - 0.1, u1 + 0.1, -0.03, 0.2, 10.72, 12.03)), TRIM)
         m.add(here(prism(K.offset(house, 0.55), 0.16, at=12.35)), GREENHULL)
         m.add(here(prism(K.offset(house, 0.35), 0.14, at=12.48)), TRIM)
         m.add(here(prism(K.offset(house, -0.9), 0.3, at=12.58)), "RoofTar")
         m.add(here(slab(17.4, 25.7, -2.2, 2.2, 9.4, 11.7)), CREAM_)
         m.add(here(slab(17.2, 25.7, -2.45, 2.45, 11.65, 11.85)), lambda q, n: "RoofTar" if n[2] > 0.8 else TRIM)
         for sy in (-1, 1):
-            for x in (18.7, 20.7, 22.7, 24.5):
-                m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), "Light__C99A62" if m.rng.random() < 0.6 else HALL)
+            for i, x in enumerate((18.7, 20.7, 22.7, 24.5)):
+                if m.rng.random() < 0.5:
+                    m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), "Light__C99A62")
+                else:
+                    pane(m, Side((k * x, k * sy * 2.2), (k * (x - sy), k * sy * 2.2)), -0.42, 0.42, 10.3, 11.2, 0.05, 800 + 20 * (k > 0) + 10 * (sy > 0) + i)
             m.add(here(box((0.34, 0.5, 0.42), (28.6, sy * 2.72, 12.1))), IRON)
             m.add(here(ball(0.17, 8, 5).move(28.75, sy * 2.95, 12.1)), RED if sy * k > 0 else "Light__2EE57A", angle=80)
         m.add(here(cyl(0.22, 0.5, 10).put(rot(0, 90, 0), (30.2, 0, 13.35))), IRON)      # the searchlight
@@ -1445,16 +1482,14 @@ def Ferry():
     for sy in (-1, 1):                                           # the name on both sides
         m.add(slab(-6.4, 6.4, *sorted((sy * 9.70, sy * 9.80)), 6.25, 7.45), GREENHULL)
         m.add(text("SANDPIPER", 0.86, 0.06, (0, sy * 9.85, 6.84), rot(0, 0, 0 if sy < 0 else 180)), CREAM_, angle=20)
-    coats = ("PaintedMetal__1B1C1E", "PaintedMetal__274B73", "PaintedMetal__7E2F26", "Wood__B9A67E", "Steel__3A3632", TRIM)
-    crowd = {c: [] for c in coats}
-    for line, z, n in ((oval(40.1, 9.2), 6.2, 170), (oval(37.6, 8.8), 9.42, 60)):     # people at the rails, looking back at the city
+    coats = (IRON, "PaintedMetal__1B1C1E", "PaintedMetal__274B73", "Steel__3A3632", GREENHULL, DECK, "Wood__B9A67E", "PaintedMetal__7E2F26", TRIM)
+    crowd = {}
+    for line, z, n in ((oval(40.12, 9.2), 6.24, 170), (oval(37.72, 8.88), 9.46, 60)):    # people at the rails, looking back at the city
         for R, at in walk(line, 0.8):
             if m.rng.random() < n / 230 * (0.75 if abs(at[0]) > 30 else 0.45):
-                h = m.rng.uniform(0.88, 1.06)
-                at = at + R @ (m.rng.uniform(-0.25, 0.25), m.rng.uniform(0, 0.35), 0)
-                crowd[coats[m.rng.integers(len(coats))]].append(lathe([(0.17, 0), (0.24, 0.55 * h), (0.19, 1.0 * h), (0.24, 1.36 * h), (0.07, 1.5 * h), (0.11, 1.6 * h), (0.10, 1.72 * h), (0, 1.76 * h)], 6).move(at[0], at[1], z))
-    for c, s in crowd.items():
-        m.add(joined(s), c)
+                passenger(m.rng, crowd, R, at + (0, 0, z), coats[m.rng.integers(len(coats))])
+    for slot, shells in crowd.items():
+        m.add(joined(shells), slot, angle=60)
     return m
 
 

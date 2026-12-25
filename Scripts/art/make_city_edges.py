@@ -695,7 +695,7 @@ def spikes(m, heap, rows, slot="Rust"):
         m.add(girder(p, 0.55 * h, h, rng.uniform(-0.4, 0.4) + rng.uniform(-1.4, 1.4) * k, torn=(0.1, 0.6), rng=rng), slot, angle=40)
 
 
-@edge((33, 46, 16.5), (120000, 300000))
+@edge((33.5, 45, 16.7), (120000, 300000))
 def StreetEnd_1():
     """A brick house has come down across the avenue: two corners of it lean over the floors that fell between them."""
     m = Model("SM_StreetEnd_1", 81)
@@ -813,12 +813,12 @@ def lift_shaft(m, R, at, w=7.8, d=5.4, high=15.5, storey=3.6):
         floor(m, out[0] + 1.0, w + out[1] + out[2], R @ lean, R @ ((d + out[0]) / 2 - 0.3, (out[2] - out[1]) / 2, z) + at, 0.28, slot="Concrete__8E8F8D", every=0.42, long=(0.3, 1.5))
 
 
-@edge((30, 46, 17), (120000, 300000))
+@edge((32.5, 46.5, 19), (120000, 300000))
 def StreetEnd_2():
     """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
     m = Model("SM_StreetEnd_2", 82)
     rng = m.rng
-    heap = mound(7, [(-22.4, 6.4), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 5.6), (22.4, 7.0)], [(-22.4, -3), (-8, -5), (4, -4.5), (12, -5), (22.4, -3)])
+    heap = mound(7, [(-22.4, 6.4), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 6.2), (22.4, 8.6)], [(-22.4, -3), (-8, -5), (4, -4.5), (12, -5), (22.4, -3)])
     heap.piece().add(m, 60)
     litter(m, heap, 3800, {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
                            DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}, x=(-9, 14))
@@ -905,12 +905,12 @@ def copper_crown(rng):
     return p
 
 
-@edge((30, 46, 17), (120000, 300000))
+@edge((34.5, 46.5, 18), (100000, 300000))
 def StreetEnd_3():
     """The copper crown of a skyscraper lies across the avenue. Some of its great windows still burn."""
     m = Model("SM_StreetEnd_3", 83)
     rng = m.rng
-    heap = mound(11, [(-22.4, 7.6), (-15, 7.0), (-6, 5.6), (3, 4.2), (10, 3.6), (17, 4.4), (22.4, 5.6)], [(-22.4, -4), (-6, -3), (8, 0), (22.4, 2)], front=12.0)
+    heap = mound(11, [(-22.4, 7.6), (-15, 7.0), (-6, 5.6), (3, 4.8), (10, 6.0), (17, 8.4), (22.4, 9.6)], [(-22.4, -4), (-6, -3), (8, -4), (17, -6), (22.4, -6)], front=12.0)
     heap.piece().add(m, 60)
     litter(m, heap, 4000, {"BrickBrown": (5, 1.2, 0.8, 0.6), "Limestone__B9B4AC": (3, 1.5, 0.9, 0.7), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "PaintedMetal__8FA99C": (1.2, 2.2, 1.3, 0.10),
                            "Rust": (1.0, 4.5, 0.14, 0.14), "Inside": (1.5, 1.6, 1.2, 0.25)}, x=(-10, 14))
@@ -929,7 +929,7 @@ def StreetEnd_3():
 
 # ================================================================================================ the river in the west
 # Origin at the water line, long side along X. What stands in the river reaches 4 m below it.
-OLD, ROT, CRUST, DUNG = "Wood__6E675C", "Wood__4A443A", "Bark__5C6650", "Limestone__E3DACA"
+OLD, ROT, CRUST, DUNG = "Wood__6E675C", "Wood__4A443A", "Dirt__8E9C80", "Limestone__E3DACA"
 
 
 def timber(m, a, b, w, h, slot=OLD, sag=0.04, torn=0.25, roll=0.0):
@@ -1027,7 +1027,7 @@ def pile_field(m, long, wide, rows, lines, whole, tops, lean, bents, slipped, pa
             x += w + 0.03
 
 
-@edge((60, 14, 7.5), (15000, 40000))
+@edge((60, 14, 7.8), (15000, 40000))
 def Pilings():
     """What is left of a long pier: rows of old piles, a few of them still tied by their beams, and the last planks at the city end (+X)."""
     m = Model("SM_Pilings", 91)
@@ -1036,7 +1036,7 @@ def Pilings():
     return m
 
 
-@edge((30, 12, 7), (6000, 30000))
+@edge((31, 12.5, 7.4), (6000, 30000))
 def Pilings_2():
     """A shorter field, nearer to its end: few rows are still tied, and most of the piles have lost their heads."""
     m = Model("SM_Pilings_2", 92)
@@ -1349,7 +1349,7 @@ def rail(m, line, z, step, slot, high=1.05, closed=True):
     m.add(joined([beam(a + (0, 0, z + h), b + (0, 0, z + h), 0.05, 0.05) for a, b in pairs for h in (high, 0.7 * high, 0.38 * high)]), slot)
 
 
-@edge((85, 20.5, 25), (20000, 80000))
+@edge((85, 20, 23), (20000, 80000))
 def Ferry():
     """A double-ended passenger ferry, alike at both ends: green hull, cream decks with lit windows, an ochre funnel. Long side along X."""
     m = Model("SM_Ferry", 94)

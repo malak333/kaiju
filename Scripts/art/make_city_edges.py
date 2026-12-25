@@ -604,6 +604,7 @@ def Anchorage():
 CAR = {"PaintedMetal__1B1C1E": IRON, "Steel__E9D27A": "Steel", "Light__FFE6BC": "Steel", "Light__FF9A2E": "Steel", "Light__C81E12": "PaintedMetal__7E2F26", "Light__FFF0C8": "Steel"}
 AMBER = "Light__FF7A2A"
 DARKGLASS = "Steel__15181C"                                     # no light burns in a fallen house
+QUAY = 25.0                                                     # along the shore the quay ends this far from the middle of the avenue
 
 
 def source(name):
@@ -611,8 +612,9 @@ def source(name):
     return finished(os.path.join(OUT, "SM_%s.fbx" % name))
 
 
-def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6):
-    """Rubble from house to house. crest: (y, height) along it, from end to end; line: (y, x) where the crest runs. deep: how far down it reaches."""
+def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6, river=0):
+    """Rubble from house to house. crest: (y, height) along it, from end to end; line: (y, x) where the crest runs. deep: how far down it reaches.
+    river: at this end there is no house, and it has slid down over the quay into the water."""
     (cy, cz), (ly, lx) = np.array(crest, float).T, np.array(line, float).T
 
     def height(X, Y):
@@ -622,22 +624,27 @@ def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6):
         toe = np.where(X > ridge, front + 2.4 * n(0.16, 1), back + 1.6 * n(0.16, 2))
         f = 1 - np.clip((X - ridge) / (toe - ridge), 0, 1.3) ** 1.2
         z = np.where(f > 0, top * (1 + 0.20 * n(0.2, 3)), 12.0) * f + np.clip(3 * f, 0, 1) * (0.9 * n(0.3, 4) + 0.55 * n(0.75, 5) + 0.3 * n(1.7, 6))
-        end = np.clip(np.minimum(Y - cy[0], cy[-1] - Y) / 2.6, 0, 1)
-        return z * end * (2 - end) - (deep - 0.1) * (1 - end)
+        for way, far in ((-1, Y - cy[0]), (1, cy[-1] - Y)):
+            end = np.clip(far / (9.0 if way == river else 2.6), 0, 1)
+            z = z * (end if way == river else end * (2 - end)) - (deep - 0.1) * (1 - end)
+        return z
     return Mound(height, back - 2.5, front + 3.0, cy[0], cy[-1], floor=-deep)
 
 
-def chunks(m, heap, n, kinds, slots=None):
-    """The larger pieces that make_city_low.py has made for the game, SM_Chunk_1 to 10, on the slopes of a mound where nothing else lies yet."""
+def chunks(m, heap, n, kinds, slots=None, river=0):
+    """The larger pieces that make_city_low.py has made for the game, SM_Chunk_1 to 10, on the slopes of a mound where nothing else lies yet.
+    river: only at this end of it, down to the water."""
     rng, top, done = np.random.default_rng(n), seen_from_above(m), []
+    low, steep = (-2.3, 0.55) if river else (0.3, 0.75)
     for _ in range(200 * n):
-        x, y = rng.uniform(heap.x[0], heap.x[-1]), rng.uniform(heap.y[0], heap.y[-1])
+        x, y = rng.uniform(heap.x[0], heap.x[-1]), river * rng.uniform(QUAY, 33) if river else rng.uniform(heap.y[0], heap.y[-1])
         px, py = x + np.array([0, 1.4, -1.4, 0, 0]), y + np.array([0, 0, 0, 1.4, -1.4])
         z, up = heap.at(px, py), heap.normal(np.array([x]), np.array([y]))
-        if z.min() < 0.3 or up[0][2] < 0.75 or (top(px, py) > z + 0.4).any() or any(math.hypot(x - a, y - b) < 2.9 for a, b in done):
+        balances = z[1:].mean() < z[0] - 0.4                     # on a peak
+        if z.min() < low or up[0][2] < steep or balances or (top(px, py) > z + 0.4).any() or any(math.hypot(x - a, y - b) < 2.9 for a, b in done):
             continue
         k = kinds[len(done) % len(kinds)]
-        lie = rot(90 if k == 3 else 0, 0, 0)                     # the column stands upright in its file
+        lie = rot({3: 90, 9: 68}.get(k, 0), 0, 0)                # in their files the column stands, and a floor on its stump: these have fallen over
         p = source("Chunk_%d" % k).recolour(slots or {}).put(onto(up)[0] @ rot(*rng.uniform(-16, 16, 2), rng.uniform(0, 360)) @ lie)
         p.put(None, (x, y, z[0] + 0.18 * np.ptp(p.v @ up[0]))).add(m, 30)
         done.append((x, y))
@@ -647,27 +654,30 @@ def chunks(m, heap, n, kinds, slots=None):
 
 def litter(m, heap, kinds, river=0):
     """Rubble falls from above and stays where it finds a hold: on the mound, on floors and fronts that lie flat enough, and a little of it on
-    the street. kinds: (slot, shape, pieces per square metre, smallest and largest length). river: at this end it lies far below the street too."""
+    the street. kinds: (slot, shape, pieces per square metre, smallest and largest length). river: at this end it lies thick down to the water."""
     rng, top = np.random.default_rng(len(kinds)), seen_from_above(m)          # dice of its own: a change here leaves the rest of the wreck alone
-    toe, back = (np.array([f(np.where(row > 0, heap.x, -99 * way)) for row in heap.z.T]) for f, way in ((np.max, 1), (np.min, -1)))
+    foot = np.where(heap.y * river > QUAY, -2.3, 0)              # under water, or on the street
+    toe, back = (np.array([f(np.where(row > z, heap.x, -99 * way)) for row, z in zip(heap.z.T, foot)]) for f, way in ((np.max, 1), (np.min, -1)))
     for k, (slot, shape, much, low, high) in enumerate(kinds):
         n = int(2 * much * np.ptp(heap.x) * np.ptp(heap.y))
         x, y = rng.uniform(heap.x[0], heap.x[-1], n), rng.uniform(heap.y[0], heap.y[-1], n)
         s = low * (high / low) ** (rng.random(n) ** 2.2)
         drift = 0.5 + 0.8 * noise3(np.stack([x, y, 0 * x], 1), 0.3, 3 + k)[:, 0]          # each kind lies in drifts of its own
         out = x - np.interp(y, heap.y, toe)
+        wet = y * river > QUAY
         drift *= np.exp(-np.clip(out, 0, 9) / 1.1) * np.where(np.abs(out) < 1.2, 1.6, 1.0) * np.where(x < 0.55 * np.interp(y, heap.y, back), 0.4, 1.0)   # few at the back, nobody gets there
+        drift *= np.where(wet, 2.0, 1.0)
         ok = rng.random(n) < drift
-        x, y, s = x[ok], y[ok], s[ok]
+        x, y, s, wet = x[ok], y[ok], s[ok], wet[ok]
         ground = heap.at(x, y)
         start = np.where(rng.random(len(x)) < 0.4, np.maximum(ground, 0) + 1.4, 99)         # some of it rolled in under what hangs over the slope
         d = np.maximum(0.12, 0.4 * s)
         z, a, b, c, e = (top(x + i * d, y + j * d, start) for i, j in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)))
         street = (np.abs(z - ground) < 0.05) & (z < 0.02) & (x > 0) & (y * river < 21.6)
         z, a, b, c, e = (np.where(street & (q < 0.02), 0.0, q) for q in (z, a, b, c, e))
-        steep = np.where(z > ground + 0.3, 0.35, 0.9)            # what lies on the mound sinks in, on anything else it would slide
+        steep = np.where(z > ground + 0.3, 0.35, np.where(wet, 1.6, 0.9))         # what lies on the mound sinks in, on anything else it would slide
         flat = np.abs(np.stack([a, b, c, e]) - z).max(0) < steep * d + 0.05
-        ok = np.nonzero(flat & (street | (z > 0.02) | (y * river > 21.6) & (z > -2.2)))[0]
+        ok = np.nonzero(flat & (street | (z > 0.02) | wet & (z > -2.4)))[0]
         normal = unit(np.stack([a - b, c - e, 2 * d], 1))
         forms = [shape(rng, slot) for _ in range(9)]
         which = rng.integers(0, len(forms), len(ok))
@@ -764,8 +774,8 @@ def StreetEnd_1():
     """A brick house has come down across the avenue: two corners of it lean over the floors that fell between them."""
     m = Model("SM_StreetEnd_1", 81)
     rng = m.rng
-    heap = mound(3, [(-34, -1.2), (-30, 2.2), (-26, 4.9), (-21, 6.3), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (21, 6.6), (27, 9.6), (31, 9.6)],
-                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=4.2)
+    heap = mound(3, [(-34, 6.0), (-26, 5.6), (-21, 6.3), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (21, 6.6), (27, 9.6), (31, 9.6)],
+                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=4.2, river=-1)
     heap.piece().add(m, 60)
     # Two corners of the house: one shows its front, the other its rooms.
     paint = {"Limestone__BFB6A4": "Limestone__E3DACA", "PaintedMetal__4A5A50": "PaintedMetal__2F4A5C"}
@@ -815,6 +825,7 @@ def StreetEnd_1():
     for x, y, t in ((14.0, -22.0, -10), (14.3, -13.5, 8), (14.9, -5.0, -6), (15.0, 3.0, 12), (14.2, 17.0, -9), (14.6, 24.5, 7)):
         warning(m, x, y, t)
     chunks(m, heap, 34, (2, 5, 7, 8, 3, 2, 10, 5, 7, 1, 2, 4, 5, 9))
+    chunks(m, heap, 9, (5, 8, 2, 1, 3, 2, 9, 5, 2), river=-1)
     litter(m, heap, [("BrickRed", rock, 0.14, 0.7, 1.7), ("BrickBrown", rock, 0.11, 0.7, 1.6), ("Concrete__8E8F8D", rock, 0.11, 0.7, 1.7), ("Limestone__E3DACA", rock, 0.03, 0.5, 1.1),
                      ("BrickRed", lump, 0.5, 0.3, 0.75), ("BrickBrown", lump, 0.4, 0.3, 0.75), ("Concrete__8E8F8D", lump, 0.4, 0.3, 0.8),
                      ("Inside", plate, 0.3, 0.4, 1.5), ("Wood", board, 0.22, 1.0, 4.2), ("Rust", bar, 0.10, 1.5, 4.0),
@@ -904,8 +915,8 @@ def StreetEnd_2():
     """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
     m = Model("SM_StreetEnd_2", 82)
     rng = m.rng
-    heap = mound(7, [(-31, 9.4), (-27, 9.4), (-21, 6.6), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (21, 8.2), (26, 5.4), (30, 2.4), (34, -1.2)],
-                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=4.2)
+    heap = mound(7, [(-31, 9.4), (-27, 9.4), (-21, 6.6), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (21, 8.2), (26, 6.0), (34, 6.0)],
+                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=4.2, river=1)
     heap.piece().add(m, 60)
 
     def folded(p):
@@ -943,7 +954,8 @@ def StreetEnd_2():
     spikes(m, heap, ((1.5, 25.0, 30, 42, 8, 0.55, -0.5),))
     for x, y, t in ((15.6, -23.0, 9), (15.6, -14.0, -8), (16.2, -7.0, 6), (16.4, 5.6, -5), (16.0, 17.0, 10), (15.4, 24.0, -7)):
         warning(m, x, y, t)
-    chunks(m, heap, 30, (1, 9, 3, 1, 4, 9))
+    chunks(m, heap, 30, (1, 6, 3, 9, 4, 1, 6, 3))
+    chunks(m, heap, 9, (6, 1, 3, 9, 6, 4, 1, 6, 3), river=1)
     litter(m, heap, [("Concrete", rock, 0.18, 0.7, 1.9), ("Concrete__8E8F8D", rock, 0.15, 0.7, 1.9), ("Concrete", lump, 0.6, 0.3, 0.8), ("Concrete__8E8F8D", lump, 0.5, 0.3, 0.8),
                      ("Inside", plate, 0.4, 0.4, 1.7), ("Steel", sheet, 0.14, 0.8, 2.6), (DARKGLASS, shard, 0.35, 0.3, 1.3), ("Rust", bar, 0.28, 1.2, 4.5),
                      ("Inside", pebble, 2.4, 0.12, 0.45), ("Concrete__8E8F8D", pebble, 1.8, 0.12, 0.45)], river=1)

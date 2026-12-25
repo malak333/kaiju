@@ -72,6 +72,8 @@ private:
 		float Next;
 	};
 
+	/** The game runs inside Unreal's program, but shows its own face in the task bar. */
+	void ShowOwnIcon() const;
 	/** Remembers the whole screen or the window for the next start. */
 	void KeepFullScreen(bool bFull);
 	/** Whether a button that repeats is still held from a menu, or a menu is open now. Menus repeat in their own rhythm. */

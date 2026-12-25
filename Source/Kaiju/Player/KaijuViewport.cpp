@@ -17,6 +17,11 @@
 #include "Match/KaijuSession.h"
 #include "Player/KaijuInk.h"
 #include "Player/KaijuPlayerController.h"
+#include "Widgets/SWindow.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 namespace
 {
@@ -354,6 +359,24 @@ void UKaijuViewport::KeepFullScreen(bool bFull)
 	Menu.Refresh();
 }
 
+void UKaijuViewport::ShowOwnIcon() const
+{
+#if PLATFORM_WINDOWS
+	const TSharedPtr<SWindow> Mine = GetWindow();
+	const TSharedPtr<FGenericWindow> Native = Mine ? Mine->GetNativeWindow() : nullptr;
+	const HWND Handle = Native ? (HWND)Native->GetOSWindowHandle() : nullptr;
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Splash/Kaiju.ico"));
+	for (const bool bBig : { true, false })
+	{
+		const int32 Size = ::GetSystemMetrics(bBig ? SM_CXICON : SM_CXSMICON);
+		if (HANDLE Icon = Handle ? ::LoadImageW(nullptr, *File, IMAGE_ICON, Size, Size, LR_LOADFROMFILE) : nullptr)
+		{
+			::SendMessageW(Handle, WM_SETICON, bBig ? ICON_BIG : ICON_SMALL, (LPARAM)Icon);
+		}
+	}
+#endif
+}
+
 void UKaijuViewport::ApplySettings()
 {
 	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
@@ -362,6 +385,7 @@ void UKaijuViewport::ApplySettings()
 		if (!bScreenSet && !FApp::IsUnattended())
 		{
 			bScreenSet = true;
+			ShowOwnIcon();
 			if (Session->GetSave().bFullScreen)
 			{
 				SetFullScreen(true);

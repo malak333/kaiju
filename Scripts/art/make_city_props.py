@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 from city_props_kit import (Model, Shell, Surface, angle_bar, ball, beam, box, catmull, curve, cut, cyl, frame,  # noqa: E402
                             ibeam, lathe, loft, noise3, prism, rect, rod, rot, rounded, slab, smooth, sweep,
                             text, tube, unit)
+from city_trees_kit import UP, Crown, Mesh, Wood, bark, fallen, foliage, spread_out, tufts  # noqa: E402
 
 T0 = time.time()
 OUT = os.path.normpath(os.path.join(HERE, "..", "..", "Art", "Generated", "City"))
@@ -2001,52 +2002,147 @@ def Lawnfence():
     return m
 
 
-@prop((13.7, 8.7, 5.4), (4000, 14000))
-def Rock():
-    """Outcrop of grey schist: tilted beds, broken into steps, worn smooth on top."""
-    m = Model("SM_Rock", 42)
-    bed = unit((0.42, -0.18, 1.0))
-    cross = unit(np.cross(bed, (0.3, 1, 0)))
+@prop((0.30, 5.0, 0.27), (100, 1500))
+def Lawnkerb():
+    """5 m of granite kerb round the lawn, along Y; it stands a hand above the grass, which lies at height 0."""
+    m = Model("SM_Lawnkerb", 43)
+    for i in range(4):
+        y, tilt = -1.875 + i * 1.25, m.rng.uniform(-0.006, 0.006)
+        m.add(slab(-0.15 + tilt, 0.15 + tilt, y - 0.619, y + 0.619, -0.20, 0.07 + tilt, 0.018), "Granite")
+    return m
 
-    def lump(c, r, seed, n=88, k=34):
-        a = np.linspace(-0.16, 1, k)
-        rings = []
-        for t in a:
-            e = max(t, 0) * math.pi / 2
-            th = 2 * math.pi * np.arange(n) / n
-            rr = 1.0 if t <= 0 else max(0.02, math.cos(e) ** 0.62)
-            z = t * 2.0 if t <= 0 else math.sin(e) ** 0.8
-            rings.append(np.stack([rr * np.cos(th), rr * np.sin(th), np.full(n, z)], 1))
-        p = np.array(rings).reshape(-1, 3) * r
-        out = unit(p * (1 / np.array(r)) ** 2 * (1, 1, 1))
-        p = p + noise3(p, 0.22, seed) * (0.9, 0.9, 0.45) + noise3(p, 0.6, seed + 1) * 0.20
-        # Flat joint faces, steepest at one end where the ice plucked blocks away.
-        g = np.random.default_rng(seed)
-        for j in range(16):
-            az = 2 * math.pi * j / 9 + g.uniform(-0.3, 0.3)
-            up = g.uniform(0.1, 0.45) if j < 9 else g.uniform(0.8, 2.2)
-            q = unit((math.cos(az), math.sin(az), up))
-            reach = np.linalg.norm(q * r)
-            over = p @ q - reach * g.uniform(0.70, 0.90)
-            p = p - np.maximum(over, 0)[:, None] * q * 0.86
-        h = p @ bed + 0.35 * noise3(p, 0.3, seed + 2)[:, 0]
-        layer = 0.62
-        f = h / layer - np.floor(h / layer)
-        ledge = (f - 0.5) + 1.2 * _hash(np.floor(h / layer) + seed * 13)                 # each bed stands forward or back
-        side = np.clip(1.15 - out[:, 2], 0.12, 1)
-        p = p + out * (ledge * 0.62 * side)[:, None]
-        g = p @ cross / 1.9 + 0.3 * noise3(p, 0.4, seed + 5)[:, 1]
-        crack = np.exp(-((g - np.round(g)) / 0.045) ** 2)
-        p = p - out * (crack * 0.42)[:, None] + noise3(p, 1.9, seed + 3) * 0.07
-        # Glacier-worn top.
-        top = r[2] * 1.02
-        p[:, 2] = np.where(p[:, 2] > top, top + (p[:, 2] - top) * 0.35, p[:, 2])
-        p = p + np.asarray(c)
-        return loft(p.reshape(k, n, 3))
-    m.add(lump((0.3, 0.2, 0), (5.9, 3.7, 3.7), 1), "Concrete__8E8F8D", angle=30)
-    m.add(lump((-3.9, -1.9, 0), (2.7, 2.1, 1.7), 4, 52, 20), "Concrete__8E8F8D", angle=30)
-    m.add(lump((4.3, 1.9, -0.1), (2.3, 1.9, 1.3), 7, 48, 18), "Concrete__8E8F8D", angle=30)
-    m.add(lump((2.7, -3.2, -0.2), (1.5, 1.1, 0.8), 9, 32, 12), "Concrete__8E8F8D", angle=30)
+
+@prop(None, (150000, 420000), False)
+def Rock():
+    """Outcrop of mica schist as the ice left it: a long smooth back, blocks broken away in steps at the far end, thin layers that
+    stand on edge. The lawn is at height 0. Corner colours: hollows, moss, earth, fresh breaks."""
+    rng = np.random.default_rng(42)
+    cell, wide, deep = 0.05, 8.2, 5.6
+    x, y = np.meshgrid(np.arange(-wide, wide, cell), np.arange(-deep, deep, cell), indexing="ij")
+    q = np.stack([x, y, 0 * x], -1).reshape(-1, 3)
+
+    def noise(scale, seed, stretch=(1, 1)):
+        return noise3(q * (stretch[0], stretch[1], 1), scale, seed)[:, 0].reshape(x.shape)
+
+    def back(x, y, wave=0.0):
+        """The smooth hump: gentle where the ice came from, steep at the other end."""
+        u = np.where(x < 1.0, (x - 1.0) / 7.6, (x - 1.0) / 5.6)
+        r = np.hypot(u, (y + 0.05 * x) / 4.0 * (1 + 0.12 * np.sin(x * 0.7)))
+        return 3.6 * np.clip(1 - r ** 1.7, -1, 1) - 0.45 + wave
+    low = 0.55 * noise(0.28, 1) + 0.22 * noise(0.75, 2)
+    whale = back(x, y, low) + 0.07 * noise(0.9, 3, (0.22, 1.9)) + 0.035 * noise(1.9, 4, (0.16, 2.1))
+    # Joints cut the rock into blocks, and the ice pulled out those at the far end. A block's top follows the layers.
+    turn = math.radians(24)
+    s, t = x * math.cos(turn) + y * math.sin(turn), -x * math.sin(turn) + y * math.cos(turn)
+    si, ti = np.meshgrid(np.arange(-8, 9), np.arange(-9, 10), indexing="ij")
+    seeds = np.stack([(si + rng.uniform(-0.32, 0.32, si.shape) + 0.35 * (ti % 2)) * 1.55, (ti + rng.uniform(-0.3, 0.3, ti.shape)) * 1.05], -1).reshape(-1, 2)
+    bend = 0.10 * noise(1.3, 5), 0.10 * noise(1.3, 6)
+    first, second, own = np.full(x.shape, 9.0), np.full(x.shape, 9.0), np.zeros(x.shape, int)
+    for i, (a, b) in enumerate(seeds):
+        d = np.maximum(np.abs(s + bend[0] - a) / 0.78, np.abs(t + bend[1] - b) / 0.53)
+        near = d < first
+        second = np.where(near, first, np.minimum(second, d))
+        first, own = np.where(near, d, first), np.where(near, i, own)
+    cx, cy = seeds[own, 0] * math.cos(turn) - seeds[own, 1] * math.sin(turn), seeds[own, 0] * math.sin(turn) + seeds[own, 1] * math.cos(turn)
+    lost = rng.random(len(seeds))[own]
+    drop = np.clip((cx - 0.4) * 0.46 + (lost - 0.5) * 1.3 + 0.10 * np.abs(cy), 0, 2.6) * (cx > -0.6)
+    top = np.floor((back(cx, cy) - drop) / 0.46) * 0.46 + 0.34 + 0.15 * (x - cx) - 0.12 * (y - cy) + 0.03 * noise(2.6, 7)
+    broken = (cx > -0.6) & (drop > 0.10)
+    gap = np.clip((second - first) / 0.10, 0, 1)
+    top = top - 0.16 * (1 - gap) ** 2
+    high = np.where(broken, np.minimum(whale - 0.03 * (1 - gap), top), whale - 0.10 * (1 - np.clip((second - first) / 0.05, 0, 1)) * np.clip(noise(0.5, 8) * 3 + 0.8, 0, 1))
+    # The same rock comes up again here and there in the grass around.
+    humps = ((-6.6, 3.7, 1.7, 0.8, 0.5), (5.9, -4.0, 1.5, 0.85, 0.42), (6.9, 2.6, 1.0, 0.6, 0.34), (-4.6, -4.6, 1.1, 0.5, 0.26))
+    for a, b, long, thin, h in humps:
+        r = np.hypot((x - a) / long, (y - b) / thin)
+        high = np.maximum(high, h * (1 - r ** 2.6) + (0.45 * low + 0.10 * noise(1.1, 19)) * (r < 2))
+    high = np.maximum(high, -1.0)
+
+    # A closed block of it, made of small even squares, so that steep faces get as much detail as flat ones.
+    n, k = x.shape
+    v = np.vstack([np.stack([x, y, high], -1).reshape(-1, 3), np.stack([x, y, 0 * x - 1.6], -1).reshape(-1, 3)])
+    i, j = np.meshgrid(np.arange(n - 1), np.arange(k - 1), indexing="ij")
+    face = np.stack([i * k + j, (i + 1) * k + j, (i + 1) * k + j + 1, i * k + j + 1], -1).reshape(-1, 4)
+    rim = np.concatenate([np.arange(n) * k, (n - 1) * k + np.arange(1, k), np.arange(n - 2, -1, -1) * k + k - 1, np.arange(k - 2, 0, -1)])
+    wall = np.stack([np.roll(rim, -1), rim, rim + n * k, np.roll(rim, -1) + n * k], -1)
+    me = bpy.data.meshes.new("rock")
+    me.from_pydata(v.tolist(), [], np.vstack([face, face[:, ::-1] + n * k, wall]).tolist())
+    ob = bpy.data.objects.new("rock", me)
+    bpy.context.scene.collection.objects.link(ob)
+    small = ob.modifiers.new("even", "REMESH")
+    small.mode, small.voxel_size = "VOXEL", 0.042
+    me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    me.calc_loop_triangles()
+    v = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", v)
+    v = v.reshape(-1, 3).astype(float)
+    f = np.empty(len(me.loop_triangles) * 3, np.int32)
+    me.loop_triangles.foreach_get("vertices", f)
+    f = f.reshape(-1, 3)
+    bpy.data.objects.remove(ob)
+
+    def normals_of(v):
+        g = np.zeros_like(v)
+        c = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+        for e in range(3):
+            np.add.at(g, f[:, e], c)
+        return unit(g)
+
+    def blurred(a, times):
+        e = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+        count = np.maximum(np.bincount(e[:, 0], minlength=len(a)), 1).reshape(-1, *[1] * (a.ndim - 1))
+        for _ in range(times):
+            total = np.zeros_like(a)
+            np.add.at(total, e[:, 0], a[e[:, 1]])
+            a = (a + total / count) / 2
+        return a
+    fresh = np.clip((v[:, 0] + 0.4) / 1.6 + 0.4 * noise3(v, 0.6, 13)[:, 0], 0, 1)
+    for a, b, long, thin, _ in humps:
+        fresh = fresh * smooth(1.2, 1.7, np.hypot((v[:, 0] - a) / long, (v[:, 1] - b) / thin))
+    v = v + (blurred(v, 5) - v) * (1 - 0.72 * fresh)[:, None]
+    # The layers stand on edge and weather out as ribs, stronger where the rock is broken than where the ice polished it.
+    out = unit(blurred(normals_of(v), 6))
+    across_ = unit((0.24, 0.60, 0.76))
+    depth = v @ across_ + 0.16 * noise3(v, 0.45, 11)[:, 0] + 0.04 * noise3(v, 1.6, 12)[:, 0]
+
+    step = 0.42 - 0.27 * fresh
+
+    def ribs(waves, seed):
+        p = depth * waves
+        i = np.floor(p)
+        w = np.clip((p - i - 1 + step) / step, 0, 1)
+        return _hash(i + seed) * (1 - w) + _hash(i + 1 + seed) * w
+    edge = np.sqrt(np.clip(1 - (out @ across_) ** 2, 0, 1))
+    worn = np.clip(0.55 + 0.75 * noise3(v, 0.35, 20)[:, 0], 0.15, 1.2) * (1 - fresh)
+    # Two old joints run across, deep in one place and closed in the next.
+    crack = np.min([np.abs(v @ unit(n) - at + 0.45 * noise3(v, 0.45, 21)[:, i] + 0.10 * noise3(v, 1.9, 22)[:, i]) for i, (n, at) in enumerate((((0.9, -0.42, 0.1), -3.7), ((0.72, 0.66, 0.2), -0.6)))], axis=0)
+    crack = 0.075 * np.exp(-(crack / 0.045) ** 2) * smooth(-0.25, 0.45, noise3(v, 0.7, 23)[:, 0]) * (1 - 0.6 * fresh)
+    v = v + out * ((0.085 * worn + 0.25 * fresh) * edge * ribs(2.7, 3) + (0.040 * worn + 0.12 * fresh) * edge * ribs(7.9, 5) + 0.022 * edge * ribs(19, 9)
+                   + (0.05 - 0.02 * fresh) * noise3(v, 1.1, 14)[:, 0] + 0.012 * noise3(v, 4.2, 15)[:, 0] - crack)[:, None]
+    out = normals_of(v)
+    hollow = np.clip(((blurred(v, 14) - v) * out).sum(1) / 0.05, -1, 1)
+    wet = np.clip(1.1 - v[:, 2] / 0.9, 0, 1)
+    moss = np.clip(0.55 * hollow + 0.55 * noise3(v, 0.5, 16)[:, 0] + 0.35 * noise3(v, 2.2, 17)[:, 0] + 0.55 * wet + 0.35 * (out[:, 2] - 0.6) - 0.22, 0, 1)
+    earth = np.clip(1.15 - v[:, 2] / 0.22 + 0.5 * noise3(v, 1.5, 18)[:, 0], 0, 1) + np.clip(hollow - 0.25, 0, 1) * (out[:, 2] > 0.5)
+    colour = np.stack([0.5 + 0.5 * hollow, moss, np.clip(earth, 0, 1), fresh], 1)
+    keep = (v[f][:, :, 2] > -0.75).any(1)
+    f = f[keep]
+    # Texture from three sides, square to the layers wherever the face allows it. Metres; one repeat is 3 m.
+    along = unit(np.cross(across_, (0, 0, 1)))
+    down = np.cross(across_, along)
+    c = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    side = np.argmax(np.abs(np.stack([unit(c) @ along, unit(c) @ down, unit(c) @ across_ * 0.72], 1)), 1)
+    m = Mesh("SM_Rock")
+    for one, (a, b) in enumerate(((down, across_), (along, across_), (along, down))):
+        mine = f[side == one]
+        used, back_ = np.unique(mine, return_inverse=True)
+        m.add(v[used], back_.reshape(-1, 3), np.stack([v[used] @ a, v[used] @ b], 1) / 3, out[used], colour[used], "Schist")
+    # Uncut grass where it comes out of the lawn, and leaves in the corners.
+    rim = v[(np.abs(v[:, 2]) < 0.03) & (out[:, 2] > -0.2)]
+    rim = rim[rng.permutation(len(rim))[:520]] * (1, 1, 0)
+    tufts(m, "Leaf_Grass", rim + rng.normal(0, 0.10, rim.shape) * (1, 1, 0), rng.uniform(0.08, 0.30, len(rim)), rng)
+    nook = v[(hollow > 0.2) & (out[:, 2] > 0.75) & (v[:, 2] > 0.02)]
+    fallen(m, "Leaf_Fallen", "elm", nook[rng.permutation(len(nook))[:170]], 0.11, rng)
     return m
 
 
@@ -2055,127 +2151,249 @@ def _hash(i):
 
 
 # ================================================================================================ trees
-def tree(name, seed, height, crown, trunk, clumps, leaves, size, tints, spread=0.30, lean=0.0, bare=0.0):
-    """crown = (centre height, radius across, radius up). Limbs grow to leaf clumps spread through the crown; a leaf is a
-    small spray with a front and a back (no rim, the only open shells here), so it shows from every side; its normals follow the clump, which shades it softly."""
-    m = Model(name, seed)
-    rng = m.rng
-    zc, rx, rz = crown
-    # Where the clumps sit: well apart, most of them near the outside, fewer below.
-    pts = []
-    tries = 0
-    gap = 1.0
-    while len(pts) < clumps:
-        d = unit(rng.normal(size=3))
-        r = rng.uniform(0.30, 1.0) ** 0.5
-        p = d * r * (rx, rx, rz)
-        wob = 1 + 0.22 * noise3(d[None], 1.3, seed)[0, 0]
-        p = p * wob * (1.0 - 0.22 * max(0.0, p[2] / rz) ** 2) + (0, 0, zc)
-        tries += 1
-        if tries % 400 == 0:
-            gap *= 0.93
-        if p[2] < zc - 0.80 * rz or any(np.linalg.norm((p - q) / (1, 1, 0.8)) < gap * 1.55 * (rx * rx * rz / clumps) ** (1 / 3) for q in pts):
-            continue
-        pts.append(p)
-    pts = np.array(pts)
-    # Trunk.
-    top = zc + rz * 0.45
-    z = np.linspace(0, top, 13)
-    wob = noise3(np.stack([0 * z, 0 * z, z], 1), 0.35, seed + 2)
-    line = np.stack([lean * z / top + wob[:, 0] * 0.25 * (z / top), wob[:, 1] * 0.25 * (z / top), z], 1)
-    line[0] = (0, 0, -0.15)
-    rad = trunk * np.interp(z / top, [0, 0.04, 0.12, 0.5, 1], [1.7, 1.25, 1.0, 0.72, 0.16])
-    n = 12
-    th = 2 * math.pi * np.arange(n) / n
-    rings = []
-    for i, (p, r) in enumerate(zip(line, rad)):
-        k = 1 + (0.18 * np.sin(th * 5 + seed) * max(0, 1 - z[i] / 1.2)) + 0.06 * np.sin(th * 3 + z[i])
-        rings.append(np.stack([p[0] + r * k * np.cos(th), p[1] + r * k * np.sin(th), np.full(n, p[2])], 1))
-    m.add(loft(rings, uv=True), "Bark", angle=70)
-    # Limbs: bundles of clumps in the same direction share one.
-    fork = zc - rz * 0.78
-    limbs = max(5, clumps // 8)
-    az = np.arctan2(pts[:, 1], pts[:, 0])
-    order = np.argsort(az)
-    groups = np.array_split(order, limbs)
-    for gi, g in enumerate(groups):
-        c = pts[g].mean(0)
-        h = np.clip(rng.uniform(fork, zc + rz * 0.1), 1.8, top * 0.85)
-        a = np.array([np.interp(h, z, line[:, k]) for k in range(3)])
-        r0 = float(np.interp(h, z, rad)) * 0.62
-        out = (c - a) * (1, 1, 0)
-        end = a + (c - a) * 0.72
-        path = catmull([a, a + out * 0.30 + (0, 0, 0.42 * (c[2] - a[2]) + 0.25), end], 0.55)
-        path[1:-1] += noise3(path[1:-1], 0.8, seed + gi) * 0.10
-        m.add(tube(path, 1.0, 7, np.linspace(r0, max(0.045, r0 * 0.38), len(path))), "Bark", angle=70)
-        for q in g:                                           # twigs from the limb into each clump
-            t = rng.integers(len(path) // 3, len(path))
-            s = path[t]
-            e = pts[q]
-            if np.linalg.norm(e - s) < 0.25:
-                continue
-            mid = (s + e) / 2 + (0, 0, 0.16 * np.linalg.norm(e - s)) + rng.normal(0, 0.06, 3)
-            m.add(tube(np.array([s, mid, e + unit(e - s) * 0.4]), 1.0, 5, (max(0.03, r0 * 0.34), 0.035, 0.014)), "Bark", angle=70)
-    # Leaves.
-    cr = spread * (rx * rx * rz) ** (1 / 3)
-    V, N, U = ([], []), ([], []), ([], [])
-    mid = np.array([0, 0, zc - 0.25 * rz])
-    for ci, c in enumerate(pts):
-        r = cr * rng.uniform(0.80, 1.25)
-        k = int(leaves * rng.uniform(0.85, 1.15) * (r / cr) ** 2 * (1 - bare))
-        d = unit(rng.normal(size=(k, 3)) + 0.55 * unit(c - mid))
-        rr = r * rng.uniform(0.35, 1.0, k) ** 0.6
-        p = c + d * rr[:, None] * (1.15, 1.15, 0.78)
-        # Leaf planes lie across the outward direction, tilted at random; tips hang a little.
-        nn = unit(d + rng.normal(0, 0.55, (k, 3)) + (0, 0, 0.45))
-        tip = unit(np.cross(nn, rng.normal(size=(k, 3))))
-        tip = unit(tip - nn * 0.1 + (0, 0, -0.25))
-        sidev = np.cross(nn, tip)
-        l = size * rng.uniform(0.65, 1.30, k)[:, None]
-        w = l * rng.uniform(0.45, 0.72, k)[:, None]
-        skew = rng.uniform(-0.35, 0.35, (k, 1))
-        q = np.stack([p - tip * l * 0.45 - sidev * w * (0.5 + skew), p - tip * l * 0.35 * (1 + skew) + sidev * w * (0.5 - skew), p + tip * l * 0.6], 1)
-        soft = unit(unit(p - c) * 0.8 + unit(p - mid) * 0.9 + nn * 0.25)
-        flat = np.stack([np.stack([-(0.5 + skew) * w, -0.45 * l], -1), np.stack([(0.5 - skew) * w, -0.35 * (1 + skew) * l], -1),
-                         np.stack([0 * w, 0.6 * l], -1)], 1).reshape(k, 3, 2) + rng.uniform(0, 2, (k, 1, 2))
-        layer = 0 if rng.random() < 0.62 else 1
-        V[layer].append(q.reshape(-1, 3))
-        N[layer].append(np.repeat(soft, 3, 0))
-        U[layer].append(flat)
-    for t in (0, 1):
-        if V[t]:
-            v, uv = np.concatenate(V[t]), np.concatenate(U[t])
-            i = np.arange(len(v)).reshape(-1, 3)
-            # Front and back are two separate triangles, 0.8 mm apart: importers throw away faces that share all corners.
-            a, b, c = v[i[:, 0]], v[i[:, 1]], v[i[:, 2]]
-            back = v + np.repeat(unit(np.cross(b - a, c - a)), 3, 0) * -0.0008
-            both = Shell(np.vstack([v, back]), np.concatenate([i, i[:, ::-1] + len(v)]), list(uv) + list(uv[:, ::-1]))
-            m.add(both, "Leaves" + tints[t], drift=False, angle=180, normals=np.concatenate(N[t] * 2), sheet=True)
+def trunk_line(top, wander, seed):
+    z = np.arange(-0.2, top, 0.2)
+    w = noise3(np.stack([0 * z, 0 * z, z], 1), 0.4, seed)
+    return np.stack([wander * (w[:, 0] - w[1, 0]), wander * (w[:, 1] - w[1, 1]), z], 1)
+
+
+def ring_of_lobes(rng, count, middle, out, up, radius, low=-0.55, high=0.6, squash=0.95):
+    """Lobes of leaves round the middle of a crown, each at another height."""
+    lobes = []
+    for i in range(count):
+        a, h, r = i * 2.4 + rng.uniform(-0.4, 0.4), rng.uniform(low, high), rng.uniform(*radius)
+        k = math.sqrt(1 - h * h) * out
+        lobes.append((k * math.cos(a), k * math.sin(a), middle + h * up, r, r, r * squash))
+    return lobes
+
+
+def plane(name, seed, limbs, out, up, middle, lean):
+    """Street plane tree, 11 m: rising limbs that each carry leaves of their own, big lobed leaves, bark that peels in pale plates."""
+    rng = np.random.default_rng(seed)
+    lobes = ring_of_lobes(rng, limbs, middle, out, up, (0.95, 1.7), -0.8, 0.8, 0.85)
+    crown = Crown(lobes + [(0.2, -0.1, middle - 0.3, 1.6, 1.6, 2.4), (0.6 * lean, 0.4 * lean, middle + 2.8, 1.4, 1.4, 1.5)], seed, 0.6, 1.2)
+    wood = Wood(trunk_line(4.6, 0.10 + 0.12 * lean, seed))
+    wood.grow(spread_out(rng, crown.points(rng, 0.6, 1.5), 17, 1.7), 0.22, 0.45, 15, 1.2, 0.10, 0.75, 0.6)
+    wood.grow(crown.fill(rng, 0.85, 0.2, 9), 0.15, 0.3, 15, 0.9, 0.05, 0.15)
+    wood.grow(crown.fill(rng, 0.36, -0.05, 1.2), 0.11, 0.2, 15, 0.9, 0.05, 0.05, 1.5, 1.5)
+    wood.ease().thicken(0.0035, 0.19, 11).sag(0.12, 0.03).kill(rng, 6, 0.006, 0.016, 6.5)
+    m = Mesh(name)
+    shade = foliage(m, "Leaf_Plane", "Bark_Plane", "plane", wood, rng, (0, 0, middle - 0.8), 0.135, 0.075, 0.006, 0.04, 0.35, 0.6, 0.75, 0.10)
+    bark(m, "Bark_Plane", wood, rng, shade)
     return m
 
 
-@prop(None, (6000, 55000), False)
+@prop(None, (150000, 480000), False)
 def Tree_1():
-    """Street plane tree, 11 m."""
-    return tree("SM_Tree_1", 51, 11, (7.0, 3.5, 3.7), 0.20, 56, 270, 0.40, ("__A9B57A", "__7F9455"), 0.24)
+    return plane("SM_Tree_1", 51, 13, 2.75, 3.2, 6.9, 1.0)
 
 
-@prop(None, (6000, 55000), False)
+@prop(None, (150000, 480000), False)
+def Tree_5():
+    """A second plane tree, broader and lower, that stands in for every other one of the first."""
+    return plane("SM_Tree_5", 58, 12, 3.2, 2.6, 6.5, -1.4)
+
+
+@prop(None, (150000, 520000), False)
 def Tree_2():
-    """Honey locust turning yellow, 9 m, light and open."""
-    return tree("SM_Tree_2", 62, 9, (6.0, 3.1, 2.8), 0.15, 48, 260, 0.33, ("__E0B94E", "__B9A04A"), 0.23, 0.4)
+    """Honey locust turning yellow, 9 m: open, in loose layers, feathery leaves that hang."""
+    rng = np.random.default_rng(62)
+    lobes = ring_of_lobes(rng, 11, 6.1, 2.0, 2.3, (0.9, 1.45), -0.7, 0.85, 0.55)
+    crown = Crown(lobes + [(0.2, 0, 7.6, 1.3, 1.3, 0.9)], 62, 0.5)
+    wood = Wood(trunk_line(3.8, 0.12, 62))
+    wood.grow(spread_out(rng, crown.points(rng, 0.45, 1.2), 14, 1.5), 0.2, 0.4, 11, 1.1, 0.02, 0.6, 0.6)
+    wood.grow(crown.fill(rng, 0.72, 0.15, 9), 0.14, 0.26, 11, 0.8, 0.02, 0.0)
+    wood.grow(crown.fill(rng, 0.36, -0.05, 9), 0.10, 0.2, 11, 0.8, 0.0, 0.0, 1.3, 1.5)
+    wood.ease().thicken(0.003, 0.14, 8).sag(0.16, 0.025).kill(rng, 5, 0.005, 0.014, 6.0)
+    m = Mesh("SM_Tree_2")
+    shade = foliage(m, "Leaf_Locust", "Bark_Elm", "locust", wood, rng, (0, 0, 4.6), 0.205, 0.066, 0.006, 0.01, 0.75, 0.55, 0.45, 0.60)
+    bark(m, "Bark_Elm", wood, rng, shade)
+    return m
 
 
-@prop(None, (6000, 55000), False)
+@prop(None, (250000, 620000), False)
 def Tree_3():
-    """Broad old park elm, 15 m."""
-    return tree("SM_Tree_3", 73, 15, (9.3, 5.9, 5.3), 0.40, 92, 250, 0.52, ("__93A666", "__6E8549"), 0.215, 0.3)
+    """Broad old park elm, 15 m: the trunk forks low into limbs that rise like a fountain, twigs hang at the outside."""
+    rng = np.random.default_rng(73)
+    lobes = ring_of_lobes(rng, 13, 8.9, 3.9, 4.3, (1.5, 2.4), -0.62, 0.62, 0.85)
+    crown = Crown(lobes + [(0.8, 0.4, 11.4, 3.2, 3.2, 3.0), (0.5, -0.6, 8.6, 3.2, 3.2, 3.0)], 73, 0.8).bite(rng, 7, 0.9, 1.5)
+    wood = Wood(trunk_line(4.2, 0.12, 73))
+    wood.grow(spread_out(rng, crown.points(rng, 1.0, 2.6), 24, 2.4), 0.28, 0.6, 15, 1.5, 0.08, 0.95, 0.5)
+    wood.grow(crown.fill(rng, 1.15, 0.3, 9), 0.2, 0.42, 15, 1.0, 0.04, 0.2)
+    wood.grow(crown.fill(rng, 0.42, -0.05, 1.3), 0.13, 0.24, 15, 0.9, 0.0, 0.05, 1.5, 1.8)
+    wood.ease().thicken(0.0032, 0.40, 9).sag(0.20, 0.03).kill(rng, 9, 0.008, 0.03, 9.0)
+    m = Mesh("SM_Tree_3")
+    shade = foliage(m, "Leaf_Elm", "Bark_Elm", "elm", wood, rng, (0, 0, 7.2), 0.15, 0.046, 0.006, 0.012, 0.35, 0.8, 0.95, 0.12)
+    bark(m, "Bark_Elm", wood, rng, shade, lambda t, h: 0.05 * np.sin(9 * t + 1.7 * h) * np.exp(-h / 3.0))
+    return m
 
 
-@prop(None, (6000, 55000), False)
+def pear(name, seed, wide, tall):
+    """Narrow young pear, 8 m: many steep limbs, glossy round leaves in tufts."""
+    rng = np.random.default_rng(seed)
+    crown = Crown([(0, 0, 4.6, wide, wide, 2.1), (0.1, 0, tall - 1.6, 0.7 * wide, 0.7 * wide, 1.7)] + ring_of_lobes(rng, 9, 4.7, 0.85 * wide, 1.9, (0.5, 0.95)), seed, 0.38, 1.5)
+    wood = Wood(trunk_line(4.4, 0.06, seed))
+    wood.grow(spread_out(rng, crown.points(rng, 0.35, 0.9), 18, 0.95), 0.18, 0.35, 10, 1.2, 0.18, 1.5, 0.6)
+    wood.grow(crown.fill(rng, 0.52, 0.12, 9), 0.12, 0.2, 10, 0.9, 0.12, 0.4)
+    wood.grow(crown.fill(rng, 0.25, -0.05, 9), 0.09, 0.14, 10, 0.9, 0.10, 0.1, 1.5, 1.1)
+    wood.ease().thicken(0.003, 0.10, 8).sag(0.05, 0.02).kill(rng, 3, 0.005, 0.01, 4.5)
+    m = Mesh(name)
+    shade = foliage(m, "Leaf_Pear", "Bark_Elm", "pear", wood, rng, (0, 0, 4.4), 0.095, 0.045, 0.0055, 0.03, 0.25, 0.35, 0.15, 0.06)
+    bark(m, "Bark_Elm", wood, rng, shade)
+    return m
+
+
+@prop(None, (90000, 300000), False)
 def Tree_4():
-    """Narrow young street tree, 8 m."""
-    return tree("SM_Tree_4", 84, 8, (5.2, 1.9, 3.0), 0.11, 38, 260, 0.30, ("__9DAE6B", "__8A9A4E"), 0.27)
+    return pear("SM_Tree_4", 84, 1.25, 7.8)
+
+
+@prop(None, (90000, 300000), False)
+def Tree_6():
+    """A second pear, wider and shorter."""
+    return pear("SM_Tree_6", 86, 1.6, 7.0)
+
+
+def bed(name, seed, kind, size, count, wide):
+    """What lies under a tree in the park: earth where the grass gave up, a few tufts at the trunk, fallen leaves. The rim dips under the
+    lawn, and its corner colours say "lawn" there, so that nobody sees where it ends. The lawn is at height 0."""
+    rng = np.random.default_rng(seed)
+    n, k = 72, 26
+    t, r = np.meshgrid(2 * math.pi * np.arange(n) / n, np.linspace(0.02, 1, k), indexing="ij")
+    round_ = np.stack([np.cos(t), np.sin(t), 0 * t], -1)
+    reach = wide * (1 + 0.20 * noise3(round_.reshape(-1, 3), 1.1, seed)[:, 0].reshape(t.shape))
+    v = (round_ * (r * reach)[..., None]).reshape(-1, 3)
+    share = r.ravel()
+    v[:, 2] = 0.085 * (1 - share ** 1.6) - 0.025 + 0.022 * noise3(v, 0.9, seed)[:, 0] * (1 - share ** 3) + 0.012 * noise3(v, 3.5, seed)[:, 1] * (1 - share ** 3)
+    i, j = np.meshgrid(np.arange(n), np.arange(k - 1), indexing="ij")
+    a, b = i * k + j, (i + 1) % n * k + j
+    f = np.concatenate([np.stack([a, b + 1, a + 1], -1).reshape(-1, 3), np.stack([a, b, b + 1], -1).reshape(-1, 3)])
+    turn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])[:, 2] < 0
+    f[turn] = f[turn][:, ::-1]
+    normal = np.zeros_like(v)
+    for e in range(3):
+        np.add.at(normal, f[:, e], np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]))
+    rough = 0.24 * noise3(v, 0.7, seed + 1)[:, 0] + 0.12 * noise3(v, 2.2, seed + 1)[:, 1]
+    bare = smooth(0.46, 0.14, share + 0.6 * rough)
+    colour = np.stack([1 - bare, 1 - 0.85 * smooth(0.76, 0.05, share + rough) ** 1.3, 0 * bare, 0 * bare + 1], 1)
+    m = Mesh(name)
+    m.add(v, f, v[:, :2] / 4, unit(normal), colour, "Lawn")
+
+    def ground(p):
+        near = np.hypot(p[:, 0], p[:, 1]) / wide
+        return np.c_[p[:, :2], 0.085 * (1 - np.clip(near, 0, 1) ** 1.6) - 0.02]
+    a, d = rng.uniform(0, 2 * math.pi, count), wide * 1.1 * rng.random(count) ** 0.9
+    fallen(m, "Leaf_Fallen", kind, ground(np.stack([d * np.cos(a), d * np.sin(a)], 1)), size, rng)
+    a, d = rng.uniform(0, 2 * math.pi, 34), np.where(rng.random(34) < 0.6, rng.uniform(0.25, 0.55, 34), rng.uniform(0.3, 0.9, 34) * wide)
+    tufts(m, "Leaf_Grass", ground(np.stack([d * np.cos(a), d * np.sin(a)], 1)), rng.uniform(0.10, 0.24, 34), rng)
+    return m
+
+
+@prop(None, (3000, 60000), False)
+def Treebed_1():
+    return bed("SM_Treebed_1", 151, "plane", 0.14, 260, 4.0)
+
+
+@prop(None, (3000, 60000), False)
+def Treebed_2():
+    return bed("SM_Treebed_2", 162, "elm", 0.07, 280, 3.6)
+
+
+@prop(None, (3000, 60000), False)
+def Treebed_3():
+    return bed("SM_Treebed_3", 173, "elm", 0.12, 460, 5.6)
+
+
+@prop(None, (3000, 60000), False)
+def Treebed_4():
+    return bed("SM_Treebed_4", 184, "pear", 0.08, 170, 2.4)
+
+
+@prop(None, (2000, 20000), False)
+def Treepit():
+    """Where a street tree stands: a bed of earth in the sidewalk, longer along X, edged with old granite setts. The sidewalk is at height 0."""
+    rng = np.random.default_rng(191)
+    m = Mesh("SM_Treepit")
+    long, wide = 0.92, 0.62
+    x, y = np.meshgrid(np.linspace(-long, long, 24), np.linspace(-wide, wide, 17), indexing="ij")
+    v = np.stack([x, y, 0 * x], -1).reshape(-1, 3)
+    near = np.exp(-(np.hypot(v[:, 0], v[:, 1]) / 0.42) ** 2)
+    v[:, 2] = 0.015 + 0.07 * near + 0.016 * noise3(v, 3.0, 191)[:, 0] + 0.008 * noise3(v, 9.0, 192)[:, 0]
+    i, j = np.meshgrid(np.arange(23), np.arange(16), indexing="ij")
+    a = (i * 17 + j).ravel()
+    f = np.vstack([np.stack([a, a + 17, a + 18], 1), np.stack([a, a + 18, a + 1], 1)])
+    normal = np.zeros_like(v)
+    for e in range(3):
+        np.add.at(normal, f[:, e], np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]))
+    m.add(v, f, v[:, :2] / 4, unit(normal), np.tile((0.0, 0.45, 0, 1), (len(v), 1)), "Lawn")
+    for side in (-1, 1):
+        for run, across_, turned_ in ((long + 0.12, side * (wide + 0.055), False), (wide, side * (long + 0.055), True)):
+            at = -run
+            while at < run - 0.05:
+                step = min(rng.uniform(0.17, 0.26), run - at)
+                size, middle = np.array([step - 0.012, 0.115, 0.16]), np.array([at + step / 2, across_ + rng.normal(0, 0.005), rng.uniform(-0.024, -0.008)])
+                stone = box(size[[1, 0, 2]] if turned_ else size, (0, 0, 0), 0.014).turn(rot(*rng.normal(0, 1.6, 3)))
+                m.hard(stone.move(*(middle[[1, 0, 2]] if turned_ else middle)), "Granite")
+                at += step
+    at = rng.uniform((-long, -wide, 0), (long, wide, 0), (46, 3))
+    fallen(m, "Leaf_Fallen", "elm", at + UP * 0.03, 0.09, rng)
+    at = rng.uniform((-long, -wide, 0), (long, wide, 0), (60, 3))
+    tufts(m, "Leaf_Grass", at[np.maximum(np.abs(at[:, 0]) / long, np.abs(at[:, 1]) / wide) > 0.72] + UP * 0.02, 0.13, rng)
+    return m
+
+
+def strip(name, seed):
+    """5 m of uncut grass on both sides of a fence, with leaves that the wind left there."""
+    rng = np.random.default_rng(seed)
+    y = rng.uniform(-2.5, 2.5, 150)
+    thick = 0.5 + 0.5 * noise3(np.stack([y, 0 * y, 0 * y], 1), 0.8, seed)[:, 0]
+    y = y[rng.random(150) < 0.25 + 1.1 * thick]
+    at = np.stack([rng.normal(0, 0.11, len(y)), y, 0 * y], 1)
+    m = Mesh(name)
+    tufts(m, "Leaf_Grass", at, rng.uniform(0.10, 0.34, len(y)) * (0.7 + 0.5 * thick[:len(y)]), rng)
+    n = 60
+    fallen(m, "Leaf_Fallen", "elm", np.stack([rng.normal(0, 0.22, n), rng.uniform(-2.5, 2.5, n), 0 * y[0] + np.zeros(n)], 1), 0.11, rng)
+    fallen(m, "Leaf_Fallen", "plane", np.stack([rng.normal(0, 0.22, 24), rng.uniform(-2.5, 2.5, 24), np.zeros(24)], 1), 0.15, rng)
+    return m
+
+
+@prop(None, (2000, 40000), False)
+def Tufts_1():
+    return strip("SM_Tufts_1", 201)
+
+
+@prop(None, (2000, 40000), False)
+def Tufts_2():
+    return strip("SM_Tufts_2", 202)
+
+
+def shrub(name, seed, high, wide, leaf, size, yellow):
+    """Many thin stems from one foot in uneven clumps, with long shoots that nobody has cut."""
+    rng = np.random.default_rng(seed)
+    lobes = ring_of_lobes(rng, 9, high * 0.46, wide * 0.36, high * 0.36, (wide * 0.13, wide * 0.24), -0.7, 0.9)
+    crown = Crown(lobes + [(0, 0, high * 0.4, wide * 0.24, wide * 0.24, high * 0.32)], seed, 0.13, 3.0)
+    wood = Wood(np.array([(0, 0, -0.10), (0.01, 0, 0.0), (0, 0.01, 0.06)]))
+    wood.grow(spread_out(rng, crown.points(rng, 0.02, 0.35), 16, 0.40), 0.11, 0.17, 1, 1.0, 0.1, 0.9)
+    wood.grow(crown.fill(rng, 0.17, -0.02, 9), 0.08, 0.09, 1, 0.9, 0.12, 0.3)
+    tips = rng.permutation(np.flatnonzero(wood.p[:, 2] > high * 0.6))[:14]
+    wood.grow(wood.p[tips] + rng.normal(0, 0.09, (len(tips), 3)) + UP * rng.uniform(0.15, 0.35, (len(tips), 1)), 0.07, 0.05, 1, 1.2, 0.3)
+    wood.ease().thicken(0.0025, 0.04, 1).sag(0.10, 0.012)
+    m = Mesh(name)
+    shade = foliage(m, leaf, "Bark_Shrub", "pear", wood, rng, (0, 0, high * 0.35), size, size * 0.62, 0.007, 0.008, 0.10, 0.9, 0.6, yellow)
+    bark(m, "Bark_Shrub", wood, rng, shade)
+    return m
+
+
+@prop(None, (15000, 110000), False)
+def Shrub_1():
+    """Privet, 1.5 m."""
+    return shrub("SM_Shrub_1", 311, 1.5, 2.1, "Leaf_Privet", 0.064, 0.10)
+
+
+@prop(None, (15000, 110000), False)
+def Shrub_2():
+    """Spindle bush in its red autumn dress, 1.2 m."""
+    return shrub("SM_Shrub_2", 322, 1.2, 1.8, "Leaf_Spindle", 0.060, 0.35)
 
 
 # ================================================================================================ running
@@ -2214,9 +2432,10 @@ def check(names):
         ext, low, mid = np.ptp(v, axis=0), v[:, 2].min(), (v.max(0) + v.min(0)) / 2
         slots = [s.name for s in me.materials]
         notes = []
+        leafy = any(s.startswith("Leaf_") for s in slots)         # a leaf has no inside
         if len(obs) != 1 or not len(q):
             notes.append("NOT ONE TRIANGULATED OBJECT")
-        if vol <= 0 or loose and not name.startswith("Tree"):    # sprays of leaves have no rim
+        if vol <= 0 and not leafy or loose and not leafy:
             notes.append("NOT CLOSED OR TURNED INSIDE OUT")
         if len(slots) > 10 or len(set(p.material_index for p in me.polygons)) != len(slots):
             notes.append("SLOTS")

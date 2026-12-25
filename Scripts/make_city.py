@@ -1,11 +1,12 @@
 """Brings the city from Art/Generated/City into Unreal: textures, materials, buildings with their debris, props, sounds and data.
 
-Run the make_city_*.py scripts in Scripts/art first. KAIJU_CITY=Materials,Buildings,Props,Docks,Sounds,Data does only those parts;
-KAIJU_CITY_ONLY=Tenement_A,SM_Cab only those models. KAIJU_KEEP_MODELS=1 breaks the
+Run the make_city_*.py scripts in Scripts/art first. KAIJU_CITY=Materials,Green,Buildings,Props,Docks,Sounds,Data does only those parts
+(Green: the materials of trees, park rock and lawn); KAIJU_CITY_ONLY=Tenement_A,SM_Cab only those models. KAIJU_KEEP_MODELS=1 breaks the
 buildings anew without bringing their models in again. Files that are missing are skipped and said so.
 """
 import glob
 import json
+import math
 import os
 import re
 import sys
@@ -16,7 +17,7 @@ import kaiju_tools
 from kaiju_tools import *
 
 kaiju_tools.SOURCE = CITY = GENERATED + "/City"
-PARTS = [p for p in os.environ.get("KAIJU_CITY", "Materials,Buildings,Props,Docks,Sounds,Data").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_CITY", "Materials,Green,Buildings,Props,Docks,Sounds,Data").split(",") if p]
 KEEP = bool(os.environ.get("KAIJU_KEEP_MODELS"))
 ONLY = [p for p in os.environ.get("KAIJU_CITY_ONLY", "").split(",") if p]
 
@@ -257,6 +258,167 @@ def instance(name, parent, numbers=None, colors=None, pictures=None, flat=False,
     return made[0]
 
 
+def near_lens(g, room, leaf=None, thick=None):
+    """Opacity of a tree that gives way to the lens piece by piece, never as a cloud of dots: first its leaves, those next to the lens
+    before all others, then twigs, then limbs, and the trunk at last. `leaf` is the number of a leaf (0 to 1), `thick` how thick wood is.
+    How near a tree is counts from the line of its trunk, whether it stands or lies. Shadows stay whole."""
+    ends = []
+    for height in (0, 1000):
+        end = g.node("TransformPosition", transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE,
+                     transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
+        g.join(g.node("Constant3Vector", constant=unreal.LinearColor(0, 0, height, 0)), "", end, "")
+        ends.append(end)
+    size = number(g, "LensRoom", room)
+    tree = g.code("float3 Trunk = LWCToFloat(Top) - LWCToFloat(Foot); float3 Eye = LWCToFloat(ResolvedView.WorldCameraOrigin) - LWCToFloat(Foot);\n"
+                  "return Room < 1.0 ? 1.0 : smoothstep(10.0, 20.0, length(Eye - Trunk * saturate(dot(Eye, Trunk) / dot(Trunk, Trunk))) * 0.01);", 1, Foot=ends[0], Top=ends[1], Room=size)
+    if leaf:
+        seen = g.code("float Away = distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01;\n"
+                      "return Room < 1.0 || min(Tree * 2.0 - 1.0, smoothstep(Room * 0.5, Room, Away)) > Own * 0.98 + 0.01 ? 1.0 : 0.0;", 1, World=g.node("WorldPosition"), Tree=tree, Own=leaf, Room=size)
+    else:
+        dither = g.node("MaterialFunctionCall")
+        dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
+        g.join(g.code("return saturate(Tree / 0.3);", 1, Tree=tree), "", dither, lib.get_material_expression_input_names(dither)[0])
+        seen = g.code("return Thick > 0.6 ? Dither : Tree > 0.65 - 0.45 * sqrt(Thick) ? 1.0 : 0.0;", 1, Thick=thick, Dither=dither, Tree=tree)
+    shadow = g.node("ShadowReplace")
+    g.join(seen, "", shadow, "Default")
+    g.join(g.node("Constant", r=1.0), "", shadow, "Shadow")
+    g.finish(shadow, "", P.MP_OPACITY_MASK)
+
+
+def leaf_material(sheet):
+    """Light shines through leaves. Corner colours: a number for each leaf, how much sky it sees, how far it has turned yellow. See city_trees_kit.py."""
+    g = Graph("/Game/City/Materials/M_Leaf", **USED, two_sided=True, blend_mode=unreal.BlendMode.BLEND_MASKED, tangent_space_normal=False,
+              shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    leaf, image, side = g.node("VertexColor"), picture(g, "Sheet", sheet, "ORM"), g.node("TwoSidedSign")
+    colors = {name: g.node("VectorParameter", parameter_name=name, default_value=linear(value)) for name, value in (("Fresh", "5B6B2C"), ("Turned", "B08A2E"), ("Shine", "C9C85A"))}
+    slots = dict(Own=(leaf, "R"), Sky=(leaf, "G"), Old=(leaf, "B"), Sheet=(image, "RGB"), Side=side, **colors)
+    look = ("float3 Dice = frac(Own * float3(7.13, 13.71, 29.37));\n"
+            "float3 C = Fresh.rgb * lerp(0.74, 1.24, Dice.x) * lerp(float3(0.90, 1.0, 1.10), float3(1.14, 1.0, 0.74), Dice.y);\n"
+            "C = lerp(C, Turned.rgb * lerp(0.8, 1.15, Dice.x), saturate(Old * 1.1 + Dice.z * 0.10));\n"
+            "C = lerp(C, float3(0.17, 0.105, 0.045), Sheet.b * 0.85);\n")
+    # The underside is paler and duller. Deep inside, leaves are darker and fewer colours get through.
+    face = g.code(look + "C = Side < 0.0 ? lerp(C, dot(C, 0.45) * float3(0.95, 1.05, 0.80), 0.45) : C;\nreturn C * 2.0 * Sheet.r * lerp(0.62, 1.0, smoothstep(0.05, 0.6, Sky));", 3, **slots)
+    through = g.code(look + "return saturate(C * Shine.rgb * 4.2 * Sheet.g);", 3, **slots)
+    g.finish(face, "", P.MP_BASE_COLOR)
+    g.finish(through, "", P.MP_SUBSURFACE_COLOR)
+    # The normal of the crown, the same on both sides of a leaf, but never turned away from the eye.
+    turned = g.code("float Off = dot(N, V); return normalize(N + V * max(0.0, 0.12 - Off));", 3, N=g.node("VertexNormalWS"), V=g.node("CameraVectorWS"))
+    g.finish(turned, "", P.MP_NORMAL)
+    g.finish(g.code("return Side < 0.0 ? 0.80 : lerp(0.50, 0.68, frac(Own * 5.3));", 1, Own=(leaf, "R"), Side=side), "", P.MP_ROUGHNESS)
+    g.finish(g.node("Constant", r=0.35), "", P.MP_SPECULAR)
+    g.finish(g.code("return lerp(0.30, 1.0, smoothstep(0.0, 0.75, Sky));", 1, Sky=(leaf, "G")), "", P.MP_AMBIENT_OCCLUSION)
+    g.finish(number(g, "Thick", 0.45), "", P.MP_OPACITY)
+    near_lens(g, LENS["Leaves"], leaf=(leaf, "R"))
+    return g.save()
+
+
+def bark_material(first):
+    """Corner colours: a number for each branch, how much sky it sees, whether it is dead, how thick it is."""
+    g = Graph("/Game/City/Materials/M_Bark", **USED, blend_mode=unreal.BlendMode.BLEND_MASKED)
+    wood = g.node("VertexColor")
+    color, normal, orm = (picture(g, name, first[name], name) for name in ("Color", "Normal", "ORM"))
+    twig = g.node("VectorParameter", parameter_name="Twig", default_value=linear("5A4E3E"))
+    tint = g.node("VectorParameter", parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
+    slots = dict(Thick=(wood, "A"), Dead=(wood, "B"), Sky=(wood, "G"))
+    g.finish(g.code("float3 C = lerp(Twig.rgb, Bark * Tint.rgb, smoothstep(0.06, 0.30, Thick));\nC = lerp(C, float3(0.17, 0.155, 0.135), Dead > 0.6 ? 0.7 : 0.0);\n"
+                    "return C * lerp(0.6, 1.0, smoothstep(0.05, 0.6, Sky));", 3, Bark=(color, "RGB"), Twig=twig, Tint=tint, **slots), "", P.MP_BASE_COLOR)
+    g.finish(g.code("return normalize(float3(N.xy * smoothstep(0.03, 0.25, Thick), N.z));", 3, N=(normal, "RGB"), Thick=(wood, "A")), "", P.MP_NORMAL)
+    g.finish(orm, "G", P.MP_ROUGHNESS)
+    g.finish(g.code("return M.r * lerp(0.35, 1.0, smoothstep(0.0, 0.7, Sky));", 1, M=(orm, "RGB"), Sky=(wood, "G")), "", P.MP_AMBIENT_OCCLUSION)
+    near_lens(g, LENS["Bark"], thick=(wood, "A"))
+    return g.save()
+
+
+def lawn_material(images, litter, clouds):
+    """The ground of the park, painted by where it lies: a lawn that is worn along the paths and thin in places, gravel paths with frayed
+    edges, fallen leaves. Corner colours take grass away and add leaves (white: neither), so that the beds under the trees run into the lawn without a seam."""
+    g = Graph("/Game/City/Materials/M_Lawn", **USED, tangent_space_normal=False)
+    world = g.node("WorldPosition")
+
+    def at(tile, turn=0.0):
+        c, s = math.cos(turn), math.sin(turn)
+        return g.code(f"float2 P = World.xy * 0.01; return float2(P.x * {c:.5f} - P.y * {s:.5f}, P.x * {s:.5f} + P.y * {c:.5f}) / {tile};", 2, World=world)
+
+    def seen(name, image, kind, where):
+        one = picture(g, name, image, kind)
+        g.join(where, "", one, "UVs")
+        return one
+    grass_at, dirt_at = at(TILES["Grass"]), at(TILES["Dirt"], 0.6)
+    leaves = seen("Litter", litter, "Color", at(3.0, 0.35))
+    slots = dict(Grass=(seen("GrassColor", images["Grass"]["Color"], "Color", grass_at), "RGB"), Dirt=(seen("DirtColor", images["Dirt"]["Color"], "Color", dirt_at), "RGB"),
+                 Stones=(seen("GravelColor", images["Dirt"]["Color"], "Color", at(2.1, 1.9)), "RGB"),
+                 Wide=(seen("Wide", clouds, "ORM", at(71.0, 0.2)), "R"), Near=(seen("Near", clouds, "ORM", at(11.0, 1.1)), "R"), Leaf=(leaves, "RGB"), Number=(leaves, "A"),
+                 World=world, Kept=(g.node("VertexColor"), "RGB"), Middle=g.node("VectorParameter", parameter_name="Middle", default_value=unreal.LinearColor(90, -55, 2.6, 0)))
+    where = ("float2 Q = abs(World.xy * 0.01 - Middle.xy); float Blades = saturate(dot(Grass, 2.6));\n"
+             "float Edge = min(Q.x, Q.y) - Middle.z + (Near - 0.5) * 0.7 + (Blades - 0.5) * 0.25;\n"
+             "float Path = 1.0 - smoothstep(-0.10, 0.10, Edge);\n"
+             "float Worn = 0.75 * exp(-max(Edge, 0.0) / 0.5) + 0.62 * smoothstep(0.62, 0.86, Wide * 0.62 + Near * 0.5) + 1.25 * (1.0 - Kept.r);\n"
+             "float Bare = max(Path, smoothstep(0.42, 0.92, Worn + (0.5 - Blades) * 0.5));\n"
+             "float Fallen = saturate(0.09 + 0.26 * smoothstep(0.45, 0.80, Near) + 0.80 * (1.0 - Kept.g)) * (1.0 - 0.45 * Path);\n"
+             "float Lies = smoothstep(-0.07, 0.07, Number - 1.0 + Fallen) * step(0.05, Number);\n")
+    # Further away the numbers of the leaves have run together. There the ground takes on their colour instead.
+    leaves_far = "float Far = 0.32 * Fallen * smoothstep(18.0, 45.0, distance(World, LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01);\n"
+    color = g.code(where + leaves_far + "float3 Green = Grass * lerp(float3(0.92, 1.02, 0.80), float3(1.45, 1.26, 0.88), Wide) * lerp(0.88, 1.12, Near);\n"
+                   "float3 Gravel = lerp(dot(Stones, 0.333), Stones, 0.45) * lerp(0.85, 1.15, saturate(dot(Dirt, 2.4))) * lerp(1.75, 2.10, Near);\n"
+                   "float3 Earth = lerp(Dirt * float3(0.86, 0.80, 0.72), Gravel, Path);\n"
+                   "return lerp(lerp(lerp(Green, Earth, Bare), float3(0.24, 0.13, 0.04), Far), Leaf * lerp(0.8, 1.1, Wide), Lies);", 3, **slots)
+    g.finish(color, "", P.MP_BASE_COLOR)
+    g.finish(g.code(where + "return lerp(lerp(0.86, 0.95, Bare), 0.72, Lies);", 1, **slots), "", P.MP_ROUGHNESS)
+    bumps = {name: (seen(name + "Normal", images[name]["Normal"], "Normal", spot), "RGB") for name, spot in (("Grass", grass_at), ("Dirt", dirt_at))}
+    # Texture lies flat on the world, so its slopes can be added to the ground's own.
+    g.finish(g.code(where + "float2 Slope = lerp(GrassNormal.xy * 0.5, DirtNormal.xy * 0.8, Bare) * (1.0 - 0.6 * Lies); return normalize(Up + float3(Slope, 0.0));", 3,
+                    GrassNormal=bumps["Grass"], DirtNormal=bumps["Dirt"], Up=g.node("VertexNormalWS"), **slots), "", P.MP_NORMAL)
+    g.finish(g.node("Constant", r=0.3), "", P.MP_SPECULAR)
+    return g.save()
+
+
+def rock_material(images, grass):
+    """Schist with moss in its hollows and earth at its foot. Corner colours: how far a spot stands out, moss, earth, fresh breaks."""
+    g = Graph("/Game/City/Materials/M_Rock", **USED)
+    spot, world = g.node("VertexColor"), g.node("WorldPosition")
+    color, normal, orm = (picture(g, name, images[name], name) for name in ("Color", "Normal", "ORM"))
+    green = picture(g, "Moss", grass, "Color")
+    g.join(g.code("return World.xy * 0.004;", 2, World=world), "", green, "UVs")
+    slots = dict(Stone=(color, "RGB"), Moss=(green, "RGB"), Spot=(spot, "RGB"), Fresh=(spot, "A"), M=(orm, "RGB"))
+    # Moss takes the low spots of the texture first, and so gets a crisp, ragged rim.
+    where = "float Low = saturate(1.35 - M.r - dot(Stone, 0.6)); float Mossy = smoothstep(0.46, 0.60, Spot.g * 0.85 + Low * 0.35); float Earth = smoothstep(0.40, 0.75, Spot.b * 0.8 + Low * 0.3);\n"
+    g.finish(g.code(where + "float3 C = Stone * lerp(float3(1.18, 1.16, 1.10), float3(1.02, 0.99, 0.95), Fresh) * lerp(1.18, 0.62, smoothstep(0.40, 0.95, Spot.r));\n"
+                    "C = lerp(C, float3(0.085, 0.066, 0.045) * (0.7 + Stone * 2.0), Earth * 0.85);\nreturn lerp(C, Moss * float3(1.05, 1.25, 0.55), Mossy * 0.88);", 3, **slots), "", P.MP_BASE_COLOR)
+    g.finish(g.code(where + "return lerp(M.g, 0.95, max(Mossy, Earth));", 1, **slots), "", P.MP_ROUGHNESS)
+    g.finish(g.code("return M.r * lerp(1.0, 0.45, smoothstep(0.5, 1.0, Spot.r));", 1, M=(orm, "RGB"), Spot=(spot, "RGB")), "", P.MP_AMBIENT_OCCLUSION)
+    g.finish(g.code(where + "return normalize(float3(N.xy * lerp(1.25, 0.5, Mossy), N.z));", 3, N=(normal, "RGB"), **slots), "", P.MP_NORMAL)
+    return g.save()
+
+
+# What each kind of leaf looks like: fresh, turned, the light that shines through, and the lens room, which only trees need.
+LEAF_COLORS = dict(
+    Plane=("55662A", "A8842F", "D2CC5A", LENS["Leaves"]), Elm=("47591F", "B08D2C", "C6CC50", LENS["Leaves"]),
+    Locust=("8A8C30", "C9A635", "EAD660", LENS["Leaves"]), Pear=("3F5423", "9E5A28", "B8C44C", LENS["Leaves"]),
+    Grass=("4C5C25", "85763E", "A9B44C", 0), Privet=("56682E", "93823A", "BCC654", 0), Spindle=("6B4A32", "87482E", "C98048", 0), Fallen=("A9812F", "6A4424", "D8A845", 0))
+BARKS = dict(Plane=("BarkPlane", "6A6048", LENS["Bark"]), Elm=("BarkElm", "564A3C", LENS["Bark"]), Shrub=("BarkElm", "5E5344", 0))
+
+
+def green():
+    """Everything that grows, and the ground of the park."""
+    def images(name):
+        return {kind: texture(f"T_{name}_{kind}.png", "/Game/City/Textures", kind) for kind in ("Color", "Normal", "ORM")}
+
+    def there(name):
+        return {kind: assets.load_asset(f"/Game/City/Textures/T_{name}_{kind}") for kind in ("Color", "Normal", "ORM")}
+    leaf = leaf_material(texture("T_Foliage.png", "/Game/City/Textures", "ORM"))
+    for name, (fresh, turned, shine, room) in LEAF_COLORS.items():
+        instance(f"Leaf_{name}", leaf, {"LensRoom": room}, {"Fresh": linear(fresh), "Turned": linear(turned), "Shine": linear(shine)}, twin=False)
+    barks = {name: images(name) for name in ("BarkPlane", "BarkElm")}
+    bark = bark_material(barks["BarkElm"])
+    for name, (image, twig, room) in BARKS.items():
+        instance(f"Bark_{name}", bark, {"LensRoom": room}, {"Twig": linear(twig)}, barks[image], twin=False)
+    ground = {name: there(name) for name in ("Grass", "Dirt")}
+    instance("Lawn", lawn_material(ground, texture("T_Litter.png", "/Game/City/Textures", "Color"), assets.load_asset("/Game/City/Textures/T_Clouds")), twin=False)
+    instance("Schist", rock_material(images("Schist"), ground["Grass"]["Color"]), twin=False)
+    # Kerbs belong to no building that could tint them.
+    instance("Granite", assets.load_asset("/Game/City/Materials/MI_Limestone"), {"TintByBuilding": 0.0}, {"Tint": linear("A39E94")}, twin=False)
+
+
 def linear(hexed):
     parts = [int(hexed[i:i + 2], 16) / 255 for i in (0, 2, 4)]
     return unreal.LinearColor(*[c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts], 1)
@@ -306,7 +468,12 @@ def materials():
     instance("Water", water, twin=False)
 
 
+# These carry corner colours, and leaves that must not thin out far away.
+GROWN = ("SM_Tree", "SM_Shrub", "SM_Tufts", "SM_Rock")
+
+
 def model(file, folder, nanite=True):
+    grown = file.startswith(GROWN)
     options = unreal.FbxImportUI()
     for key, value in dict(import_mesh=True, import_as_skeletal=False, import_materials=False, import_textures=False,
                            automated_import_should_detect_type=False, mesh_type_to_import=unreal.FBXImportType.FBXIT_STATIC_MESH).items():
@@ -315,7 +482,17 @@ def model(file, folder, nanite=True):
     for key, value in dict(auto_generate_collision=False, build_nanite=nanite, combine_meshes=True, generate_lightmap_u_vs=False,
                            normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS).items():
         data.set_editor_property(key, value)
+    if grown:
+        # Corner colours only come in with a new mesh. Over an old one the importer leaves them out, whatever the options say.
+        data.set_editor_property("vertex_color_import_option", unreal.VertexColorImportOption.REPLACE)
+        if assets.does_asset_exist(f"{folder}/{file[:-4]}"):
+            assets.delete_asset(f"{folder}/{file[:-4]}")
     mesh = bring(file, folder, options, unreal.FbxFactory())
+    if grown:
+        # Far away a crown keeps as much leaf as it has, instead of thinning out.
+        settings = mesh.get_editor_property("nanite_settings")
+        settings.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+        mesh.set_editor_property("nanite_settings", settings)
     slots = mesh.get_editor_property("static_materials")
     unreal.KaijuContentTools.set_materials(mesh, [material_for(str(slot.get_editor_property("imported_material_slot_name"))) for slot in slots])
     return mesh
@@ -443,5 +620,5 @@ def data():
 
 
 for part in PARTS:
-    {"Materials": materials, "Buildings": buildings, "Props": props, "Docks": dockside, "Sounds": sounds, "Data": data}[part]()
+    {"Materials": materials, "Green": green, "Buildings": buildings, "Props": props, "Docks": dockside, "Sounds": sounds, "Data": data}[part]()
 unreal.log("KAIJU city ready")

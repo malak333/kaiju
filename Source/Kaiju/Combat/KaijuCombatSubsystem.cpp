@@ -1,6 +1,7 @@
 #include "Combat/KaijuCombatSubsystem.h"
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
+#include "City/MooredShip.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
@@ -100,6 +101,10 @@ void UKaijuCombatSubsystem::Join(AMonsterCharacter& Monster)
 			// Nothing weak still stands after a giant went through it.
 			// Who was thrown may still get it on the head; who goes through it on its own feet is out on the other side in time.
 			City->Hit(*Crash.Building, Blow, Crash.bThrough && Crash.Building->GetClassOf() == EBuildingClass::Weak, Crash.bThrown ? nullptr : Who.Get());
+		}
+		if (AMooredShip* Ship = Cast<AMooredShip>(Crash.Thing))
+		{
+			Ship->Strike(Who->GetActorLocation() / Kaiju::Metre, Crash.Direction, KaijuRules::LaunchSpeed(Crash.Speed, Who->GetData()->Mass, 1.0));
 		}
 		if (!Crash.bThrown)
 		{

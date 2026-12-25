@@ -15,6 +15,8 @@ struct FMonsterCrash
 {
 	/** Null for anything that can't break */
 	ADestructibleBuilding* Building = nullptr;
+	/** Whatever it was */
+	AActor* Thing = nullptr;
 	/** m/s, straight into what it hit, and which way it was going */
 	double Speed = 0.0;
 	FVector2D Direction = FVector2D(1.0, 0.0);

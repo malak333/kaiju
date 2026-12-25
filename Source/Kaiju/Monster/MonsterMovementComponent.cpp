@@ -203,6 +203,7 @@ void UMonsterMovementComponent::BreakThrough(double Dt)
 		const FBuildingToughness& Toughness = City->ToughnessOf(*Building);
 		FMonsterCrash Crash;
 		Crash.Building = Building;
+		Crash.Thing = Building;
 		Crash.Speed = Velocity.Size2D() / Kaiju::Metre * FMath::Clamp(-(Way | Hit.ImpactNormal.GetSafeNormal2D()), 0.0, 1.0);
 		Crash.Direction = FVector2D(Way);
 		Crash.bThrown = bThrown;
@@ -316,6 +317,7 @@ void UMonsterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSl
 		Crashed.Add(Thing);
 		FMonsterCrash Crash;
 		Crash.Building = Building;
+		Crash.Thing = Hit.GetActor();
 		Crash.Speed = FMath::Max(0.0, -(Velocity | Hit.ImpactNormal)) / Kaiju::Metre;
 		Crash.Direction = FVector2D(Velocity.GetSafeNormal2D());
 		// Only a boulder is harder than a wall.

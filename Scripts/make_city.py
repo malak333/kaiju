@@ -330,8 +330,8 @@ def bark_material(first):
 
 
 def lawn_material(images, litter, clouds):
-    """The ground of the park, painted by where it lies: a lawn that is worn along the paths and thin in places, gravel paths with frayed
-    edges, fallen leaves. Corner colours take grass away and add leaves (white: neither), so that the beds under the trees run into the lawn without a seam."""
+    """The ground of the park, painted by where it lies: a trodden lawn, thin in places, gravel paths between their kerbs, fallen leaves in
+    drifts. Corner colours take grass away and add leaves (white: neither), so that the beds under the trees run into the lawn without a seam."""
     g = Graph("/Game/City/Materials/M_Lawn", **USED, tangent_space_normal=False)
     world = g.node("WorldPosition")
 
@@ -343,31 +343,35 @@ def lawn_material(images, litter, clouds):
         one = picture(g, name, image, kind)
         g.join(where, "", one, "UVs")
         return one
-    grass_at, dirt_at = at(TILES["Grass"]), at(TILES["Dirt"], 0.6)
+    lawn_at, stones_at = at(2.0), at(2.3)
     leaves = seen("Litter", litter, "Color", at(3.0, 0.35))
-    slots = dict(Grass=(seen("GrassColor", images["Grass"]["Color"], "Color", grass_at), "RGB"), Dirt=(seen("DirtColor", images["Dirt"]["Color"], "Color", dirt_at), "RGB"),
-                 Stones=(seen("GravelColor", images["Dirt"]["Color"], "Color", at(2.1, 1.9)), "RGB"),
+    # The same turf lies there twice, turned and in another size, so that nobody finds the pattern again.
+    slots = dict(Grass=(seen("LawnColor", images["Lawn"]["Color"], "Color", lawn_at), "RGB"), Again=(seen("LawnAgain", images["Lawn"]["Color"], "Color", at(3.1, 2.2)), "RGB"),
+                 Dirt=(seen("DirtColor", images["Dirt"]["Color"], "Color", at(TILES["Dirt"], 0.6)), "RGB"), Stones=(seen("GravelColor", images["Gravel"]["Color"], "Color", stones_at), "RGB"),
                  Wide=(seen("Wide", clouds, "ORM", at(71.0, 0.2)), "R"), Near=(seen("Near", clouds, "ORM", at(11.0, 1.1)), "R"), Leaf=(leaves, "RGB"), Number=(leaves, "A"),
                  World=world, Kept=(g.node("VertexColor"), "RGB"), Middle=g.node("VectorParameter", parameter_name="Middle", default_value=unreal.LinearColor(90, -55, 2.6, 0)))
-    where = ("float2 Q = abs(World.xy * 0.01 - Middle.xy); float Blades = saturate(dot(Grass, 2.6));\n"
-             "float Edge = min(Q.x, Q.y) - Middle.z + (Near - 0.5) * 0.7 + (Blades - 0.5) * 0.25;\n"
-             "float Path = 1.0 - smoothstep(-0.10, 0.10, Edge);\n"
-             "float Worn = 0.75 * exp(-max(Edge, 0.0) / 0.5) + 0.62 * smoothstep(0.62, 0.86, Wide * 0.62 + Near * 0.5) + 1.25 * (1.0 - Kept.r);\n"
+    where = ("float2 Q = abs(World.xy * 0.01 - Middle.xy); float Edge = min(Q.x, Q.y) - Middle.z;\n"
+             "float3 Turf = lerp(Grass, Again, smoothstep(0.35, 0.65, Near)); float Blades = saturate(dot(Turf, 1.9));\n"
+             "float Path = 1.0 - smoothstep(-0.03, 0.03, Edge), Rim = exp(-abs(Edge) / 0.25);\n"
+             "float Worn = 0.70 * exp(-max(Edge, 0.0) / 0.45) * smoothstep(0.35, 0.75, Near) + 0.62 * smoothstep(0.62, 0.86, Wide * 0.62 + Near * 0.5) + 1.25 * (1.0 - Kept.r);\n"
              "float Bare = max(Path, smoothstep(0.42, 0.92, Worn + (0.5 - Blades) * 0.5));\n"
-             "float Fallen = saturate(0.09 + 0.26 * smoothstep(0.45, 0.80, Near) + 0.80 * (1.0 - Kept.g)) * (1.0 - 0.45 * Path);\n"
+             "// The wind sweeps leaves together, in hollows and along the kerbs, and leaves the rest nearly clean.\n"
+             "float Fallen = saturate(0.02 + 0.36 * smoothstep(0.50, 0.90, Near) * smoothstep(0.30, 0.75, Wide) + 0.34 * Rim * smoothstep(0.25, 0.65, Near) + 0.80 * (1.0 - Kept.g));\n"
              "float Lies = smoothstep(-0.07, 0.07, Number - 1.0 + Fallen) * step(0.05, Number);\n")
     # Further away the numbers of the leaves have run together. There the ground takes on their colour instead.
     leaves_far = "float Far = 0.32 * Fallen * smoothstep(18.0, 45.0, distance(World, LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01);\n"
-    color = g.code(where + leaves_far + "float3 Green = Grass * lerp(float3(0.92, 1.02, 0.80), float3(1.45, 1.26, 0.88), Wide) * lerp(0.88, 1.12, Near);\n"
-                   "float3 Gravel = lerp(dot(Stones, 0.333), Stones, 0.45) * lerp(0.85, 1.15, saturate(dot(Dirt, 2.4))) * lerp(1.75, 2.10, Near);\n"
+    color = g.code(where + leaves_far + "float3 Green = Turf * lerp(float3(0.96, 1.00, 0.84), float3(1.42, 1.20, 0.88), Wide) * lerp(0.86, 1.14, Near);\n"
+                   "// From above one looks into the dark between the blades, from the side only at their tips.\n"
+                   "Green *= lerp(0.86, 1.28, (1.0 - Look.z) * (1.0 - Look.z));\n"
+                   "float3 Gravel = Stones * lerp(0.80, 1.16, saturate(dot(Dirt, 2.4))) * lerp(0.90, 1.08, Near) * lerp(0.66, 1.0, smoothstep(0.0, 1.1, -Edge));\n"
                    "float3 Earth = lerp(Dirt * float3(0.86, 0.80, 0.72), Gravel, Path);\n"
-                   "return lerp(lerp(lerp(Green, Earth, Bare), float3(0.24, 0.13, 0.04), Far), Leaf * lerp(0.8, 1.1, Wide), Lies);", 3, **slots)
+                   "return lerp(lerp(lerp(Green, Earth, Bare), float3(0.24, 0.13, 0.04), Far), Leaf * lerp(0.65, 0.95, Wide), Lies);", 3, Look=g.node("CameraVectorWS"), **slots)
     g.finish(color, "", P.MP_BASE_COLOR)
     g.finish(g.code(where + "return lerp(lerp(0.86, 0.95, Bare), 0.72, Lies);", 1, **slots), "", P.MP_ROUGHNESS)
-    bumps = {name: (seen(name + "Normal", images[name]["Normal"], "Normal", spot), "RGB") for name, spot in (("Grass", grass_at), ("Dirt", dirt_at))}
-    # Texture lies flat on the world, so its slopes can be added to the ground's own.
-    g.finish(g.code(where + "float2 Slope = lerp(GrassNormal.xy * 0.5, DirtNormal.xy * 0.8, Bare) * (1.0 - 0.6 * Lies); return normalize(Up + float3(Slope, 0.0));", 3,
-                    GrassNormal=bumps["Grass"], DirtNormal=bumps["Dirt"], Up=g.node("VertexNormalWS"), **slots), "", P.MP_NORMAL)
+    # Texture lies flat on the world and is not turned here, so its slopes can be added to the ground's own.
+    bumps = {f"{name}Normal": (seen(f"{name}Normal", images[name]["Normal"], "Normal", spot), "RGB") for name, spot in (("Lawn", lawn_at), ("Gravel", stones_at))}
+    g.finish(g.code(where + "float2 Slope = lerp(LawnNormal.xy * 0.7, GravelNormal.xy, Bare) * (1.0 - 0.6 * Lies); return normalize(Up + float3(Slope, 0.0));", 3,
+                    Up=g.node("VertexNormalWS"), **bumps, **slots), "", P.MP_NORMAL)
     g.finish(g.node("Constant", r=0.3), "", P.MP_SPECULAR)
     return g.save()
 
@@ -400,8 +404,8 @@ BARKS = dict(Plane=("BarkPlane", "6A6048", LENS["Bark"]), Elm=("BarkElm", "564A3
 
 def green():
     """Everything that grows, and the ground of the park."""
-    def images(name):
-        return {kind: texture(f"T_{name}_{kind}.png", "/Game/City/Textures", kind) for kind in ("Color", "Normal", "ORM")}
+    def images(name, kinds=("Color", "Normal", "ORM")):
+        return {kind: texture(f"T_{name}_{kind}.png", "/Game/City/Textures", kind) for kind in kinds}
 
     def there(name):
         return {kind: assets.load_asset(f"/Game/City/Textures/T_{name}_{kind}") for kind in ("Color", "Normal", "ORM")}
@@ -412,9 +416,9 @@ def green():
     bark = bark_material(barks["BarkElm"])
     for name, (image, twig, room) in BARKS.items():
         instance(f"Bark_{name}", bark, {"LensRoom": room}, {"Twig": linear(twig)}, barks[image], twin=False)
-    ground = {name: there(name) for name in ("Grass", "Dirt")}
+    ground = {"Dirt": there("Dirt"), "Lawn": images("Lawn", ("Color", "Normal")), "Gravel": images("Gravel", ("Color", "Normal"))}
     instance("Lawn", lawn_material(ground, texture("T_Litter.png", "/Game/City/Textures", "Color"), assets.load_asset("/Game/City/Textures/T_Clouds")), twin=False)
-    instance("Schist", rock_material(images("Schist"), ground["Grass"]["Color"]), twin=False)
+    instance("Schist", rock_material(images("Schist"), there("Grass")["Color"]), twin=False)
     # Kerbs belong to no building that could tint them.
     instance("Granite", assets.load_asset("/Game/City/Materials/MI_Limestone"), {"TintByBuilding": 0.0}, {"Tint": linear("A39E94")}, twin=False)
 

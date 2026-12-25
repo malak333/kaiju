@@ -106,8 +106,11 @@ class Crowd:
 
 
 street, fixed = Crowd(), Crowd()
+# StreetProps takes whatever is lower than 8.9 m away as soon as it comes near a lens. Trees dissolve there leaf by leaf, so none of them may be lower.
 HEIGHTS = dict(Lamp=8.5, TrafficLight=7.0, Hydrant=0.9, Bin=1.0, Bench=1.0, Mailbox=1.3, Newsstand=3.0, Subway=3.9, Steam=3.1, BusStop=2.9, Barrier=1.1,
-               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Tree_5=12, Tree_6=8, Shrub_1=1.5, Shrub_2=1.3, Lawnfence=1.0, Fountain=6.0, Billboard=13)
+               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Tree_5=12, Tree_6=9, Shrub_1=1.5, Shrub_2=1.3, Lawnfence=1.0, Billboard=13)
+# How far the leaves of each kind of tree reach from its trunk, and the bed of earth and fallen leaves under it.
+CROWNS, BEDS = {1: 4.3, 2: 3.4, 3: 6.0, 4: 2.0}, {1: 4.8, 2: 4.3, 3: 6.7, 4: 2.9}
 
 
 def stand(name, x, y, yaw=0.0, scale=1.0, z=None):
@@ -326,14 +329,15 @@ def park(cx, cy):
     ground, own = 0.3, random.Random(58)
     slab("Lawn", cx - 68.6, cy - 38.6, cx + 68.6, cy + 38.6, ground, 0.3, "MI_Lawn")
     slab("Plaza", cx - 12, cy - 12, cx + 12, cy + 12, ground + 0.02, 0.3, "MI_Ground_Cobble")
-    stand("Fountain", cx, cy, z=ground + 0.01)
+    # So much stone doesn't tip over in one piece.
+    fixed.add("Fountain", cx, cy, ground + 0.01, use="FIXED")
 
-    def kerb(x, y, x1, y1, z=ground):
+    def kerb(x, y, x1, y1, z=ground, wide=1.0):
         """From one corner to the next, or to the edge of a path."""
         n = round(math.hypot(x1 - x, y1 - y) / 5)
         for i in range(n):
             part = (i + 0.5) / n
-            fixed.add("Lawnkerb", cx + x + (x1 - x) * part, cy + y + (y1 - y) * part, z, 90 if y == y1 else 0, (1, math.hypot(x1 - x, y1 - y) / n / 5, 1), use="FIXED")
+            fixed.add("Lawnkerb", cx + x + (x1 - x) * part, cy + y + (y1 - y) * part, z, 90 if y == y1 else 0, (wide, math.hypot(x1 - x, y1 - y) / n / 5, 1), use="FIXED")
     for a in (-1, 1):
         # Level with the gravel where the paths go out to the street.
         kerb(-3.0, a * 38.6, 3.0, a * 38.6, ground - 0.06)
@@ -343,16 +347,36 @@ def park(cx, cy):
             kerb(a * 68.6, b * 3.0, a * 68.6, b * 38.45)
             kerb(a * 2.6, b * 12, a * 12.15, b * 12)
             kerb(a * 12, b * 2.6, a * 12, b * 11.85)
+            # A narrow one, nearly sunk in, along both sides of the paths.
+            kerb(a * 12.15, b * 2.6, a * 68.45, b * 2.6, ground - 0.03, 0.5)
+            kerb(a * 2.6, b * 12.15, a * 2.6, b * 38.45, ground - 0.03, 0.5)
     thing("Rock", cx - 45, cy + 20, ground, 30)
     thing("Rock", cx + 47, cy - 22, ground, 200)
+
+    def free(x, y):
+        return abs(x) > 5 and abs(y) > 5 and math.hypot(x, y) > 17 and math.hypot(x + 45, y - 20) > 10 and math.hypot(x - 47, y + 22) > 10
     trees = []
     for i in range(58):
         x, y = dice.uniform(-65, 65), dice.uniform(-35, 35)
-        if abs(x) > 5 and abs(y) > 5 and math.hypot(x, y) > 17 and math.hypot(x + 45, y - 20) > 10 and math.hypot(x - 47, y + 22) > 10:
-            kind, yaw, scale = dice.randint(1, 4), dice.uniform(0, 360), dice.uniform(0.8, 1.25)
-            tree(kind, cx + x, cy + y, yaw, scale, ground - 0.02)
-            fixed.add(f"Treebed_{kind}", cx + x, cy + y, ground, own.uniform(0, 360), scale, use="FIXED")
-            trees.append((x, y))
+        if free(x, y):
+            trees.append([x, y, dice.randint(1, 4), dice.uniform(0, 360), dice.uniform(0.8, 1.25)])
+    # Crowns need light. Trees that stand too close push each other away, a little at a time, until each has room of its own.
+    for _ in range(200):
+        for i, a in enumerate(trees):
+            for b in trees[:i]:
+                dx, dy = a[0] - b[0], a[1] - b[1]
+                short = 0.8 * (CROWNS[a[2]] * a[4] + CROWNS[b[2]] * b[4]) - math.hypot(dx, dy)
+                if short > 0:
+                    push = short / math.hypot(dx, dy) / 2 + 0.01
+                    for one, way in ((a, push), (b, -push)):
+                        x, y = one[0] + dx * way, one[1] + dy * way
+                        if free(x, y) and abs(x) < 65 and abs(y) < 35:
+                            one[:2] = x, y
+    for x, y, kind, yaw, scale in trees:
+        tree(kind, cx + x, cy + y, yaw, scale, ground - 0.02)
+        # At the edge of the lawn a bed is smaller, or it would lie on the sidewalk.
+        fixed.add(f"Treebed_{kind}", cx + x, cy + y, ground, own.uniform(0, 360), min(scale, (68.4 - abs(x)) / BEDS[kind], (38.4 - abs(y)) / BEDS[kind]), use="FIXED")
+    unreal.log(f"KAIJU {len(trees)} trees in the park, trunks at least {min(math.dist(a[:2], b[:2]) for i, a in enumerate(trees) for b in trees[:i]):.1f} m apart")
 
     # Uncut grass along the fence, where no mower gets to, and here and there along the paths.
     def grass(x, y, yaw, scale):
@@ -370,9 +394,9 @@ def park(cx, cy):
     for i in range(44):
         along, side = own.uniform(15, 64), own.choice((-1, 1))
         if i % 3:
-            grass(own.choice((-1, 1)) * along, side * own.uniform(2.7, 3.1), 90 + own.uniform(-4, 4), (1.0, own.uniform(0.3, 0.8), 0.55))
+            grass(own.choice((-1, 1)) * along, side * own.uniform(2.75, 3.0), 90 + own.uniform(-4, 4), (1.0, own.uniform(0.3, 0.8), 0.55))
         else:
-            grass(side * own.uniform(2.7, 3.1), own.choice((-1, 1)) * (12 + (along - 15) * 0.5), own.uniform(-4, 4), (1.0, own.uniform(0.3, 0.8), 0.55))
+            grass(side * own.uniform(2.75, 3.0), own.choice((-1, 1)) * (12 + (along - 15) * 0.5), own.uniform(-4, 4), (1.0, own.uniform(0.3, 0.8), 0.55))
     # Shrubs stand together, a step inside the fence.
     for i in range(17):
         x, y = own.choice((-1, 1)) * own.uniform(8, 64), own.choice((-1, 1)) * own.uniform(35.4, 36.8)
@@ -381,7 +405,7 @@ def park(cx, cy):
         kind = 1 + (own.random() < 0.3)
         for _ in range(own.randint(2, 5)):
             sx, sy = x + own.uniform(-3.2, 3.2) * (i % 3 > 0) + own.uniform(-0.7, 0.7), y + own.uniform(-3.2, 3.2) * (i % 3 == 0) + own.uniform(-0.7, 0.7)
-            if abs(sx) < 67.2 and abs(sy) < 37.3 and all(math.hypot(sx - tx, sy - ty) > 1.6 for tx, ty in trees):
+            if abs(sx) < 67.2 and abs(sy) < 37.3 and all(math.dist((sx, sy), one[:2]) > 1.6 for one in trees):
                 stand(f"Shrub_{kind}", cx + sx, cy + sy, own.uniform(0, 360), own.uniform(0.75, 1.2), ground - 0.02)
     # Two benches on each side of the fountain, with the way to it between them.
     for quarter in range(4):

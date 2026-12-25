@@ -221,30 +221,36 @@ AVENUES = [-360, -180, 0, 180, 360]
 STREETS = [-330, -220, -110, 0, 110, 220, 330]
 
 
+def lanes(ax, y0, y1):
+    for dx in (-0.25, 0.25):
+        paint(ax + dx, (y0 + y1) / 2, 0.18, y1 - y0, True)
+    for dx in (-7.5, 7.5):
+        for i in range(int((y1 - y0) // 9)):
+            paint(ax + dx, y0 + 3 + i * 9, 0.2, 3.2)
+
+
+def crossing(ax, sy):
+    for side in (-1, 1):
+        # Zebra bars run along the traffic.
+        for i in range(-11, 12):
+            paint(ax + i * 1.25, sy + side * 12.7, 0.6, 3.4)
+        for i in range(-7, 8):
+            paint(ax + side * 17.6, sy + i * 1.25, 3.4, 0.6)
+        paint(ax + side * 7.3, sy + side * 16.0, 14.0, 0.45)
+        paint(ax + side * 21.0, sy - side * 4.9, 0.45, 9.4)
+
+
 def markings():
     for ax in AVENUES:
         for sy0, sy1 in zip(STREETS, STREETS[1:]):
-            y0, y1 = sy0 + 24, sy1 - 24
-            for dx in (-0.25, 0.25):
-                paint(ax + dx, (y0 + y1) / 2, 0.18, y1 - y0, True)
-            for dx in (-7.5, 7.5):
-                for i in range(int((y1 - y0) // 9)):
-                    paint(ax + dx, y0 + 3 + i * 9, 0.2, 3.2)
+            lanes(ax, sy0 + 24, sy1 - 24)
+        for sy in STREETS:
+            crossing(ax, sy)
     for sy in STREETS:
         for a0, a1 in zip(AVENUES, AVENUES[1:]):
             x0, x1 = a0 + 29, a1 - 29
             for dy in (-0.25, 0.25):
                 paint((x0 + x1) / 2, sy + dy, x1 - x0, 0.18, True)
-    for ax in AVENUES:
-        for sy in STREETS:
-            for side in (-1, 1):
-                # Zebra bars run along the traffic.
-                for i in range(-11, 12):
-                    paint(ax + i * 1.25, sy + side * 12.7, 0.6, 3.4)
-                for i in range(-7, 8):
-                    paint(ax + side * 17.6, sy + i * 1.25, 3.4, 0.6)
-                paint(ax + side * 7.3, sy + side * 16.0, 14.0, 0.45)
-                paint(ax + side * 21.0, sy - side * 4.9, 0.45, 9.4)
 
 
 def furniture():
@@ -478,11 +484,27 @@ def beyond():
             slab(f"Walk_N{i}_{cx}", cx - 75, y0, cx + 75, y1, 0.18, 0.3, "MI_Ground_Sidewalk")
     for i, ax in enumerate(AVENUES):
         backdrop(prop(f"StreetEnd_{i % 3 + 1}"), ax + (-3 if i == 0 else 3 if i == 4 else 0), NORTH - 15, 90, label=f"StreetEnd_{ax}")
-    # Seen along the shore only
-    for y in range(NORTH - 235, FAR_NORTH, -46):
-        for x in (-330, -262, 270, 335):
-            name = dice.choice(MID + HIGH[:2])
-            fixed.add(name, x, y, 0, dice.choice((0, 180)), (1, 1, dice.uniform(0.8, 1.2)), mesh=house(name), use="FIXED")
+    # Over the wreckage one looks up the avenues as far as the skyline: more blocks, and cars nobody came back for.
+    streets = [NORTH - 101 - i * 120 for i in range(5)]
+    for sy in streets[1:]:
+        for cx in COLUMNS:
+            slab(f"Walk_N{sy}_{cx}", cx - 75, sy - 109, cx + 75, sy - 11, 0.18, 0.3, "MI_Ground_Sidewalk")
+            for side in (-1, 1):
+                for back in (35, 83):
+                    name = dice.choice(MID + HIGH[:2])
+                    fixed.add(name, cx + side * 33, sy - back, 0, dice.choice((0, 180)), (1, 1, dice.uniform(0.8, 1.2)), mesh=house(name), use="FIXED")
+    for ax in AVENUES:
+        lanes(ax, streets[0] + 24, NORTH - 38)
+        for sy in streets:
+            crossing(ax, sy)
+            lanes(ax, sy - 96, sy - 24)
+            for side in (-1, 1):
+                for i in range(4):
+                    fixed.add("Lamp", ax + side * 15.8, sy - 25 - i * 24, 0.18, 180 if side > 0 else 0, use="FIXED")
+            for lane in (-11.6, -4.0, 4.0, 11.6):
+                for i in range(7):
+                    if dice.random() < 0.3 and abs(ax + lane) < 372:
+                        fixed.add(dice.choice(CARS), ax + lane + dice.uniform(-0.4, 0.4), sy - 24 - i * 11.5, 0.05, (90 if lane < 0 else -90) + dice.uniform(-6, 6), use="FIXED")
     for y in range(NORTH - 10, FAR_NORTH, -20):
         fixed.add("Quay", EAST - 1.75, y, 0, -90, use="FIXED")
         fixed.add("Quay", WEST + 1.75, y, 0, 90, use="FIXED")

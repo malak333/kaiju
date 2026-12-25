@@ -85,12 +85,18 @@ def city_material(grime_image, first):
     grime = picture(g, "GrimeMap", grime_image, "ORM")
     wide = g.code("return UV / 47.0;", 2, UV=ground)
     g.join(wide, "", grime, "UVs")
+    # Seen from afar the same patches would lie on the ground in rows. Larger ones, turned a little, take their place there.
+    far = picture(g, "GrimeMap", grime_image, "ORM")
+    g.join(g.code("return float2(UV.x * 0.829 + UV.y * 0.559, UV.y * 0.829 - UV.x * 0.559) / 171.0;", 2, UV=ground), "", far, "UVs")
+    dirt = g.node("StaticSwitchParameter", parameter_name="Flat", default_value=False)
+    g.join(g.code("return lerp(Near, Far, smoothstep(80.0, 260.0, Depth * 0.01));", 3, Near=(grime, "RGB"), Far=(far, "RGB"), Depth=g.node("PixelDepth")), "", dirt, "True")
+    g.join(grime, "RGB", dirt, "False")
 
     tint = g.node("VectorParameter", parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
     own = g.code("return float3(R, G, B);", 3, **{c: number(g, "Own" + c, 1.0, use_custom_primitive_data=True, primitive_data_index=2 + i) for i, c in enumerate("RGB")})
     up = g.node("VertexNormalWS")
     share = number(g, "TintByBuilding", 0.0)
-    dirt = number(g, "Grime", 1.0)
+    amount = number(g, "Grime", 1.0)
     shown = g.code(
         "// Whatever no building tints, like bricks on a heap or the stone of a quay, has zeros there. That means its own colour, not black.\n"
         "float3 C = Albedo * Tint.rgb * lerp(1.0, any(Own) ? Own : 1.0, Share);\n"
@@ -100,12 +106,12 @@ def city_material(grime_image, first):
         "float Streak = lerp(1.0, 0.62, smoothstep(0.45, 0.95, Dirt.y) * (1.0 - Top));\n"
         "C *= lerp(1.0, Patch * Streak, Amount);\n"
         "return lerp(C, C * 0.6 + float3(0.11, 0.10, 0.085), Top * 0.35 * Amount * (1.0 - Ground));",
-        3, Albedo=(color, "RGB"), Tint=(tint, ""), Own=own, Share=share, Up=up, Dirt=(grime, "RGB"), Amount=dirt, Ground=number(g, "IsGround", 0.0))
+        3, Albedo=(color, "RGB"), Tint=(tint, ""), Own=own, Share=share, Up=up, Dirt=(dirt, ""), Amount=amount, Ground=number(g, "IsGround", 0.0))
     g.finish(shown, "", P.MP_BASE_COLOR)
     bumpy = g.code("return normalize(float3(N.xy * Strength, N.z));", 3, N=(normal, "RGB"), Strength=number(g, "Bumps", 1.0))
     g.finish(bumpy, "", P.MP_NORMAL)
     wet = g.code("float Puddle = Ground * smoothstep(0.52, 0.72, 1.0 - Dirt.x) * Wet; return saturate(lerp(M.y * (1.0 + 0.15 * (Dirt.z - 0.5)), 0.12, Puddle));",
-                 1, M=(orm, "RGB"), Dirt=(grime, "RGB"), Ground=number(g, "IsGround", 0.0), Wet=number(g, "Wet", 0.6))
+                 1, M=(orm, "RGB"), Dirt=(dirt, ""), Ground=number(g, "IsGround", 0.0), Wet=number(g, "Wet", 0.6))
     g.finish(wet, "", P.MP_ROUGHNESS)
     g.finish(orm, "R", P.MP_AMBIENT_OCCLUSION)
     g.finish(orm, "B", P.MP_METALLIC)

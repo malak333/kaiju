@@ -42,6 +42,10 @@ public:
 
 	FKaijuShake OnShake;
 	FKaijuStep OnStep;
+	/** A whole body came down there, thrown or beaten. */
+	FKaijuStep OnDown;
+
+	const UKaijuEffectsData& GetData() const { return *Data; }
 
 	/** For tests */
 	int32 CountPuffs() const { return Puffs.Num(); }

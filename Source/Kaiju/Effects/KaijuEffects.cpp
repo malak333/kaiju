@@ -174,6 +174,7 @@ void UKaijuEffects::ReactToBody(const AMonsterCharacter& Monster, const FBodyEve
 		Burst(Data->Down, Feet, Hard, Velocity * 0.3);
 		Play(Data->DownSounds, Feet, Hard * 1.4);
 		OnShake.Broadcast(Feet * Kaiju::Metre, 0.7 * Hard, 250.0);
+		OnDown.Broadcast(Monster, Feet, Hard);
 		Slides.Add(&Monster, Feet);
 	}
 	const bool bSliding = Movement.IsMovingOnGround() && Velocity.Size2D() > 8.0

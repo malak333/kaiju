@@ -28,6 +28,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Look")
 	TObjectPtr<UMaterialInterface> GritMaterial;
 
+	/** Decals of broken street. Any of them, turned any way, for a blow of any size. */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	TArray<TObjectPtr<UMaterialInterface>> Cracks;
+
+	/** The same for the feet of someone heavy */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	TArray<TObjectPtr<UMaterialInterface>> Footprints;
+
 	UPROPERTY(EditAnywhere, Category = "Dust")
 	FDustBurst LightHit;
 

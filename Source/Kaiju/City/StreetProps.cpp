@@ -61,7 +61,8 @@ void AStreetProps::Build()
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetCanEverAffectNavigation(false);
 		Part->SetCastShadow(Kind.bShadows);
-		Part->SetReceivesDecals(false);
+		// Paint on the road breaks with the road.
+		Part->SetReceivesDecals(Kind.Use == EStreetPropUse::Fixed);
 		Part->RegisterComponent();
 		Part->AddInstances(Kind.Places, false, true);
 		Parts.Add(Part);

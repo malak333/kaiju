@@ -1,7 +1,7 @@
 """Brings the models, textures and sounds from Art/Generated into Unreal and hands them to the monsters and the effects.
 
 Run the scripts in Scripts/art first, and make_content.py. Needs a renderer: -AllowCommandletRendering and no -nullrhi.
-KAIJU_ART=Golem,Fenrir,Sounds,Dust does only those parts. A part whose files are missing is skipped and said so.
+KAIJU_ART=Golem,Fenrir,Sounds,Dust,Cracks does only those parts. A part whose files are missing is skipped and said so.
 KAIJU_ART_FROM=<folder> takes the files from somewhere else.
 """
 import glob
@@ -12,7 +12,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
-PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Cracks").split(",") if p]
 
 
 def body_material():
@@ -188,6 +188,52 @@ def dust():
     save(data)
 
 
+def cracks():
+    """Broken asphalt, laid on the street from above: craters, and the footprints of giants."""
+    kinds = sorted(os.path.basename(f)[:-len("_Color.png")] for what in ("Crack", "Step") for f in glob.glob(f"{SOURCE}/T_{what}_*_Color.png"))
+    if not kinds:
+        unreal.log_warning("KAIJU skipped the cracks: none painted")
+        return
+    looks = []
+    for kind in kinds:
+        maps = {}
+        for name in ("Color", "Normal", "ORM"):
+            maps[name] = texture(f"{kind}_{name}.png", "/Game/Effects", name)
+            # Nothing else would load it in time: a blow shows it from one frame to the next.
+            maps[name].set_editor_property("never_stream", True)
+            save(maps[name])
+        looks.append(maps)
+
+    g = Graph("/Game/Effects/M_Cracks", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, material_domain=unreal.MaterialDomain.MD_DEFERRED_DECAL)
+    samples = {}
+    for name, sampler in (("Color", "SAMPLERTYPE_COLOR"), ("Normal", "SAMPLERTYPE_NORMAL"), ("ORM", "SAMPLERTYPE_MASKS")):
+        samples[name] = g.node("TextureSampleParameter2D", parameter_name=name, texture=looks[0][name])
+        samples[name].set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, sampler))
+    # It runs outwards while the blow lands.
+    hides = g.code("return Hides * Strength * saturate((Grown * 1.3 - length(UV - 0.5) * 2.0) / 0.3);", 1, UV=g.node("TextureCoordinate"), Hides=(samples["Color"], "A"),
+                   Strength=g.node("ScalarParameter", parameter_name="Strength", default_value=1.0), Grown=g.node("ScalarParameter", parameter_name="Grown", default_value=1.0))
+    g.finish(hides, "", P.MP_OPACITY)
+    g.finish(samples["Color"], "RGB", P.MP_BASE_COLOR)
+    g.finish(samples["Normal"], "RGB", P.MP_NORMAL)
+    g.finish(samples["ORM"], "G", P.MP_ROUGHNESS)
+    parent = g.save()
+
+    made = {"Crack": [], "Step": []}
+    for kind, maps in zip(kinds, looks):
+        name = "MI_" + kind[2:]
+        path = f"/Game/Effects/{name}"
+        one = assets.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(name, "/Game/Effects", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        lib.set_material_instance_parent(one, parent)
+        for key, image in maps.items():
+            lib.set_material_instance_texture_parameter_value(one, key, image)
+        lib.update_material_instance(one)
+        made[kind.split("_")[1]].append(save(one))
+    data = effects()
+    data.set_editor_property("cracks", made["Crack"])
+    data.set_editor_property("footprints", made["Step"])
+    save(data)
+
+
 for part in PARTS:
-    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust}[part]()
+    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Cracks": cracks}[part]()
 unreal.log("KAIJU art ready")

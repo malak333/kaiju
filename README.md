@@ -1,5 +1,7 @@
 # Kaiju
 
+![Golem lifts a fist against Fenrir between the towers of New York](Docs/golem-and-fenrir.jpg)
+
 A giant-monster brawler in a city that stays wrecked, made in Unreal Engine 5.9. Golem, a 50 m stone giant, fights
 Fenrir, a wolf 30 m tall at the shoulder.
 
@@ -104,10 +106,12 @@ Everything is made by the scripts in `Scripts/art`, from nothing: no downloads, 
 |---|---|---|
 | `make_golem.py`, `make_fenrir.py` | Blender 5.3: `blender -b --factory-startup -P Scripts/art/make_golem.py` | The two models and their textures |
 | `make_city_low.py`, `make_city_mid.py`, `make_city_towers.py` | Blender | The buildings, each whole, damaged and in two halves, and the skyline |
-| `make_city_props.py` | Blender | Vehicles, street furniture, trees and docks |
-| `make_city_textures.py` | Python with NumPy and Pillow | Brick, stone, glass, asphalt and the rest of the city's surfaces |
+| `make_city_props.py` | Blender | Vehicles, street furniture, trees, the park's rock and the docks |
+| `make_city_edges.py` | Blender, after the scripts above | Where the map ends: the anchorage of the bridge, wreckage across the streets, piers and a ferry |
+| `make_city_textures.py`, `make_city_green.py` | Python with NumPy and Pillow | Brick, stone, glass, asphalt and the rest of the city's surfaces; bark and leaves |
 | `make_sounds.py`, `make_city_sounds.py`, `make_match_sounds.py` | Python with NumPy | Every sound, and the music |
-| `make_dust.py` | Python with NumPy and Pillow | The dust and the grit |
+| `make_dust.py`, `make_cracks.py`, `make_spray.py` | Python with NumPy and Pillow | Dust and grit, broken asphalt, and the water giants throw up |
+| `make_splash.py` | Python with NumPy and Pillow | The start-up picture and the icon, out of two pictures from the game |
 
 There are no animation clips. `Source/Kaiju/Body` works out every frame from how the monster really moves: each foot is pinned to
 the street until it steps, which is why feet don't slide. To use another model, set `Mesh` in the monster's data asset; its bones

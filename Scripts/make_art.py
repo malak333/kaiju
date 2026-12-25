@@ -13,6 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
 PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Cracks").split(",") if p]
+# A coat is no hard skin, and a low sun would make straw of it. Straight is what comes back of a light that falls straight in and gets lost between the
+# hairs, the gold of the evening first. Airy is what more it gets of the sky, which shines in from all sides. Shine is little, for hairs hide one another.
+COAT = dict(Fenrir=dict(Straight=(0.26, 0.38, 0.66), Airy=0.4, Shine=0.12))
 
 
 def body_material():
@@ -25,10 +28,20 @@ def body_material():
         if default:
             samples[name].set_editor_property("texture", unreal.load_asset(default))
         samples[name].set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, kind))
-    first = next(iter(glob.glob(f"{SOURCE}/T_*_ORM.png")))
-    name = os.path.basename(first).split("_")[1]
-    samples["ORM"].set_editor_property("texture", assets.load_asset(f"/Game/Monsters/{name}/T_{name}_ORM"))
-    g.finish(samples["Color"], "RGB", P.MP_BASE_COLOR)
+    own = [f"/Game/Monsters/{name}/T_{name}_ORM" for name in ("Golem", "Fenrir")]
+    samples["ORM"].set_editor_property("texture", assets.load_asset(next(path for path in own if assets.does_asset_exist(path))))
+    # Eyes, teeth and a wet nose are no coat.
+    coat = g.code("return saturate((Rough - 0.6) / 0.15);", 1, Rough=(samples["ORM"], "G"))
+    color, skin = (samples["Color"], "RGB"), g.node("VertexNormalWS")
+    straight = g.node("VectorParameter", parameter_name="Straight", default_value=unreal.LinearColor(1, 1, 1, 1))
+    airy, shine = (g.node("ScalarParameter", parameter_name=name, default_value=value) for name, value in (("Airy", 0.0), ("Shine", 0.5)))
+    sky = g.node("SkyLightEnvMapSample")
+    g.join(skin, "", sky, "Direction")
+    g.join(g.node("Constant", r=1.0), "", sky, "Roughness")
+    g.finish(g.code("return Color * lerp(1.0, Straight.rgb, Coat * saturate(dot(Skin, Sun)));", 3, Color=color, Straight=straight, Coat=coat, Skin=skin,
+                    Sun=g.node("SkyAtmosphereLightDirection")), "", P.MP_BASE_COLOR)
+    g.finish(g.code("return Color * Sky * Airy * Coat;", 3, Color=color, Sky=sky, Airy=airy, Coat=coat), "", P.MP_EMISSIVE_COLOR)
+    g.finish(g.code("return lerp(0.5, Shine, Coat);", 1, Shine=shine, Coat=coat), "", P.MP_SPECULAR)
     g.finish(samples["Normal"], "RGB", P.MP_NORMAL)
     g.finish(samples["ORM"], "R", P.MP_AMBIENT_OCCLUSION)
     g.finish(samples["ORM"], "G", P.MP_ROUGHNESS)
@@ -61,6 +74,11 @@ def monster(name):
     lib.set_material_instance_parent(paint, body_material())
     for kind, image in maps.items():
         lib.set_material_instance_texture_parameter_value(paint, kind, image)
+    for key, value in COAT.get(name, {}).items():
+        if isinstance(value, tuple):
+            lib.set_material_instance_vector_parameter_value(paint, key, unreal.LinearColor(*value, 1.0))
+        else:
+            lib.set_material_instance_scalar_parameter_value(paint, key, value)
     # Both models are closed, and the fur has blades for either side.
     sides = paint.get_editor_property("base_property_overrides")
     sides.set_editor_property("override_two_sided", False)

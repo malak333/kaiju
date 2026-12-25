@@ -828,9 +828,10 @@ def scar_distance(p, segs, away=False):
     return (out, metres, unit(vec)) if away else out
 
 
-DARK = np.array([0.0250, 0.0245, 0.0262])
-MID = np.array([0.0460, 0.0443, 0.0440])
-PALE = np.array([0.230, 0.219, 0.199])
+# Even where she is pale she is dark: a low sun makes straw of a light grey.
+DARK = np.array([0.0235, 0.0235, 0.0252])
+MID = np.array([0.0400, 0.0398, 0.0415])
+PALE = np.array([0.1520, 0.1490, 0.1460])
 
 
 def paleness(p, n, pale):
@@ -957,7 +958,7 @@ def skin_material(segs):
     # leather of nose and pads
     cells = N.new("ShaderNodeTexVoronoi", {"Vector": P, "Scale": 15.0}, 0, feature="DISTANCE_TO_EDGE")
     peb = N.ramp(cells, 0.0, 0.22)
-    lc = N.mix(peb, (0.022, 0.020, 0.020), N.mix(N.noise(P, 2.0, 4.0), (0.030, 0.027, 0.027), (0.060, 0.052, 0.050)))
+    lc = N.mix(peb, (0.014, 0.013, 0.013), N.mix(N.noise(P, 2.0, 4.0), (0.019, 0.018, 0.018), (0.034, 0.031, 0.031)))
     col, height = N.mix(leather, col, lc), m("ADD", m("MULTIPLY", height, m("SUBTRACT", 1.0, leather)), m("MULTIPLY", m("MULTIPLY", peb, 0.006), leather))
     nose = N.ramp(N.split(P)[2], 20.0, 25.0)
     rough = N.new("ShaderNodeMix", {0: leather, 2: rough, 3: N.new("ShaderNodeMix", {0: nose, 2: 0.80, 3: 0.58})})
@@ -1013,13 +1014,13 @@ def skin_material(segs):
     frayed = m("ADD", dist, m("MULTIPLY", m("SUBTRACT", N.noise(P, 3.0, 3.0), 0.5), 1.7))
     bed = m("MULTIPLY", N.ramp(frayed, 1.45, 0.95), bare)
     core = m("MULTIPLY", m("MULTIPLY", N.ramp(m("ADD", dist, m("MULTIPLY", m("SUBTRACT", pucker, 0.5), 0.5)), 0.62, 0.34), bare), N.ramp(N.noise(P, 0.9, 2.0), 0.30, 0.42))
-    sc = N.mix(N.ramp(pucker, 0.35, 0.65), (0.046, 0.034, 0.033), (0.090, 0.064, 0.059))
-    col = N.mix(core, N.mix(bed, col, sc), N.mix(pucker, (0.105, 0.079, 0.073), (0.195, 0.155, 0.143)))
+    sc = N.mix(N.ramp(pucker, 0.35, 0.65), (0.024, 0.020, 0.020), (0.043, 0.035, 0.035))
+    col = N.mix(core, N.mix(bed, col, sc), N.mix(pucker, (0.050, 0.043, 0.043), (0.090, 0.078, 0.078)))
     rough = N.new("ShaderNodeMix", {0: bed, 2: rough, 3: 0.55})
     ridge = m("ADD", m("MULTIPLY", N.ramp(dist, 1.5, 0.8), -0.07), m("MULTIPLY", core, 0.10))
     height = m("ADD", m("MULTIPLY", height, m("SUBTRACT", 1.0, bed)), m("MULTIPLY", m("ADD", ridge, m("MULTIPLY", m("MULTIPLY", pucker, bed), 0.03)), bare))
 
-    col = N.vec("MINIMUM", N.vec("MAXIMUM", col, (0.02, 0.02, 0.02)), (0.6, 0.6, 0.6))
+    col = N.vec("MINIMUM", N.vec("MAXIMUM", col, (0.012, 0.012, 0.012)), (0.6, 0.6, 0.6))
     bump = N.new("ShaderNodeBump", {"Strength": 1.0, "Distance": 1.0, "Height": height})
     orm = N.new("ShaderNodeCombineXYZ", [1.0, rough, 0.0])
     em_c, em_o = N.new("ShaderNodeEmission", [col]), N.new("ShaderNodeEmission", [orm])
@@ -1436,10 +1437,10 @@ def paint_blades(g, cells, colour, normal, orm):
     r = RNG.random((m, 8))
     base = coat_colour(np.clip(g["pale"] + (r[:, 0] - .5) * .22 + (r[:, 1] > .93) * .25, 0, 1))
     base = base * np.exp((r[:, 2] - 0.5) * 0.50)[:, None]
-    warm = np.stack([1 + 0.10 * (r[:, 3] - .35), np.ones(m), 1 - 0.14 * (r[:, 3] - .35)], 1)
+    warm = np.stack([1 + 0.10 * (r[:, 3] - .5), np.ones(m), 1 - 0.14 * (r[:, 3] - .5)], 1)
     base = base * warm
     grey = np.where(g["guard"], 0.35 + 0.65 * r[:, 4], r[:, 4] ** 2.4)         # grizzled: silver banding below the tip, strongest on guard hairs
-    frost = (grey * (0.55 + 0.9 * value_noise(g["root"], 0.5, 51)))[:, None, None]
+    frost = (grey * (0.42 + 0.68 * value_noise(g["root"], 0.5, 51)))[:, None, None]
     pale = g["pale"][:, None, None]
     band = np.exp(-((t - 0.62) / 0.17) ** 2)
     tone = 0.74 + 0.46 * smoothstep(0.0, 0.55, t) + frost * band * (1.0 - 0.75 * pale)
@@ -1450,13 +1451,14 @@ def paint_blades(g, cells, colour, normal, orm):
     ang = s * freq * 2 * math.pi + ph
     strand = 0.5 + 0.5 * np.sin(ang)
     grain = RNG.random((m, 1, w)) * 0.28 + 0.86
-    tone = tone * (0.78 + 0.40 * strand) * grain * (0.94 + 0.12 * RNG.random((m, h, w)))
-    col = np.clip(base[:, None, None, :] * tone[..., None], 0.02, 0.6)
+    # The dark between the hairs is paint. As a map of hollows it would only keep the light of the sky out, and the sun would gild her down to the skin.
+    tone = tone * (0.78 + 0.40 * strand) * grain * (0.94 + 0.12 * RNG.random((m, h, w))) * (0.43 + 0.42 * smoothstep(0.0, 0.7, t)) * (0.86 + 0.14 * strand)
+    col = np.clip(base[:, None, None, :] * tone[..., None], 0.006, 0.6)
     nx = np.clip(np.cos(ang) * -0.42 + (s - 0.5) * 0.35, -0.8, 0.8) * np.ones((m, h, w))
     ny = np.zeros_like(nx)
     nz = np.sqrt(1 - nx ** 2)
     nor = np.stack([nx, ny, nz], -1) * 0.5 + 0.5
-    ao = np.clip(0.45 + 0.55 * g["ao"], 0, 1)[:, None, None] * (0.50 + 0.50 * smoothstep(0.0, 0.7, t)) * (0.86 + 0.14 * strand)
+    ao = np.clip(0.53 + 0.65 * g["ao"], 0, 1)[:, None, None]
     rough = np.clip(0.80 + 0.10 * (1 - strand) + 0.08 * (1 - t) + 0.08 * (r[:, 2][:, None, None] - .5), 0, 1) * np.ones((m, h, w))
     iy = cells[:, 1][:, None, None] + np.arange(h)[None, :, None]
     ix = cells[:, 0][:, None, None] + np.arange(w)[None, None, :]
@@ -1618,7 +1620,7 @@ def main():
     V[:, 2] = np.maximum(V[:, 2], 0.0)                                         # soles and hair stay on the ground
     log("total:", len(V), "verts,", len(F), "tris")
 
-    colour = np.clip(colour, 0.02, 0.6)
+    colour = np.clip(colour, 0.006, 0.6)
     write_png(os.path.join(OUT, "T_%s_Color.png" % NAME), srgb(colour))
     write_png(os.path.join(OUT, "T_%s_Normal.png" % NAME), normal)
     write_png(os.path.join(OUT, "T_%s_ORM.png" % NAME), orm)

@@ -274,20 +274,31 @@ bool FKaijuLyingFlatTest::RunTest(const FString&)
 			Arena.Run(bLast ? 6.0 : 3.0);
 			const FBodyMotion& Motion = Monster->GetBody()->GetMotion();
 			const FVector Head = Motion.GetStance().Joints[Motion.GetRig().Find(TEXT("head"))];
-			double Ends = 0.0;
-			FString Highest;
+			double Ends = 0.0, Under = 1e9;
+			FString Highest, Lowest;
 			for (const TCHAR* Name : { TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r"), TEXT("paw_l"), TEXT("paw_r"), TEXT("toes_l"), TEXT("toes_r"), TEXT("tail_4") })
 			{
 				const int32 Index = Motion.GetRig().Find(Name);
-				if (Index != INDEX_NONE && Motion.GetStance().Joints[Index].Z > Ends)
+				if (Index == INDEX_NONE)
 				{
-					Ends = Motion.GetStance().Joints[Index].Z;
+					continue;
+				}
+				const double Height = Motion.GetStance().Joints[Index].Z;
+				if (Height > Ends)
+				{
+					Ends = Height;
 					Highest = Name;
 				}
+				if (Height < Under)
+				{
+					Under = Height;
+					Lowest = Name;
+				}
 			}
-			AddInfo(FString::Printf(TEXT("%s, thrown %.0f %.0f %s: head at %.0f %.0f, %.1f m up, %s %.1f m"), bGolem ? TEXT("Golem") : TEXT("Fenrir"), Before.X, Before.Y, bLast ? TEXT("by the last blow") : TEXT("before"),
-				Head.X, Head.Y, Head.Z, *Highest, Ends));
+			AddInfo(FString::Printf(TEXT("%s, thrown %.0f %.0f %s: head at %.0f %.0f, %.1f m up, %s %.1f m, %s %.1f m"), bGolem ? TEXT("Golem") : TEXT("Fenrir"), Before.X, Before.Y, bLast ? TEXT("by the last blow") : TEXT("before"),
+				Head.X, Head.Y, Head.Z, *Highest, Ends, *Lowest, Under));
 			TestTrue(TEXT("Nothing of it hangs in the air"), Ends < 5.5 && Head.Z < (bGolem ? 10.5 : 5.0));
+			TestTrue(TEXT("And nothing is buried"), Under > -1.0);
 			TestTrue(TEXT("He went over backwards"), !bGolem || bLast || Head.X < -10.0);
 		}
 	}

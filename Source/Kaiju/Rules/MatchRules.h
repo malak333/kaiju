@@ -43,6 +43,10 @@ struct KAIJU_API FMatchStats
 	UPROPERTY(EditAnywhere, Category = "Falls")
 	float LieTime = 3.f;
 
+	/** After a last blow that sent it flying it lies at least this long where it came to rest, before it rises or the result is shown. */
+	UPROPERTY(EditAnywhere, Category = "Falls")
+	float RestTime = 1.2f;
+
 	/** Health it rises with after its first fall, its second, and so on. The last entry counts for all after it. */
 	UPROPERTY(EditAnywhere, Category = "Falls")
 	TArray<float> RiseShares = { 0.25f };
@@ -84,6 +88,9 @@ struct FMatchFighter
 	/** Fallen, and about to rise */
 	bool bDown = false;
 	double DownFor = 0.0;
+	/** Still flying, or sliding along the street. Whoever watches the monster says so. */
+	bool bThrown = false;
+	double RestsFor = 0.0;
 	/** Knocked out for good */
 	bool bOut = false;
 	/** When it fell before the final fall, on the match clock */
@@ -118,6 +125,8 @@ struct KAIJU_API FMatch
 private:
 	void Go(EMatchPhase To) { Phase = To; Time = 0.0; }
 	void Decide(const FMatchStats& Stats, TArray<FMatchNews>& News);
+	/** Whoever is down has lain still for a moment. Nobody waits forever for that. */
+	bool HasSettled(const FMatchStats& Stats, const FMatchFighter& One, double Since) const;
 
 	/** Seconds since the first final knockout */
 	double OutFor = 0.0;

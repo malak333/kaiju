@@ -282,8 +282,8 @@ void UKaijuCombatSubsystem::Tick(float DeltaTime)
 
 void UKaijuCombatSubsystem::Deal(AMonsterCharacter* Attacker, AMonsterCharacter& Victim, double Damage)
 {
-	// Who lies there beaten is no use to anyone.
-	const bool bCounts = Victim.GetMonsterMovement()->GetFight().State != EMonsterState::Fallen;
+	// Who is beaten already is no use to anyone.
+	const bool bCounts = !Victim.GetMonsterMovement()->GetFight().bBeaten;
 	Victim.Hurt(Damage);
 	const auto Fill = [Damage](AMonsterCharacter& Monster, bool bDealt)
 	{

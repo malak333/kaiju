@@ -42,6 +42,7 @@ FBodyInput UMonsterBodyComponent::Look() const
 	Input.bLifted = Movement.GetFight().State == EMonsterState::Held && !Input.bDragged;
 	Input.DragWay = Input.bDragged ? Movement.GetHolder()->GetActorForwardVector() : FVector::ForwardVector;
 	Input.GripSide = Movement.GetRival() ? Movement.GetRival()->GetMonsterMovement()->GetHeldSide() : 1.0;
+	Input.Rolled = Movement.GetRolled();
 	Input.Anger = Movement.GetUnchained() > 0.0 ? 1.0 : Monster.IsEnraged() ? 0.8 : 0.0;
 	return Input;
 }

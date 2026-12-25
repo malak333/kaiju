@@ -45,12 +45,6 @@ private:
 		double Shown = 0.0;
 		double DustAt = 0.0;
 	};
-	struct FDebris
-	{
-		TWeakObjectPtr<UGeometryCollectionComponent> Pieces;
-		double Age = 0.0;
-		bool bSinking = false;
-	};
 	/** Dust that keeps welling up where a building came down */
 	struct FCloud
 	{
@@ -62,11 +56,18 @@ private:
 		double Age = 0.0;
 		double Next = 0.0;
 	};
+	struct FDebris
+	{
+		TWeakObjectPtr<UGeometryCollectionComponent> Pieces;
+		FCloud Dust;
+		double Age = 0.0;
+		bool bSinking = false;
+	};
 
 	void React(const FCityEvent& Event);
 	void Mark(const ADestructibleBuilding& Building);
 	void Unmark(const ADestructibleBuilding& Building);
-	void Scatter(const ADestructibleBuilding& Building);
+	void Scatter(const ADestructibleBuilding& Building, const FCloud& Dust);
 	/** Makes every kind of debris once and throws it away again. The engine prepares each on its first use, and that takes longer than a frame. */
 	void Prepare(UWorld& World);
 	static UGeometryCollectionComponent* Lay(UWorld& World, const UBuildingData& Kind, const FTransform& Where, const FVector& Speed, const FVector& Spin, const FLinearColor& Tint);

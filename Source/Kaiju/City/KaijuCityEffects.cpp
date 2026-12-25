@@ -22,6 +22,7 @@
 #include "RendererInterface.h"
 #include "StaticMeshResources.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
@@ -29,15 +30,19 @@
 
 namespace
 {
-	/** Pieces lie there this long, then sink into the street. Seconds. */
 	/** Seconds a fallen building goes on giving off dust, and between one cloud and the next */
 	constexpr double CloudTime = 1.7;
 	constexpr double CloudEvery = 0.4;
 	/** Pieces of buildings fall as fast as everything else here, faster than in real life. The solver knows them as a group with a gravity of its own. */
 	constexpr double DebrisGravity = 24.5;
 	constexpr int32 DebrisGroup = 1;
+	/** They lie there this long, then sink into the street, and slower than they fell. Seconds and m/s2. */
 	constexpr double DebrisLife = 6.0;
-	constexpr double SinkTime = 1.6;
+	constexpr double SinkTime = 3.2;
+	constexpr double SinkGravity = 4.2;
+	/** Share of the dust of the fall that comes up while they sink */
+	constexpr double SinkDust = 0.4;
+	constexpr int32 SinkGroup = 2;
 	constexpr int32 MostDebris = 5;
 	/** m/s the pieces start with at most */
 	constexpr double FastestDebris = 38.0;
@@ -86,6 +91,7 @@ void UKaijuCityEffects::OnWorldBeginPlay(UWorld& World)
 		Scene->GetSolver()->EnqueueCommandImmediate([Solver = Scene->GetSolver()]()
 		{
 			Solver->GetEvolution()->GetGravityForces().SetAcceleration(Chaos::FVec3(0.0, 0.0, -DebrisGravity * Kaiju::Metre), DebrisGroup);
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(Chaos::FVec3(0.0, 0.0, -SinkGravity * Kaiju::Metre), SinkGroup);
 		});
 	}
 	Prepare(World);
@@ -154,15 +160,14 @@ void UKaijuCityEffects::React(const FCityEvent& Event)
 	{
 		Unmark(*Building);
 		BuryCars(*Building);
-		Scatter(*Building);
+		// The dust runs out along everything that came down.
+		const FVector Hinge(Building->GetPiece().Hinge, Building->GetGround());
+		Clouds.Add({ Hinge, Way, FVector::Dist2D(Hinge, Event.Place) * 2.0, Building->GetPiece().HalfWidth, 0.55 + Size * 0.45 });
+		Scatter(*Building, Clouds.Last());
 		const EBuildingClass Class = Building->GetClassOf();
 		Effects->Play((Class == EBuildingClass::Weak ? Data->SmallCollapseSounds : Class == EBuildingClass::Medium ? Data->MediumCollapseSounds : Data->LargeCollapseSounds).Sounds,
 			Event.Place, 1.2 + Size * 0.8);
 		Effects->OnShake.Broadcast(Event.Place * Kaiju::Metre, 0.55 + Size * 0.45, 500.0);
-		// The dust runs out along everything that came down.
-		const FVector Hinge(Building->GetPiece().Hinge, Building->GetGround());
-		const double Reach = FVector::Dist2D(Hinge, Event.Place) * 2.0;
-		Clouds.Add({ Hinge, Way, Reach, Building->GetPiece().HalfWidth, 0.55 + Size * 0.45 });
 		break;
 	}
 	case ECityNews::Flattened:
@@ -191,15 +196,16 @@ void UKaijuCityEffects::Mark(const ADestructibleBuilding& Building)
 		AActor* Actor = GetWorld()->SpawnActor<AActor>();
 		UDecalComponent* Decal = NewObject<UDecalComponent>(Actor);
 		Actor->SetRootComponent(Decal);
-		Decal->SetDecalMaterial(Data->ShadowMaterial);
+		// Before anyone sees it, or it flashes up at full strength for a moment.
+		One.Paint = UMaterialInstanceDynamic::Create(Data->ShadowMaterial, Decal);
+		One.Paint->SetScalarParameterValue(TEXT("Strength"), 0.f);
+		One.Paint->SetVectorParameterValue(TEXT("Size"), FLinearColor(Reach, Piece.HalfWidth * 2.0, 0.f));
+		Decal->SetDecalMaterial(One.Paint.Get());
 		Decal->DecalSize = FVector(9.0, Piece.HalfWidth, Reach * 0.5) * Kaiju::Metre;
 		Decal->SetFadeScreenSize(0.f);
 		Decal->SetWorldLocationAndRotation(Middle * Kaiju::Metre, FRotator(-90.0, Yaw, 0.0));
 		Decal->RegisterComponent();
 		One.Decal = Decal;
-		One.Paint = Decal->CreateDynamicMaterialInstance();
-		One.Paint->SetScalarParameterValue(TEXT("Strength"), 0.f);
-		One.Paint->SetVectorParameterValue(TEXT("Size"), FLinearColor(Reach, Piece.HalfWidth * 2.0, 0.f));
 	}
 }
 
@@ -278,7 +284,7 @@ void UKaijuCityEffects::Prepare(UWorld& World)
 	}
 }
 
-void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
+void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building, const FCloud& Dust)
 {
 	if (!Building.Data->Debris || IsRunningDedicatedServer())
 	{
@@ -299,7 +305,7 @@ void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
 	{
 		Debris.RemoveAt(0);
 	}
-	Debris.Add({ Pieces });
+	Debris.Add({ Pieces, Dust });
 }
 
 void UKaijuCityEffects::StepOnCars(const AMonsterCharacter& Monster, const FVector& Step, double Strength)
@@ -521,8 +527,14 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 		}
 		else if (One.Age > DebrisLife && !One.bSinking)
 		{
+			// Only what they rest on may change. Without any collision they would get new bodies, and the whole house would stand there again.
 			One.bSinking = true;
-			Pieces->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Pieces->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+			Pieces->SetGravityGroupIndex(SinkGroup);
+			const TArray<Chaos::FPhysicsObjectHandle> All = Pieces->GetAllPhysicsObjects();
+			FPhysicsObjectExternalInterface::LockWrite(All)->WakeUp(All);
+			One.Dust.Size *= SinkDust;
+			Clouds.Add(One.Dust);
 		}
 	}
 }

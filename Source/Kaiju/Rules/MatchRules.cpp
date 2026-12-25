@@ -1,5 +1,11 @@
 #include "Rules/MatchRules.h"
 
+namespace
+{
+	/** Seconds after which it doesn't matter any more where a beaten monster is */
+	constexpr double LongestWait = 9.0;
+}
+
 double FMatchStats::Storm(double Clock) const
 {
 	const double Share = FMath::Clamp(Clock / FMath::Max(1.f, FinalFallAt), 0.0, 1.0);
@@ -22,6 +28,10 @@ void FMatch::Begin(const FMatchStats& Stats, TArray<FMatchNews>& News)
 void FMatch::Advance(const FMatchStats& Stats, const bool (&Empty)[2], double Dt, TArray<FMatchNews>& News)
 {
 	Time += Dt;
+	for (FMatchFighter& One : Fighters)
+	{
+		One.RestsFor = One.bThrown ? 0.0 : One.RestsFor + Dt;
+	}
 	switch (Phase)
 	{
 	case EMatchPhase::Intro:
@@ -33,7 +43,7 @@ void FMatch::Advance(const FMatchStats& Stats, const bool (&Empty)[2], double Dt
 		return;
 
 	case EMatchPhase::Over:
-		if (Time >= Stats.ResultAfter)
+		if (Time >= Stats.ResultAfter && HasSettled(Stats, Fighters[0], Time) && HasSettled(Stats, Fighters[1], Time))
 		{
 			Go(EMatchPhase::Result);
 			News.Add({ EMatchEvent::ResultShown });
@@ -66,7 +76,7 @@ void FMatch::Advance(const FMatchStats& Stats, const bool (&Empty)[2], double Dt
 		{
 			// Whoever fell before the final fall still gets up after it.
 			One.DownFor += Dt;
-			if (One.DownFor >= Stats.LieTime)
+			if (One.DownFor >= Stats.LieTime && HasSettled(Stats, One, One.DownFor))
 			{
 				One.bDown = false;
 				News.Add({ EMatchEvent::Rises, I, Stats.RiseShare(One.Falls.Num()) });
@@ -98,6 +108,11 @@ void FMatch::Advance(const FMatchStats& Stats, const bool (&Empty)[2], double Dt
 			Decide(Stats, News);
 		}
 	}
+}
+
+bool FMatch::HasSettled(const FMatchStats& Stats, const FMatchFighter& One, double Since) const
+{
+	return !(One.bDown || One.bOut) || One.RestsFor >= Stats.RestTime || Since >= LongestWait;
 }
 
 void FMatch::Decide(const FMatchStats& Stats, TArray<FMatchNews>& News)

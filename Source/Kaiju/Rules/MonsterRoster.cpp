@@ -525,6 +525,11 @@ namespace KaijuRoster
 			{ TEXT("spine"), { 4, 0, 3 } }, { TEXT("chest"), { 0, 0, 4 } }, { TEXT("head"), { 36, 28, 8 } },
 			{ TEXT("upperarm_l"), { -7, 0, 24 } }, { TEXT("forearm_l"), { -14, 0, -42 } }, { TEXT("upperarm_r"), { -6, 0, -6 } }, { TEXT("forearm_r"), { -12, 0, -5 } },
 			{ TEXT("thigh_l"), { -7, 0, 16 } }, { TEXT("shin_l"), { -2, 0, -6 } }, { TEXT("thigh_r"), { -4, 0, -10 } }, { TEXT("shin_r"), { -10, 0, 0 } } });
+		// On his face they sink forward instead, one knee is drawn up, and his head lies on its side.
+		Stats.FacePose = Pose(FVector::ZeroVector, {
+			{ TEXT("spine"), { -3, 0, -3 } }, { TEXT("chest"), { -2, 0, -4 } }, { TEXT("head"), { 4, 34, 6 } },
+			{ TEXT("upperarm_l"), { 16, 0, 24 } }, { TEXT("forearm_l"), { 12, 0, -42 } }, { TEXT("upperarm_r"), { 14, 0, -6 } }, { TEXT("forearm_r"), { 10, 0, -5 } },
+			{ TEXT("thigh_l"), { 8, 0, 16 } }, { TEXT("shin_l"), { -6, 0, -6 } }, { TEXT("thigh_r"), { 9, 0, -10 } }, { TEXT("shin_r"), { -4, 0, 0 } } });
 		Stats.StaggerPose = Pose(FVector(-4, 0, -4), {
 			{ TEXT("pelvis"), { 4, 0, 4 } }, { TEXT("spine"), { 12, 6, 6 } }, { TEXT("chest"), { 10, 8, 4 } }, { TEXT("head"), { 16, 14, 10 } },
 			{ TEXT("upperarm_l"), { 40, 0, 62 } }, { TEXT("forearm_l"), { 40, 0, 0 } }, { TEXT("upperarm_r"), { -24, 0, -48 } }, { TEXT("forearm_r"), { 34, 0, 0 } } });

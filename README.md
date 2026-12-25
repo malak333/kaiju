@@ -110,7 +110,7 @@ Everything is made by the scripts in `Scripts/art`, from nothing: no downloads, 
 | `make_city_edges.py` | Blender, after the scripts above | Where the map ends: the anchorage of the bridge, wreckage across the streets, piers and a ferry |
 | `make_city_textures.py`, `make_city_green.py` | Python with NumPy and Pillow | Brick, stone, glass, asphalt and the rest of the city's surfaces; bark and leaves |
 | `make_sounds.py`, `make_city_sounds.py`, `make_match_sounds.py` | Python with NumPy | Every sound, and the music |
-| `make_dust.py`, `make_cracks.py`, `make_spray.py` | Python with NumPy and Pillow | Dust and grit, broken asphalt, and the water giants throw up |
+| `make_dust.py`, `make_cracks.py`, `make_spray.py`, `make_fire.py` | Python with NumPy and Pillow | Dust and grit, broken asphalt, the water giants throw up, and the flames of burning floors |
 | `make_splash.py` | Python with NumPy and Pillow | The start-up picture and the icon, out of two pictures from the game |
 
 There are no animation clips. `Source/Kaiju/Body` works out every frame from how the monster really moves: each foot is pinned to

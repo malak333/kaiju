@@ -28,7 +28,7 @@ class KAIJU_API FMatchShots
 {
 public:
 	void Start(const UWorld& World, EMatchView InView, const AMonsterCharacter* const (&Monsters)[2], int32 Winner);
-	void Advance(double Dt) { Time += Dt; }
+	void Advance(double Dt);
 	EMatchView GetView() const { return View; }
 	double GetTime() const { return Time; }
 	/** Someone who has to be seen whatever stands in the way: the loser going down, the winner afterwards. Otherwise nobody. */
@@ -55,6 +55,8 @@ private:
 	struct FArc
 	{
 		TWeakObjectPtr<const AMonsterCharacter> Who;
+		/** Someone who is still flying is awaited here, where it will come to rest. Otherwise the camera goes where its feet go. */
+		TOptional<FVector> Awaits;
 		double Yaw = 0.0;
 		double Swing = 0.0;
 		double Distance = 100.0;
@@ -64,9 +66,12 @@ private:
 		double AimAhead = 0.0;
 	};
 
-	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, double Far, const FSide& Side, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;
+	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, const FVector& Feet, double Far, const FSide& Side, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;
+	FArc FindFall(const UWorld& World, const AMonsterCharacter* Loser, const FVector& Rest, double Yaw, const AMonsterCharacter* Winner) const;
 	void FindFlight(const UWorld& World, const AMonsterCharacter* const (&Monsters)[2]);
-	/** Share runs from 0 to 1 along the arc. Aside turns the view, so that the monster stands beside the middle. */
+	/** Where the camera stands, seen from the feet it goes round. Share runs from 0 to 1 along the arc. */
+	static FVector StandsAt(const FArc& Arc, double Share, double Closer);
+	/** Aside turns the view, so that the monster stands beside the middle. */
 	void LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const;
 	void LookFromAbove(double Turn, FMinimalViewInfo& Out) const;
 
@@ -74,6 +79,7 @@ private:
 	double Time = 0.0;
 	FArc Arcs[2];
 	FArc Last;
+	TWeakObjectPtr<const AMonsterCharacter> LastsRival;
 
 	static constexpr int32 FlightPoints = 48;
 	FVector2D Center = FVector2D::ZeroVector;

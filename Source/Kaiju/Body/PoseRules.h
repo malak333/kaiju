@@ -114,6 +114,10 @@ struct KAIJU_API FMonsterBodyStats
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	FMonsterPose DownPose;
 
+	/** The same on its face. Left empty, it makes no difference. */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	FMonsterPose FacePose;
+
 	/** Out of health, on the ground. Left empty, it lies as it does after a landing. */
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	FMonsterPose FallenPose;

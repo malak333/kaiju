@@ -524,6 +524,8 @@ struct KAIJU_API FMonsterFight
 	/** Presses while pinned or held, not counted off yet */
 	int32 Mashed = 0;
 	bool bTouchedDown = false;
+	/** Out of health, from the blow that did it until it rises. In the air it isn't lying yet. */
+	bool bBeaten = false;
 
 	TOptional<EMonsterMove> Waiting;
 	double WaitingFor = 0.0;
@@ -568,8 +570,8 @@ struct KAIJU_API FMonsterFight
 	/** Lets a held move go on to its end: a roll that hits a wall, a drag that is torn loose. */
 	void EndHold() { bStop = true; }
 
-	/** Out of health: down and helpless until Rise. */
-	void Fall();
+	/** Out of health: down and helpless until Rise. Whoever is thrown or in the air flies on first, and lies where it comes to rest. */
+	void Fall(bool bOnGround);
 	void Rise(const FMonsterFightStats& Stats);
 	/** Drops whatever it is doing. Who is flying or lying down still lands and gets up. */
 	void Halt();

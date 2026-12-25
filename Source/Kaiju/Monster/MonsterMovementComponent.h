@@ -99,6 +99,8 @@ public:
 	bool TakeThrows() { const bool bWas = Fight.bThrows; Fight.bThrows = false; return bWas; }
 	/** How far it is from where its holder wants it, in metres. A building can keep it back. */
 	double GetTornFrom() const;
+	/** Degrees it has turned round its own length, lying or flying */
+	double GetRolled() const { return Rolled; }
 	/** On which side it hangs in a rival's jaws: 1 is right, -1 left */
 	double GetHeldSide() const { return HeldSide; }
 	void EndHold() { Fight.EndHold(); }
@@ -197,6 +199,8 @@ private:
 	void LeaveBuildings();
 	/** The visible body lies far beyond its capsule: small houses under it break, and it comes out of every wall that stands. In flight it comes round, to hit a wall with its flank. */
 	void LieClear(double Dt);
+	/** Thrown or knocked over sideways it rolls on, until it lies on its back or on its face. */
+	void RollOver(double Dt);
 	/** Which way it goes over when it is beaten, or nothing if it is lying already */
 	FVector2D Topples() const;
 	void PartFromMonsters();
@@ -215,6 +219,8 @@ private:
 	double LieTurn = 0.0;
 	double LieSpin = 0.0;
 	double LieSlide = 0.0;
+	double Rolled = 0.0;
+	double RollSpeed = 0.0;
 	/** Where she swings to instead of running into a wall, and which way a wall right beside her faces. Zero for none. */
 	FVector2D Swing = FVector2D::ZeroVector;
 	FVector2D WallBeside = FVector2D::ZeroVector;

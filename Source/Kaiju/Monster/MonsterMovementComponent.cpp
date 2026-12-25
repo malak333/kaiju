@@ -173,6 +173,7 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 		}
 	}
 	LieClear(Step);
+	RollOver(Step);
 	StopIgnoringLeftBuildings();
 	PartFromMonsters();
 	TellNews();
@@ -374,10 +375,17 @@ void UMonsterMovementComponent::Fall()
 {
 	// The last step it takes is how its body knows where to go over.
 	const FVector2D Way = Topples() * 2.0 * Kaiju::Metre;
-	Fight.Fall();
+	if (Fight.State != EMonsterState::Launched)
+	{
+		Crashed.Reset();
+	}
+	Fight.Fall(IsMovingOnGround());
 	DropFromGrip();
 	LoseGears();
-	Velocity = FVector(Way, Velocity.Z);
+	if (Fight.State == EMonsterState::Fallen)
+	{
+		Velocity = FVector(Way, 0.0);
+	}
 }
 
 void UMonsterMovementComponent::LoseGears()

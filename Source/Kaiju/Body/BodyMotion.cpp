@@ -6,6 +6,8 @@ namespace
 	constexpr double BallFlesh = 4.5;
 	/** A body that moved further than this in one frame was put there, in metres. */
 	constexpr double Jumped = 30.0;
+	/** Thrown forwards, by no more than 60 degrees to either side, it comes down on its face, and otherwise on its back. */
+	constexpr double Forwards = 0.5;
 
 	double Ease(double Share) { return FMath::SmoothStep(0.0, 1.0, Share); }
 	double Share(double Value, double From, double To) { return FMath::Clamp((Value - From) / FMath::Max(To - From, 1e-6), 0.0, 1.0); }
@@ -34,6 +36,7 @@ void FBodyMotion::Start(const FMonsterRig& InRig, const FMonsterBodyStats& Stats
 	Action.Reset(Rig.Names.Num());
 	ActionFrom = Action;
 	LastVelocity = Input.Velocity;
+	LastRolled = Input.Rolled;
 	FGaitBody Body;
 	Body.Feet = Input.Feet;
 	Body.Yaw = Input.Yaw;
@@ -50,6 +53,8 @@ void FBodyMotion::Step(const FMonsterBodyStats& Stats, const FMonsterFightStats&
 	}
 	Time += Dt;
 	SwingPeak = Stats.SwingPeak;
+	// She lands on her feet even when she is beaten, and only then do they give way.
+	const bool bGivesWay = Fight.State == EMonsterState::Fallen && LastState == EMonsterState::Launched && Stats.DownTilt < Stats.FallenTilt;
 	StepAction(Stats, FightStats, Fight, Input, Dt, Events);
 	StepTilt(Stats, FightStats, Fight, Input, Dt);
 	StepRoot(Stats, FightStats, Fight, Input, Dt);
@@ -85,7 +90,7 @@ void FBodyMotion::Step(const FMonsterBodyStats& Stats, const FMonsterFightStats&
 			Sink.Speed -= Stats.StepSink * UE_DOUBLE_TWO_PI * 1.6 / FMath::Max(1, Homes.Num() / 2);
 		}
 	}
-	Events.bCameDown |= bDown && !bWasDown;
+	Events.bCameDown |= (bDown && !bWasDown) || bGivesWay;
 	bWasDown = bDown;
 	if (Events.bCameDown)
 	{
@@ -172,6 +177,7 @@ void FBodyMotion::StepAction(const FMonsterBodyStats& Stats, const FMonsterFight
 
 	FPoseLayer Rest;
 	Rest.Reset(Rig.Names.Num());
+	const FMonsterPose& Down = TiltWay.X > Forwards && !Stats.FacePose.Bones.IsEmpty() ? Stats.FacePose : Stats.DownPose;
 	const auto Go = [this](const FPoseLayer& To, double Seconds) { Action = KaijuRules::BlendLayers(ActionFrom, To, Ease(Share(ActionTime, 0.0, Seconds))); };
 
 	switch (Fight.State)
@@ -211,13 +217,13 @@ void FBodyMotion::StepAction(const FMonsterBodyStats& Stats, const FMonsterFight
 			ActionFrom = Action;
 			ActionTime = 0.0;
 		}
-		Go(KaijuRules::ToLayer(Rig, Fight.bTouchedDown ? Stats.DownPose : Stats.FlyingPose), Fight.bTouchedDown ? 0.3 : 0.25);
+		Go(KaijuRules::ToLayer(Rig, Fight.bTouchedDown ? Down : Stats.FlyingPose), Fight.bTouchedDown ? 0.3 : 0.25);
 		break;
 	case EMonsterState::Fallen:
-		Go(KaijuRules::ToLayer(Rig, Stats.FallenPose.Bones.IsEmpty() ? Stats.DownPose : Stats.FallenPose), 0.45);
+		Go(KaijuRules::ToLayer(Rig, Stats.FallenPose.Bones.IsEmpty() ? Down : Stats.FallenPose), 0.45);
 		break;
 	case EMonsterState::Pinned:
-		Go(KaijuRules::ToLayer(Rig, Stats.DownPose), 0.25);
+		Go(KaijuRules::ToLayer(Rig, Down), 0.25);
 		break;
 	case EMonsterState::GettingUp:
 		Go(Rest, FightStats.GetUpTime);
@@ -382,6 +388,9 @@ FTransform FBodyMotion::RootOf(const FMonsterBodyStats& Stats, const FBodyInput&
 
 void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightStats& FightStats, const FMonsterFight& Fight, const FBodyInput& Input, double Dt)
 {
+	// Its head still points the same way after it has rolled over.
+	TiltWay = TiltWay.RotateAngleAxis(LastRolled - Input.Rolled, FVector::UpVector);
+	LastRolled = Input.Rolled;
 	bFell = Fight.State == EMonsterState::Fallen || (bFell && Fight.State == EMonsterState::GettingUp);
 	const double Lying = bFell ? Stats.FallenTilt : Stats.DownTilt;
 	if (Fight.State == EMonsterState::Launched)
@@ -409,13 +418,16 @@ void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightSt
 	}
 	else if (Fight.State == EMonsterState::Pinned || Fight.State == EMonsterState::Fallen)
 	{
-		// Flat on its face, the way the building came.
 		const FVector Way = FRotator(0.0, Input.Yaw, 0.0).UnrotateVector(Input.Velocity.GetSafeNormal2D());
-		TiltWay = Way.IsNearlyZero() ? TiltWay : Way;
 		if (bFell && Stats.DownTilt < Stats.FallenTilt)
 		{
-			// Legs that hold in every landing give way to the side.
-			TiltWay = TiltWay.Y < 0.0 ? -FVector::RightVector : FVector::RightVector;
+			// Legs that hold in every landing give way to the side that the pose lies on.
+			TiltWay = FVector::RightVector;
+		}
+		else if (!Way.IsNearlyZero() && Tilt < 30.0)
+		{
+			// Flat on its face, the way the building came. Who lies already stays as it is.
+			TiltWay = Way;
 		}
 		Tilt = FMath::Lerp(Lying, Tilt, FMath::Exp(-(bFell ? 5.0 : 9.0) * Dt));
 	}
@@ -428,6 +440,10 @@ void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightSt
 	{
 		Tilt *= FMath::Exp(-8.0 * Dt);
 	}
+
+	const bool bLies = Fight.State == EMonsterState::Launched || Fight.State == EMonsterState::Pinned || Fight.State == EMonsterState::Fallen;
+	const double Off = FMath::RadiansToDegrees(FMath::Atan2(TiltWay.Y, TiltWay.X));
+	Askew = !bLies || Stats.DownTilt < Stats.FallenTilt ? 0.0 : TiltWay.X > Forwards ? Off : Off - FMath::Sign(Off) * 180.0;
 
 	const FMonsterSpecial* Roll = Fight.Doing(FightStats, EMoveKind::Roll);
 	const bool bCurls = Roll && (Fight.bHolding || (Curl > 0.3 && Fight.StrikeTime >= Roll->Strike.WindUp));

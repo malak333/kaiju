@@ -245,11 +245,18 @@ bool FKaijuLyingFlatTest::RunTest(const FString&)
 {
 	// Whatever happened to it before, a beaten monster lies on the street with everything it has: he on his back, she on her right side.
 	const FVector Throws[] = { FVector::ZeroVector, FVector(-16, 0, 14), FVector(16, 0, 14), FVector(0, -16, 14), FVector(0, 16, 14) };
-	for (const EMonsterKind Kind : { EMonsterKind::Golem, EMonsterKind::Fenrir })
+	for (int32 Case = 0; Case < 4; ++Case)
 	{
+		const EMonsterKind Kind = Case % 2 == 0 ? EMonsterKind::Golem : EMonsterKind::Fenrir;
 		const bool bGolem = Kind == EMonsterKind::Golem;
+		// The throw was the last blow, or it had got up again after it.
+		const bool bLast = Case >= 2;
 		for (const FVector& Before : Throws)
 		{
+			if (bLast && Before.IsZero())
+			{
+				continue;
+			}
 			FArena Arena;
 			if (!Arena.Start(*this)) { return false; }
 			AMonsterCharacter* Monster = Arena.Add(Kind);
@@ -257,22 +264,31 @@ bool FKaijuLyingFlatTest::RunTest(const FString&)
 			if (!Before.IsZero())
 			{
 				Throw(Monster, Before);
+			}
+			if (!Before.IsZero() && !bLast)
+			{
 				Arena.TimeUntil([&] { return Monster->GetMonsterMovement()->GetFight().State == EMonsterState::Free; }, [] {});
 				Arena.Run(0.6);
 			}
 			Monster->Fall();
-			Arena.Run(3.0);
+			Arena.Run(bLast ? 6.0 : 3.0);
 			const FBodyMotion& Motion = Monster->GetBody()->GetMotion();
 			const FVector Head = Motion.GetStance().Joints[Motion.GetRig().Find(TEXT("head"))];
 			double Ends = 0.0;
+			FString Highest;
 			for (const TCHAR* Name : { TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r"), TEXT("paw_l"), TEXT("paw_r"), TEXT("toes_l"), TEXT("toes_r"), TEXT("tail_4") })
 			{
 				const int32 Index = Motion.GetRig().Find(Name);
-				Ends = FMath::Max(Ends, Index == INDEX_NONE ? 0.0 : Motion.GetStance().Joints[Index].Z);
+				if (Index != INDEX_NONE && Motion.GetStance().Joints[Index].Z > Ends)
+				{
+					Ends = Motion.GetStance().Joints[Index].Z;
+					Highest = Name;
+				}
 			}
-			AddInfo(FString::Printf(TEXT("%s, thrown %.0f %.0f before: head at %.0f %.0f, %.1f m up, hands, feet and tail %.1f m"), bGolem ? TEXT("Golem") : TEXT("Fenrir"), Before.X, Before.Y, Head.X, Head.Y, Head.Z, Ends));
+			AddInfo(FString::Printf(TEXT("%s, thrown %.0f %.0f %s: head at %.0f %.0f, %.1f m up, %s %.1f m"), bGolem ? TEXT("Golem") : TEXT("Fenrir"), Before.X, Before.Y, bLast ? TEXT("by the last blow") : TEXT("before"),
+				Head.X, Head.Y, Head.Z, *Highest, Ends));
 			TestTrue(TEXT("Nothing of it hangs in the air"), Ends < 5.5 && Head.Z < (bGolem ? 10.5 : 5.0));
-			TestTrue(TEXT("He went over backwards"), !bGolem || Head.X < -10.0);
+			TestTrue(TEXT("He went over backwards"), !bGolem || bLast || Head.X < -10.0);
 		}
 	}
 

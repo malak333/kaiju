@@ -68,6 +68,7 @@ namespace
 	constexpr FGlide SlidesOut { 26.0, 160.0, 45.0 };
 	constexpr FGlide ComesRound { 130.0, 900.0, 330.0 };
 	constexpr FGlide Tumbles { 280.0, 1800.0, 1500.0 };
+	constexpr FGlide RollsOver { 170.0, 700.0, 420.0 };
 
 	double Ease(double Share) { return FMath::SmoothStep(0.0, 1.0, Share); }
 	FVector2D WayTo(double Yaw) { return FVector2D(FRotator(0.0, Yaw, 0.0).Vector()); }
@@ -352,7 +353,7 @@ void UMonsterMovementComponent::Pounce(const FMonsterSpecial& Special)
 	double Yaw = State.Yaw;
 	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
 	{
-		if (*It == CharacterOwner || !It->GetData() || It->GetMonsterMovement()->GetFight().State == EMonsterState::Fallen)
+		if (*It == CharacterOwner || !It->GetData() || It->GetMonsterMovement()->GetFight().bBeaten)
 		{
 			continue;
 		}
@@ -687,6 +688,16 @@ void UMonsterMovementComponent::LieClear(double Dt)
 	{
 		SetHeading(State.Yaw + Turn);
 		LieTurn -= Turn;
+	}
+}
+
+void UMonsterMovementComponent::RollOver(double Dt)
+{
+	const double Askew = CastChecked<AMonsterCharacter>(CharacterOwner)->GetBody()->GetMotion().GetAskew();
+	if (const double Turn = RollsOver.Step(FMath::Abs(Askew), RollSpeed, Dt) * FMath::Sign(Askew); Turn != 0.0)
+	{
+		SetHeading(State.Yaw + Turn);
+		Rolled += Turn;
 	}
 }
 

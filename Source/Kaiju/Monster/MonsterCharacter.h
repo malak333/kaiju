@@ -47,7 +47,8 @@ public:
 	/** Out of health. Whoever runs the match decides whether it gets up again, and with how much. */
 	void Fall();
 	void Rise(double HealthShare);
-	bool IsEnraged() const { return bEnraged; }
+	/** Its eyes go out with the last of its health. */
+	bool IsEnraged() const { return bEnraged && Health > 0.0; }
 
 	virtual void UnPossessed() override;
 	/** Puts it back where it started instead of losing it. */

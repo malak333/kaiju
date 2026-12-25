@@ -223,7 +223,7 @@ void AKaijuHUD::DrawRebuild(FKaijuInk& Ink, const AMonsterCharacter& Mine, float
 	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
 	const UMonsterMovementComponent& Movement = *Mine.GetMonsterMovement();
 	const EMonsterState State = Movement.GetFight().State;
-	bCanRebuild = Mine.GetHealthShare() < 0.85 && State != EMonsterState::Fallen && State != EMonsterState::Pinned && State != EMonsterState::Held && City
+	bCanRebuild = Mine.GetHealthShare() < 0.85 && !Movement.GetFight().bBeaten && State != EMonsterState::Pinned && State != EMonsterState::Held && City
 		&& City->NearestPile(FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, Movement.GetFightStats().Signature.Within);
 	RebuildSeen = FMath::FInterpConstantTo(RebuildSeen, bCanRebuild ? 1.f : 0.f, Dt, 5.f);
 	if (RebuildSeen > 0.f)

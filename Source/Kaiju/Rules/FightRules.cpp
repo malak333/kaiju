@@ -11,6 +11,9 @@ namespace
 	constexpr double SafePush = 10.0;
 	/** Nobody slides forever. */
 	constexpr double LongestSlide = 2.5;
+	/** Whoever is beaten lies still once it slides slower than this, and has been down for a moment. m/s and seconds */
+	constexpr double RestSpeed = 2.0;
+	constexpr double SettleTime = 0.35;
 	constexpr double ShoveEnds = 1.0;
 	/** Seconds that a tapped button still holds a move, and how slow a roll may get before it is over. */
 	constexpr double ShortestBrace = 0.1;
@@ -384,10 +387,11 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, const FFightSenses&
 		if (bTouchedDown && Now.bOnGround)
 		{
 			StateTime += Dt;
-			if (Now.Speed <= Stats.StandUpSpeed || StateTime >= LongestSlide)
+			const bool bSlidOut = bBeaten ? Now.Speed <= RestSpeed && StateTime >= SettleTime : Now.Speed <= Stats.StandUpSpeed;
+			if (bSlidOut || StateTime >= LongestSlide)
 			{
-				State = EMonsterState::GettingUp;
-				StateTime = Stats.GetUpTime;
+				State = bBeaten ? EMonsterState::Fallen : EMonsterState::GettingUp;
+				StateTime = bBeaten ? 0.0 : Stats.GetUpTime;
 			}
 		}
 		break;
@@ -440,7 +444,7 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, const FFightSenses&
 
 bool FMonsterFight::Pin(const FMonsterFightStats& Stats)
 {
-	if (CrushSafeTime > 0.0 || State == EMonsterState::Pinned || State == EMonsterState::Fallen)
+	if (CrushSafeTime > 0.0 || State == EMonsterState::Pinned || bBeaten)
 	{
 		return false;
 	}
@@ -508,17 +512,24 @@ void FMonsterFight::LoseGrip(double Open)
 	Stagger(Open);
 }
 
-void FMonsterFight::Fall()
+void FMonsterFight::Fall(bool bOnGround)
 {
 	DropMove(nullptr);
-	State = EMonsterState::Fallen;
-	StateTime = 0.0;
-	Pause = 0.0;
 	Unchained = 0.0;
+	bBeaten = true;
+	if (State != EMonsterState::Launched)
+	{
+		State = bOnGround ? EMonsterState::Fallen : EMonsterState::Launched;
+		StateTime = 0.0;
+		Pause = 0.0;
+		bTouchedDown = false;
+	}
 }
 
 void FMonsterFight::Rise(const FMonsterFightStats& Stats)
 {
+	// Should it still be in the air, it gets up like after any other throw.
+	bBeaten = false;
 	if (State == EMonsterState::Fallen)
 	{
 		State = EMonsterState::GettingUp;

@@ -31,6 +31,8 @@ struct FBodyInput
 	FVector DragWay = FVector::ForwardVector;
 	/** On which side it has a rival in its jaws: 1 is right, -1 left */
 	double GripSide = 1.0;
+	/** Degrees that the movement has turned it round its own length so far, because it lay askew */
+	double Rolled = 0.0;
 	/** 0 to 1: enraged or unchained */
 	double Anger = 0.0;
 };
@@ -63,6 +65,8 @@ public:
 	/** Degrees it has turned over in a roll, and how far it is curled up, 0 to 1 */
 	double GetSpin() const { return Spin; }
 	double GetCurl() const { return Curl; }
+	/** Degrees to turn round its own length until it lies on its back or on its face instead of on an arm */
+	double GetAskew() const { return Askew; }
 
 private:
 	/** The part of the pose that comes from a blow or a hit. */
@@ -115,6 +119,8 @@ private:
 	double Strain = 0.0;
 	/** Which way it was thrown, relative to where it faces */
 	FVector TiltWay = -FVector::ForwardVector;
+	double Askew = 0.0;
+	double LastRolled = 0.0;
 	bool bWasDown = false;
 	/** This launch began in this step. */
 	bool bLaunched = false;

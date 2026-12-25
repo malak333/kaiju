@@ -168,6 +168,7 @@ void UKaijuMatchSubsystem::Watch(int32 I)
 		Rival.Tally.LongestThrow = FMath::Max(Rival.Tally.LongestThrow, FVector2D::Distance(Side.ThrownFrom, Place(Monster)));
 	}
 	Side.bFlying = bFlying;
+	Match.Fighters[I].bThrown = bFlying;
 }
 
 void UKaijuMatchSubsystem::Carry(const FMatchNews& One)

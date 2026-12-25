@@ -6,6 +6,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -127,10 +128,24 @@ bool UKaijuSession::CountFight()
 	return --FightsLeft <= 0;
 }
 
+void UKaijuSession::KeepLoaded()
+{
+	Kept.Reset();
+	for (TObjectIterator<UObject> It; It; ++It)
+	{
+		// Not the level itself: it has to go, or the city would stay broken.
+		if (It->IsAsset() && !It->GetPackage()->ContainsMap() && It->GetPackage()->GetName().StartsWith(TEXT("/Game/")))
+		{
+			Kept.Add(*It);
+		}
+	}
+}
+
 void UKaijuSession::Reload()
 {
 	if (UWorld* World = GetGameInstance()->GetWorld())
 	{
+		KeepLoaded();
 		// The name without a prefix, because a level played in the editor carries one.
 		UGameplayStatics::OpenLevel(World, *UGameplayStatics::GetCurrentLevelName(World));
 	}

@@ -205,11 +205,8 @@ void FKaijuMenu::AddSlide(EItem What, const TCHAR* Label, float Share, const FSt
 
 void FKaijuMenu::Build()
 {
-	TArray<float, TInlineAllocator<16>> Lit;
-	for (const FItem& Item : Items)
-	{
-		Lit.Add(Item.Lit);
-	}
+	// On a new page there are none.
+	const TArray<FItem> Old = MoveTemp(Items);
 	Items.Reset();
 	const FKaijuChoice& Choice = Session().GetChoice();
 	const UKaijuSave& Save = Session().GetSave();
@@ -248,6 +245,9 @@ void FKaijuMenu::Build()
 		Add(EItem::Change, TEXT("CHANGE MONSTERS"));
 		Add(EItem::Quit, TEXT("QUIT"));
 		break;
+	case EMenuPage::Controls:
+		AddOptions(EItem::Shown, TEXT(""), { NameOf(EMonsterKind::Golem), NameOf(EMonsterKind::Fenrir) }, (int32)Shown);
+		break;
 	case EMenuPage::Settings:
 	{
 		AddOptions(EItem::Invert, TEXT("LOOK UP AND DOWN"), { TEXT("Normal"), TEXT("Inverted") }, Save.bInvertLook ? 1 : 0);
@@ -267,9 +267,11 @@ void FKaijuMenu::Build()
 	default:
 		break;
 	}
-	for (int32 I = 0; I < Items.Num() && I < Lit.Num(); ++I)
+	for (int32 I = 0; I < Items.Num() && I < Old.Num(); ++I)
 	{
-		Items[I].Lit = Lit[I];
+		Items[I].Lit = Old[I].Lit;
+		// The mouse may ask before it is drawn again.
+		Items[I].Area = Old[I].Area;
 	}
 	Selected = FMath::Clamp(Selected, 0, FMath::Max(0, Items.Num() - 1));
 	if (bSure && Items.IsValidIndex(Selected))
@@ -296,13 +298,13 @@ void FKaijuMenu::Select(int32 Index)
 	}
 }
 
+float FKaijuMenu::ShareAtMouse(const FItem& Item) const
+{
+	return (Mouse.X / Scale - Item.Area.Max.X + SlideWidth + 70.f) / SlideWidth;
+}
+
 void FKaijuMenu::Change(int32 Way)
 {
-	if (Page == EMenuPage::Controls)
-	{
-		Shown = OtherOf(Shown);
-		return;
-	}
 	if (!Items.IsValidIndex(Selected))
 	{
 		return;
@@ -328,6 +330,7 @@ void FKaijuMenu::Set(EItem What, int32 Option)
 	case EItem::Monster: Choice.Monster = (EMonsterKind)Option; ShowChosen(); break;
 	case EItem::Opponent: Choice.Opponent = (EKaijuOpponent)Option; break;
 	case EItem::Level: Choice.Level = (EBotLevel)Option; break;
+	case EItem::Shown: Shown = (EMonsterKind)Option; break;
 	case EItem::Invert: Save.bInvertLook = Option == 1; break;
 	case EItem::Vibration: Save.bVibration = Option == 1; break;
 	case EItem::FullScreen: Owner.SetFullScreen(Option == 1); break;
@@ -350,6 +353,11 @@ void FKaijuMenu::Set(EItem What, int32 Option)
 void FKaijuMenu::Slide(EItem What, float To)
 {
 	To = FMath::Clamp(FMath::RoundToFloat(To / 0.05f) * 0.05f, 0.f, 1.f);
+	const FItem* Item = Items.FindByPredicate([What](const FItem& One) { return One.What == What; });
+	if (Item && FMath::IsNearlyEqual(Item->Slide, To, 0.001f))
+	{
+		return;
+	}
 	UKaijuSave& Save = Session().GetSave();
 	switch (What)
 	{
@@ -419,12 +427,21 @@ void FKaijuMenu::Accept()
 	case EItem::Settings: Go(EMenuPage::Settings); break;
 	case EItem::Continue: Owner.GetPads().ForgetMissing(); Close(); break;
 	case EItem::Again:
-	case EItem::Restart: Close(); Session().FightAgain(); break;
+	case EItem::Restart:
+		Owner.Leave([this]
+		{
+			Close();
+			Session().FightAgain();
+		});
+		break;
 	case EItem::Change:
-		// Who plays, and with which controller, is asked again.
-		Owner.GetPads().ForgetSecond();
-		Close();
-		Session().ChooseAgain();
+		Owner.Leave([this]
+		{
+			// Who plays, and with which controller, is asked again.
+			Owner.GetPads().ForgetSecond();
+			Close();
+			Session().ChooseAgain();
+		});
 		break;
 	case EItem::Back: Back(); break;
 	case EItem::Quit: UKismetSystemLibrary::QuitGame(Owner.GetWorld(), Owner.GetPlayer(0), EQuitPreference::Quit, false); break;
@@ -450,7 +467,7 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 		HeldBy = Pressing;
 		Again = RepeatAfter;
 	}
-	if (Time < NotYet && (Page == EMenuPage::Result || Page == EMenuPage::PadLost))
+	if (Owner.IsLeaving() || (Time < NotYet && (Page == EMenuPage::Result || Page == EMenuPage::PadLost)))
 	{
 		return;
 	}
@@ -521,6 +538,15 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 	}
 	else if (Key == EKeys::LeftMouseButton)
 	{
+		Dragged = INDEX_NONE;
+		for (const TPair<EKaijuControl, FBox2f>& One : Prompts)
+		{
+			if (One.Value.IsInside(Mouse / Scale))
+			{
+				One.Key == EKaijuControl::Back ? Back() : Accept();
+				return;
+			}
+		}
 		for (int32 I = 0; I < Items.Num(); ++I)
 		{
 			const FItem& Item = Items[I];
@@ -533,9 +559,9 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 			if (Item.Slide >= 0.f)
 			{
 				// A click on the name only selects it.
-				const float At = (Mouse.X / Scale - Item.Area.Max.X + SlideWidth + 70.f) / SlideWidth;
-				if (At > -0.08f)
+				if (const float At = ShareAtMouse(Item); At > -0.08f)
 				{
+					Dragged = I;
 					Slide(Item.What, At);
 				}
 				return;
@@ -591,11 +617,16 @@ void FKaijuMenu::Tick(float Dt)
 void FKaijuMenu::MouseTo(const FVector2f& Pixels, bool bMoved)
 {
 	Mouse = Pixels;
-	if (!bMoved)
+	if (!bMoved || Owner.IsLeaving())
 	{
 		return;
 	}
 	User = 0;
+	if (HeldKey == EKeys::LeftMouseButton && Items.IsValidIndex(Dragged) && Items[Dragged].Slide >= 0.f)
+	{
+		Slide(Items[Dragged].What, ShareAtMouse(Items[Dragged]));
+		return;
+	}
 	for (int32 I = 0; I < Items.Num(); ++I)
 	{
 		if (Items[I].Area.IsInside(Mouse / Scale))
@@ -608,6 +639,7 @@ void FKaijuMenu::MouseTo(const FVector2f& Pixels, bool bMoved)
 void FKaijuMenu::Draw(FKaijuInk& Ink, float Dt)
 {
 	Scale = Ink.GetScale();
+	Prompts.Reset();
 	for (int32 I = 0; I < Items.Num(); ++I)
 	{
 		Items[I].Lit = FMath::FInterpTo(Items[I].Lit, I == Selected ? 1.f : 0.f, Dt, 14.f);
@@ -675,20 +707,31 @@ void FKaijuMenu::DrawItems(FKaijuInk& Ink, float X, float Y, float Width, float 
 
 void FKaijuMenu::DrawPrompts(FKaijuInk& Ink, float X)
 {
-	const float Y = Ink.GetHigh() - 72.f;
-	const auto One = [&](EKaijuControl Control, const TCHAR* What)
-	{
-		X += Ink.Button(Control, Device(), X, Y, 34.f) + 12.f;
-		X += Ink.Write(What, X, Y + 7.f, Text(EInkFace::Regular, 20.f, Fog, EInkAlign::Left, 40)) + 42.f;
-	};
 	if (Page != EMenuPage::Controls)
 	{
-		One(EKaijuControl::Accept, TEXT("Select"));
+		X = DrawPrompt(Ink, EKaijuControl::Accept, TEXT("Select"), Device(), X);
 	}
 	if (Page != EMenuPage::Title && Page != EMenuPage::Result)
 	{
-		One(EKaijuControl::Back, Page == EMenuPage::Pause ? TEXT("Continue") : TEXT("Back"));
+		DrawPrompt(Ink, EKaijuControl::Back, Page == EMenuPage::Pause ? TEXT("Continue") : TEXT("Back"), Device(), X);
 	}
+}
+
+float FKaijuMenu::DrawPrompt(FKaijuInk& Ink, EKaijuControl Control, const TCHAR* What, EKaijuDevice Held, float X)
+{
+	const float Y = Ink.GetHigh() - 72.f;
+	const float Words = X + Ink.ButtonWidth(Control, Held, 34.f) + 12.f;
+	FInkText Style = Text(EInkFace::Regular, 20.f, Fog, EInkAlign::Left, 40);
+	const float End = Words + Ink.Measure(What, Style);
+	const FBox2f Area(FVector2f(X - 14.f, Y - 28.f), FVector2f(End + 14.f, Y + 28.f));
+	if (Held == EKaijuDevice::Keyboard && Area.IsInside(Mouse / Scale))
+	{
+		Style.Color = Paper;
+	}
+	Ink.Button(Control, Held, X, Y, 34.f);
+	Ink.Write(What, Words, Y + 7.f, Style);
+	Prompts.Emplace(Control, Area);
+	return End + 42.f;
 }
 
 void FKaijuMenu::DrawTitle(FKaijuInk& Ink)
@@ -789,9 +832,7 @@ void FKaijuMenu::DrawJoin(FKaijuInk& Ink)
 		: bWrongPad ? TEXT("That one is player one's. Press a button on the other controller.")
 		: TEXT("With only one controller, player two takes it and player one plays with keyboard and mouse.");
 	Ink.Write(Note, Middle, H * 0.5f + 190.f, Text(EInkFace::Regular, 24.f, bWrongPad ? Flame : Fog, EInkAlign::Center));
-	const float Wide = Ink.ButtonWidth(EKaijuControl::Back, Pads.DeviceOf(0), 34.f);
-	Ink.Button(EKaijuControl::Back, Pads.DeviceOf(0), Middle - 45.f - Wide * 0.5f, H - 72.f, 34.f);
-	Ink.Write(TEXT("Back"), Middle + Wide * 0.5f - 30.f, H - 65.f, Text(EInkFace::Regular, 20.f, Fog));
+	DrawPrompt(Ink, EKaijuControl::Back, TEXT("Back"), Pads.DeviceOf(0), Middle - 45.f - Ink.ButtonWidth(EKaijuControl::Back, Pads.DeviceOf(0), 34.f) * 0.5f);
 }
 
 void FKaijuMenu::DrawControls(FKaijuInk& Ink)
@@ -799,17 +840,21 @@ void FKaijuMenu::DrawControls(FKaijuInk& Ink)
 	const float W = Ink.GetWide(), H = Ink.GetHigh();
 	Ink.Box(0, 0, W, H, Fade(Night, IsOverFight() ? 0.55f : 0.86f));
 	DrawHeading(Ink, TEXT("CONTROLS"), Margin, 118.f);
+	FItem& Names = Items[0];
 	float X = Margin;
-	for (const EMonsterKind Kind : { EMonsterKind::Golem, EMonsterKind::Fenrir })
+	for (int32 I = 0; I < 2; ++I)
 	{
+		const EMonsterKind Kind = (EMonsterKind)I;
 		const bool bShown = Kind == Shown;
 		const float Wide = Ink.Write(NameOf(Kind), X, 200.f, Text(bShown ? EInkFace::Black : EInkFace::Light, 52.f, bShown ? Paper : Steel, EInkAlign::Left, 60));
 		if (bShown)
 		{
 			Ink.Box(X, 216.f, Wide, 3.f, ColorOf(Kind));
 		}
+		Names.OptionAreas[I] = FBox2f(FVector2f(X - 25.f, 145.f), FVector2f(X + Wide + 25.f, 228.f));
 		X += Wide + 50.f;
 	}
+	Names.Area = Names.OptionAreas[0] + Names.OptionAreas[1];
 	Ink.Write(TEXT("Left and right: the other monster"), X + 10.f, 198.f, Text(EInkFace::Light, 21.f, Steel));
 
 	const EKaijuDevice Held = Device();

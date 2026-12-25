@@ -3,6 +3,7 @@
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCityEffects.h"
 #include "City/KaijuCitySubsystem.h"
+#include "City/MooredShip.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -37,6 +38,10 @@ namespace
 		else if (ABackdropPiece* Piece = Cast<ABackdropPiece>(&Building))
 		{
 			Piece->SetFade(Viewer, Fade);
+		}
+		else if (AMooredShip* Ship = Cast<AMooredShip>(&Building))
+		{
+			Ship->SetFade(Viewer, Fade);
 		}
 		else if (UGeometryCollectionComponent* Debris = Cast<UGeometryCollectionComponent>(Building.GetRootComponent()))
 		{

@@ -67,12 +67,7 @@ def slab(label, x0, y0, x1, y1, top, thick, paint, solid=False, pitch=0.0, roll=
     return actor
 
 
-MISSING = {n for n in ("PierShed", "Ferry", "Pilings", "Pilings_2", "Anchorage", "StreetEnd_1", "StreetEnd_2", "StreetEnd_3") if not assets.does_asset_exist(f"/Game/City/Props/SM_{n}")}
-
-
 def thing(name, x, y, z=0, yaw=0, label=None):
-    if name in MISSING:
-        return None
     """Something that never moves and nobody touches."""
     actor = spawn(unreal.StaticMeshActor, x, y, z, yaw=yaw, label=label or name)
     mesh = actor.static_mesh_component
@@ -350,7 +345,11 @@ def docks():
     building("Shed", 95, 395, 0, 0.0, (1, 1, 1))
     building("Shed", 160, 395, 0, 0.0, (1, 1, 1))
     building("Shed", 290, 395, 0, 0.0, (1, 1, 1))
-    ship = thing("Ship", -150, SHORE + 22, WATER, 0)
+    ship = spawn(unreal.MooredShip, -150, SHORE + 22, WATER, label="Ship")
+    ship.set_editor_property("mesh", prop("Ship"))
+    # The house at the stern, the containers, and a bow in two steps
+    ship.set_editor_property("walls", [unreal.Box(unreal.Vector(x0, -half, -6), unreal.Vector(x1, half, top))
+                                       for x0, x1, half, top in ((-89, -50, 14.6, 36), (-50, 62, 15.0, 25), (62, 76, 11.0, 17), (76, 89, 5.0, 13))])
     colors = [linear(c) for c in ("8C3B2A", "2F5B7C", "B88A2E", "5F6B5A", "9A9A96", "7A2E3A", "2F6F62")]
     paints = []
     for i, color in enumerate(colors):
@@ -367,9 +366,10 @@ def docks():
         stand("Lamp", WEST + 30 + i * 64, 352, 90)
     for i in range(26):
         loose(dice.choice(("Truck", "Truck", "Van", "Sedan")), dice.uniform(WEST + 20, EAST - 20), dice.choice((357, 361, 428)), 0.15, dice.choice((0, 180)) + dice.uniform(-6, 6))
-    thing("Pier", 40, SHORE - 1, 0, 180)
-    thing("Pier", 230, SHORE - 1, 0, 180)
-    thing("Tug", 70, SHORE + 45, WATER, 70)
+    for x in (40, 230):
+        thing("Pier", x, SHORE - 1, label=f"Pier_{x}")
+        slab(f"Pier_{x}_deck", x - 5.3, SHORE - 1, x + 5.3, SHORE + 59.5, 0.0, 8, None, True, hidden=True)
+    backdrop(prop("Tug"), 78, SHORE + 86, 60, z=WATER, label="Tug")
 
 
 def linear(hexed):
@@ -401,9 +401,9 @@ def ground():
         slab(f"Edge_{label}", *box, 300, 320, None, True, hidden=True, profile="Building")
 
 
-def backdrop(mesh, x, y, yaw=0.0, stretch=1.0, shade=(1, 1, 1), label=None):
+def backdrop(mesh, x, y, yaw=0.0, stretch=1.0, shade=(1, 1, 1), label=None, z=0.0):
     """Something nobody reaches, but behind which the camera can end up."""
-    actor = spawn(unreal.BackdropPiece, x, y, yaw=yaw, label=label or f"Beyond_{x:.0f}_{y:.0f}")
+    actor = spawn(unreal.BackdropPiece, x, y, z, yaw=yaw, label=label or f"Beyond_{x:.0f}_{y:.0f}")
     actor.set_editor_property("mesh", mesh)
     actor.set_editor_property("tint", unreal.LinearColor(*shade, 1))
     actor.set_actor_scale3d(unreal.Vector(1, 1, stretch))
@@ -423,7 +423,7 @@ def beyond():
         for i, (y0, y1) in enumerate(((NORTH - 90, NORTH - 5), (NORTH - 210, NORTH - 112))):
             slab(f"Walk_N{i}_{cx}", cx - 75, y0, cx + 75, y1, 0.18, 0.3, "MI_Ground_Sidewalk")
     for i, ax in enumerate(AVENUES):
-        backdrop(prop(f"StreetEnd_{i % 3 + 1}" if not MISSING else f"Rubble_{i + 1}"), ax + (-3 if i == 0 else 3 if i == 4 else 0), NORTH - 15, 90, label=f"StreetEnd_{ax}")
+        backdrop(prop(f"StreetEnd_{i % 3 + 1}"), ax + (-3 if i == 0 else 3 if i == 4 else 0), NORTH - 15, 90, label=f"StreetEnd_{ax}")
     # Seen along the shore only
     for y in range(NORTH - 235, FAR_NORTH, -46):
         for x in (-330, -262, 270, 335):
@@ -433,7 +433,7 @@ def beyond():
         fixed.add("Quay", EAST - 1.75, y, 0, -90, use="FIXED")
         fixed.add("Quay", WEST + 1.75, y, 0, 90, use="FIXED")
     for y in range(NORTH - 75, FAR_NORTH, -125):
-        thing("PierShed", WEST - 64, y, 0, 180, label=f"PierShed_{y}")
+        backdrop(prop("PierShed"), WEST - 64, y, 180, label=f"PierShed_{y}")
 
     strips = ["Skyline_1", "Skyline_2", "Skyline_3"]
     for x, name in ((-100, strips[0]), (500, strips[1])):
@@ -446,7 +446,7 @@ def beyond():
         slab(f"Far_shore_{label}", *box, 1.5, 6, "MI_Ground_Concrete")
     thing("Bridge", 480 + 550, -110, WATER, 0)
     # Its near end lies in a stone anchorage on the shore.
-    thing("Anchorage", 491, -110)
+    backdrop(prop("Anchorage"), 491, -110, label="Anchorage")
     thing("Ship", 1000, 1300, WATER, 12, label="Ship_far")
     thing("Tug", 330, SHORE + 170, WATER, -20, label="Tug_far")
     thing("Ferry", -760, 150, WATER, 78)

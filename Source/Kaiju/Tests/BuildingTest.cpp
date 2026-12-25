@@ -3,7 +3,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "City/CityData.h"
+#include "City/MooredShip.h"
 #include "City/RubblePile.h"
+#include "Effects/KaijuEffects.h"
+#include "Effects/KaijuSpray.h"
 #include "Rules/HitRules.h"
 
 using namespace KaijuTest;
@@ -277,6 +280,59 @@ bool FKaijuWadeTest::RunTest(const FString&)
 	TestTrue(TEXT("A weak building doesn't stop him"), !Weak->IsStanding() && Slowest > 15.0);
 	TestTrue(TEXT("A medium one does"), Medium->IsStanding() && Golem->GetFeet().X < 200.0 * Kaiju::Metre);
 	TestEqual(TEXT("Running into them doesn't hurt"), Golem->GetHealth(), 4800.0);
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuShipTest, "Ship")
+
+bool FKaijuShipTest::RunTest(const FString&)
+{
+	FArena Arena;
+	if (!Arena.Start(*this)) { return false; }
+	AMooredShip* Ship = Arena.Wrapper.GetTestWorld()->SpawnActorDeferred<AMooredShip>(AMooredShip::StaticClass(), FTransform(FVector(0, 60, 0) * Kaiju::Metre));
+	Ship->Walls = { FBox(FVector(-80, -15, -6), FVector(60, 15, 25)), FBox(FVector(60, -5, -6), FVector(85, 5, 13)) };
+	Ship->FinishSpawning(FTransform(FVector(0, 60, 0) * Kaiju::Metre));
+	TestTrue(TEXT("Its bow is narrow"), Ship->Nearest(FVector2D(75, 50)).Equals(FVector2D(75, 55), 0.01));
+
+	AMonsterCharacter* Golem = Arena.Add(EMonsterKind::Golem);
+	Arena.Run(5.0, [&] { Golem->AddMovementInput(FVector::RightVector); });
+	const double Stops = Golem->GetFeet().Y / Kaiju::Metre;
+	TestTrue(FString::Printf(TEXT("Nobody walks through it (%.0f m)"), Stops), Stops > 20.0 && Stops < 45.0);
+	TestEqual(TEXT("Leaning on it doesn't move it"), Ship->GetHeel(), 0.0);
+
+	double Most = 0.0, Back = 0.0;
+	Golem->GetMonsterMovement()->PressMove(EMonsterMove::Heavy);
+	Arena.Run(8.0, [&] { Most = FMath::Max(Most, Ship->GetHeel()); Back = FMath::Min(Back, Ship->GetHeel()); });
+	AddInfo(FString::Printf(TEXT("A punch heels it over by %.1f degrees, and it swings back by %.1f"), Most, -Back));
+	TestTrue(TEXT("A blow heels it over, away from him"), Most > 0.7 && Most < 8.0);
+	TestTrue(TEXT("And it swings back, less far"), Back < -0.1 && -Back < Most);
+	Arena.Run(30.0);
+	TestEqual(TEXT("Until it is calm"), Ship->GetHeel(), 0.0, 0.02);
+
+	const double Before = Golem->GetHealth();
+	Throw(Golem, FVector(0, 60, 10));
+	Most = 0.0;
+	Arena.Run(3.0, [&] { Most = FMath::Max(Most, Ship->GetHeel()); });
+	TestTrue(TEXT("Being thrown into it hurts, and it feels that too"), Golem->GetHealth() < Before && Most > 0.7);
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuWaterTest, "Water")
+
+bool FKaijuWaterTest::RunTest(const FString&)
+{
+	FArena Arena;
+	if (!Arena.Start(*this)) { return false; }
+	UKaijuEffects& Effects = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuEffects>();
+	const UKaijuSpray& Spray = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuSpray>();
+	const FDustBurst Dust = FDustBurst::Make(10, 5.f, 3.f, 4.f, 10.f, 3.f, 2.f, 0.5f, 5, 0.5f, 10.f);
+	const double Water = City(Arena).GetData().WaterLevel;
+	Effects.Burst(Dust, FVector(0, 0, Water + 2.0), 1.0);
+	TestTrue(TEXT("The street raises dust"), Effects.CountPuffs() == 10 && Spray.Count() == 0);
+	Effects.Burst(Dust, FVector(0, 0, Water - 2.0), 1.0);
+	TestTrue(TEXT("The bed of the harbour throws up water instead"), Effects.CountPuffs() == 10 && Spray.Count() > 5);
+	Arena.Run(12.0);
+	TestEqual(TEXT("Which falls back, and its foam goes"), Spray.Count(), 0);
 	return true;
 }
 

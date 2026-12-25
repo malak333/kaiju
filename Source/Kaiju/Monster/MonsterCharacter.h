@@ -24,6 +24,8 @@ public:
 	const UMonsterBodyComponent* GetBody() const { return Body; }
 	/** Centimetres */
 	FVector GetFeet() const;
+	/** Where every joint of the body is, in the world and in centimetres. Empty before the body has moved. */
+	TArray<FVector> GetJoints() const;
 
 	/** Puts it on top of something that appeared under it. */
 	void StandOn(const AActor& Thing);

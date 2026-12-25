@@ -19,6 +19,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Look")
 	TObjectPtr<UMaterialInterface> DustMaterial;
 
+	/** Plumes of water, and foam: see UKaijuSpray */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	TObjectPtr<UMaterialInterface> SprayMaterial;
+
 	UPROPERTY(EditAnywhere, Category = "Look")
 	TObjectPtr<UStaticMesh> DustMesh;
 

@@ -59,9 +59,13 @@ public:
 
 private:
 	void Reload();
+	/** The next level needs all of it again, and reading it anew takes longer than everything else about a level. */
+	void KeepLoaded();
 
 	UPROPERTY()
 	TObjectPtr<UKaijuSave> Save;
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> Kept;
 
 	TOptional<EKaijuStart> Asked;
 	/** Command-line switches count for the first level, except the ones for rows of fights. */

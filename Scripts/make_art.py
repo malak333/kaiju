@@ -1,7 +1,7 @@
 """Brings the models, textures and sounds from Art/Generated into Unreal and hands them to the monsters and the effects.
 
 Run the scripts in Scripts/art first, and make_content.py. Needs a renderer: -AllowCommandletRendering and no -nullrhi.
-KAIJU_ART=Golem,Fenrir,Sounds,Dust does only those parts. A part whose files are missing is skipped and said so.
+KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray does only those parts. A part whose files are missing is skipped and said so.
 KAIJU_ART_FROM=<folder> takes the files from somewhere else.
 """
 import glob
@@ -12,7 +12,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
-PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray").split(",") if p]
 
 
 def body_material():
@@ -165,9 +165,11 @@ def dust():
     dust_material = g.save()
 
     g = Graph("/Game/Effects/M_Grit", used_with_instanced_static_meshes=True)
-    gray = g.node("Constant3Vector", constant=unreal.LinearColor(0.11, 0.105, 0.10, 1))
-    g.finish(gray, "", P.MP_BASE_COLOR)
-    rough = g.node("Constant", r=0.95)
+    # Stones of the street, or drops of the harbour
+    water = g.node("PerInstanceCustomData", data_index=0, const_default_value=0.0)
+    color = g.code("return lerp(float3(0.11, 0.105, 0.10), float3(0.72, 0.77, 0.79), Water);", 3, Water=water)
+    g.finish(color, "", P.MP_BASE_COLOR)
+    rough = g.code("return lerp(0.95, 0.2, Water);", 1, Water=water)
     g.finish(rough, "", P.MP_ROUGHNESS)
     grit_material = g.save()
 
@@ -188,6 +190,71 @@ def dust():
     save(data)
 
 
+def spray():
+    """Water in the harbour: upright plumes that play a sequence of pictures, and foam that lies on the surface."""
+    if not os.path.exists(f"{SOURCE}/T_Spray.png"):
+        unreal.log_warning("KAIJU skipped the spray: not made")
+        return
+    plume, lace = texture("T_Spray.png", "/Game/Effects", "Dust"), texture("T_Foam.png", "/Game/Effects", "Dust")
+    for one in (plume, lace):
+        # A splash is over before they would have loaded.
+        one.set_editor_property("never_stream", True)
+        save(one)
+    g = Graph("/Game/Effects/M_Spray", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True, tangent_space_normal=False,
+              translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING, used_with_instanced_static_meshes=True)
+    age, seed, thick, wide, high, foam = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.3, 0.2, 0.8, 10.0, 10.0, 0.0)))
+    uv = g.node("TextureCoordinate")
+
+    # Plumes stand on the water and turn round to the camera. The instance is one and a half times as large as either side.
+    where = g.code("float3 Side = normalize(float3(ResolvedView.ViewRight.xy, 0.0001)); float S = sin(Seed * 41.0), C = cos(Seed * 41.0); float2 P = UV - 0.5;\n"
+                   "float3 Stands = Side * P.x * Wide + float3(0, 0, (1.0 - UV.y) * High); float3 Lies = float3(C * P.x - S * P.y, S * P.x + C * P.y, 0) * Wide;\n"
+                   "return (Foam > 0.5 ? Lies : Stands) * 100.0 - Local * max(Wide, High) * 1.5;",
+                   3, UV=uv, Local=g.node("PreSkinnedPosition"), Seed=seed, Wide=wide, High=high, Foam=foam)
+    g.finish(where, "", P.MP_WORLD_POSITION_OFFSET)
+
+    def shown(step):
+        """One of the sixteen pictures, mirrored for every other plume"""
+        at = g.code(f"float N = min(floor(Age * 15.0) + {step}, 15.0); float2 P = clamp(float2(frac(Seed * 7.3) > 0.5 ? 1.0 - UV.x : UV.x, UV.y), 0.004, 0.996);\n"
+                    "return (P + float2(fmod(N, 4.0), floor(N / 4.0))) * 0.25;", 2, UV=uv, Seed=seed, Age=age)
+        one = g.node("TextureSample", texture=plume)
+        one.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        g.join(at, "", one, "UVs")
+        return one
+
+    def threads(metres, shift):
+        one = g.node("TextureSample", texture=lace)
+        one.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        g.join(g.code(f"return UV * Wide / {metres} + Seed * {shift};", 2, UV=uv, Wide=wide, Seed=seed), "", one, "UVs")
+        return one
+
+    a, b, fine, coarse = shown("0.0"), shown("1.0"), threads(9.0, 3.7), threads(21.0, 11.3)
+    see = g.code("if (Foam > 0.5) {\n"
+                 "  float R = length(UV - 0.5) * 2.0 + (0.5 - Coarse.x) * 0.22, Reach = lerp(0.35, 0.95, 1.0 - pow(1.0 - Age, 3.0));\n"
+                 "  // Most of it where the wave runs, then only threads, then nothing.\n"
+                 "  float Lace = Fine.x * 0.6 + Coarse.x * 0.6 + smoothstep(Reach * 0.4, Reach * 0.8, R) * 0.32 * (1.0 - Age);\n"
+                 "  return smoothstep(Reach, Reach * 0.7, R) * saturate((Lace - lerp(0.42, 1.1, Age)) * 2.4) * Thick * saturate(Age * 12.0);\n"
+                 "}\n"
+                 "return pow(saturate(lerp(A, B, frac(Age * 15.0))), 1.35) * Thick * saturate((1.0 - Age) * 8.0) * saturate((Depth - 600.0) / 2500.0);",
+                 1, UV=uv, Age=age, Thick=thick, Foam=foam, A=(a, "A"), B=(b, "A"), Fine=(fine, "RGB"), Coarse=(coarse, "RGB"), Depth=g.node("PixelDepth"))
+    soft = g.node("DepthFade")
+    g.join(see, "", soft, lib.get_material_expression_input_names(soft)[0])
+    g.join(g.code("return Foam > 0.5 ? 0.5 : 180.0;", 1, Foam=foam), "", soft, lib.get_material_expression_input_names(soft)[1])
+    g.finish(soft, "", P.MP_OPACITY)
+
+    normal = g.code("float2 T = lerp(A.xy, B.xy, frac(Age * 15.0)) * 2.0 - 1.0; T.x *= frac(Seed * 7.3) > 0.5 ? -1.0 : 1.0;\n"
+                    "return Foam > 0.5 ? float3(0, 0, 1) : normalize(ResolvedView.ViewRight * T.x + float3(0, 0, 0.9 - T.y) - ResolvedView.ViewForward * 0.35);",
+                    3, A=(a, "RGB"), B=(b, "RGB"), Age=age, Seed=seed, Foam=foam)
+    g.finish(normal, "", P.MP_NORMAL)
+    color = g.code("return Foam > 0.5 ? float3(0.62, 0.66, 0.66) : float3(0.84, 0.88, 0.90) * (0.45 + 0.6 * lerp(A.z, B.z, frac(Age * 15.0)));",
+                   3, A=(a, "RGB"), B=(b, "RGB"), Age=age, Foam=foam)
+    g.finish(color, "", P.MP_BASE_COLOR)
+    g.finish(g.node("Constant", r=0.8), "", P.MP_ROUGHNESS)
+    g.finish(g.node("Constant", r=0.1), "", P.MP_SPECULAR)
+    data = effects()
+    data.set_editor_property("spray_material", g.save())
+    save(data)
+
+
 for part in PARTS:
-    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust}[part]()
+    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray}[part]()
 unreal.log("KAIJU art ready")

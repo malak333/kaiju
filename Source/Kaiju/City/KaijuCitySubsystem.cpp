@@ -2,6 +2,7 @@
 #include "City/BuildingData.h"
 #include "City/CityData.h"
 #include "City/DestructibleBuilding.h"
+#include "City/MooredShip.h"
 #include "City/RubblePile.h"
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Engine/World.h"
@@ -368,6 +369,20 @@ void UKaijuCitySubsystem::StrikeBuildings(AMonsterCharacter& Attacker, const FMo
 	const double Arc = Strike.bAllAround ? 180.0 : FMath::Min(Strike.HalfArc, Data->StrikeArc);
 	const double Mass = Attacker.GetData()->Mass;
 	const double Low = Attacker.GetFeet().Z / Kaiju::Metre;
+	const double Push = KaijuRules::LaunchSpeed(FMath::Max(Speed, (double)Data->LightPush), Mass, 1.0);
+	const auto Reaches = [&](const FVector2D& Nearest, uint32 Id)
+	{
+		const FVector2D To = Nearest - From;
+		const double Off = To.IsNearlyZero(1.0) ? 0.0 : FMath::Abs(FMath::FindDeltaAngleDegrees(Facing, FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
+		return To.Size() <= Strike.Reach + WallReach && Off <= Arc && Movement.MarkStruck(Id);
+	};
+	for (TActorIterator<AMooredShip> It(GetWorld()); It; ++It)
+	{
+		if (Reaches(It->Nearest(From), It->GetUniqueID()))
+		{
+			It->Strike(FVector(From, Low + Attacker.GetData()->Height * 0.4), KaijuRules::WayOf((It->Nearest(From) - From).GetSafeNormal() + Forward), Push);
+		}
+	}
 	for (int32 I = 0; I < Buildings.Num(); ++I)
 	{
 		ADestructibleBuilding* Building = Buildings[I];
@@ -375,16 +390,14 @@ void UKaijuCitySubsystem::StrikeBuildings(AMonsterCharacter& Attacker, const FMo
 		{
 			continue;
 		}
-		const FVector2D To = Building->Footprint.Nearest(From) - From;
-		const double Off = To.IsNearlyZero(1.0) ? 0.0 : FMath::Abs(FMath::FindDeltaAngleDegrees(Facing, FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
-		if (To.Size() > Strike.Reach + WallReach || Off > Arc || !Movement.MarkStruck(Building->GetUniqueID()))
+		if (!Reaches(Building->Footprint.Nearest(From), Building->GetUniqueID()))
 		{
 			continue;
 		}
 		FBuildingHit Blow;
 		Blow.Direction = KaijuRules::WayOf((Building->Footprint.Center - From).GetSafeNormal() + Forward * (Strike.bAllAround ? 0.0 : 1.5));
 		Blow.Damage = Strike.DamageAt(FMath::Max(Movement.GetFight().RunGear, Movement.GetMoveState().Gear));
-		Blow.Push = KaijuRules::LaunchSpeed(FMath::Max(Speed, (double)Data->LightPush), Mass, 1.0);
+		Blow.Push = Push;
 		Blow.Height = FMath::Max(0.0, Low - Building->GetGround()) + Attacker.GetData()->Height * 0.6;
 		Hit(*Building, Blow);
 	}

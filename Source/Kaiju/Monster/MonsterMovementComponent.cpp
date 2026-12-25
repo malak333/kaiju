@@ -372,10 +372,12 @@ double UMonsterMovementComponent::GetForwardSpeed() const
 
 void UMonsterMovementComponent::Fall()
 {
+	// The last step it takes is how its body knows where to go over.
+	const FVector2D Way = Topples() * 2.0 * Kaiju::Metre;
 	Fight.Fall();
 	DropFromGrip();
 	LoseGears();
-	Velocity = FVector(0.0, 0.0, Velocity.Z);
+	Velocity = FVector(Way, Velocity.Z);
 }
 
 void UMonsterMovementComponent::LoseGears()

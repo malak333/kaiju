@@ -127,6 +127,11 @@ FLyingBody AMonsterCharacter::GetLying() const
 			}
 		}
 	}
+	if (const int32 Head = Rig.Find(TEXT("head")); Data && Data->Front > Data->Radius && Joints.IsValidIndex(Head))
+	{
+		// A wolf's nose is far in front of her last bone.
+		Lying.Trunk.Add(Here.TransformPosition(Joints[Head] + Body->GetMotion().GetStance().Turns[Head].RotateVector(FVector(Snout, 0, 0))));
+	}
 	return Lying;
 }
 

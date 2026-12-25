@@ -1,7 +1,7 @@
 """Brings the models, textures and sounds from Art/Generated into Unreal and hands them to the monsters and the effects.
 
 Run the scripts in Scripts/art first, and make_content.py. Needs a renderer: -AllowCommandletRendering and no -nullrhi.
-KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray,Cracks does only those parts. A part whose files are missing is skipped and said so.
+KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray,Fire,Cracks does only those parts. A part whose files are missing is skipped and said so.
 KAIJU_ART_FROM=<folder> takes the files from somewhere else.
 """
 import glob
@@ -12,7 +12,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
-PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray,Cracks").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray,Fire,Cracks").split(",") if p]
 
 
 # A coat is no hard skin, and a low sun would make straw of it. Straight is what comes back of a light that falls straight in and gets lost between the
@@ -293,6 +293,49 @@ def spray():
     save(data)
 
 
+def fire():
+    """Flames that stand upright, turn round to the camera and play a sequence of pictures. The thicker, the hotter."""
+    if not os.path.exists(f"{SOURCE}/T_Fire.png"):
+        unreal.log_warning("KAIJU skipped the fire: not made")
+        return
+    image = texture("T_Fire.png", "/Game/Effects", "Dust")
+    # It is seen the moment a wall breaks.
+    image.set_editor_property("never_stream", True)
+    save(image)
+    # Without the largest offset a flame would go out as soon as its foot is outside of the picture.
+    g = Graph("/Game/Effects/M_Fire", blend_mode=unreal.BlendMode.BLEND_ALPHA_COMPOSITE, shading_model=unreal.MaterialShadingModel.MSM_UNLIT,
+              two_sided=True, used_with_instanced_static_meshes=True, max_world_position_offset_displacement=1600.0)
+    seed, wide, high = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.2, 6.0, 9.0)))
+    uv, burns = g.node("TextureCoordinate"), g.node("ScalarParameter", parameter_name="Burns", default_value=1.0)
+    lean = g.node("VectorParameter", parameter_name="Lean", default_value=unreal.LinearColor(0, 0, 0, 0))
+
+    # The wind takes the tips more than the foot. The instance is as large as its longer side.
+    where = g.code("float Up = 1.0 - UV.y; float3 Side = normalize(float3(ResolvedView.ViewRight.xy, 0.0001));\n"
+                   "return (Side * (UV.x - 0.5) * Wide + (float3(0, 0, 1) + Lean.xyz * Up) * Up * High) * 100.0 - Local * max(Wide, High);",
+                   3, UV=uv, Local=g.node("PreSkinnedPosition"), Wide=wide, High=high, Lean=(lean, "RGB"))
+    g.finish(where, "", P.MP_WORLD_POSITION_OFFSET)
+
+    # Every flame is somewhere else in the sequence, burns a little faster or slower, and every other one is mirrored.
+    beat = g.code("return Time * lerp(26.0, 34.0, frac(Seed * 3.7)) + Seed * 64.0;", 1, Time=g.node("Time"), Seed=seed)
+
+    def shown(step):
+        at = g.code(f"float N = fmod(floor(Beat) + {step}, 64.0); float2 P = clamp(float2(frac(Seed * 7.3) > 0.5 ? 1.0 - UV.x : UV.x, UV.y), 0.004, 0.996);\n"
+                    "return (P + float2(fmod(N, 8.0), floor(N / 8.0))) * 0.125;", 2, UV=uv, Seed=seed, Beat=beat)
+        one = g.node("TextureSample", texture=image)
+        one.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        g.join(at, "", one, "UVs")
+        return one, "R"
+
+    thick = g.code("return max(0.0, lerp(A, B, frac(Beat)) * 1.8 - (1.0 - Burns)) * Burns;", 1, A=shown("0.0"), B=shown("1.0"), Beat=beat, Burns=burns)
+    soft = g.node("DepthFade", opacity_default=1.0, fade_distance_default=120.0)
+    seen = g.code("return Soft * saturate((Depth - 600.0) / 2500.0);", 1, Soft=soft, Depth=g.node("PixelDepth"))
+    # Thin flames are red, thick ones yellow, and the film makes the thickest white.
+    g.finish(g.code("return Thick * lerp(float3(1.0, 0.08, 0.005), float3(1.0, 0.38, 0.06), saturate(Thick * 0.7)) * Glow * Seen;", 3, Thick=thick, Seen=seen,
+                    Glow=g.node("ScalarParameter", parameter_name="Glow", default_value=2.2)), "", P.MP_EMISSIVE_COLOR)
+    g.finish(g.code("return (1.0 - exp(-1.6 * Thick)) * 0.9 * Seen;", 1, Thick=thick, Seen=seen), "", P.MP_OPACITY)
+    g.save()
+
+
 def cracks():
     """Broken asphalt, laid on the street from above: craters, and the footprints of giants."""
     kinds = sorted(os.path.basename(f)[:-len("_Color.png")] for what in ("Crack", "Step") for f in glob.glob(f"{SOURCE}/T_{what}_*_Color.png"))
@@ -340,5 +383,5 @@ def cracks():
 
 
 for part in PARTS:
-    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray, "Cracks": cracks}[part]()
+    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray, "Fire": fire, "Cracks": cracks}[part]()
 unreal.log("KAIJU art ready")

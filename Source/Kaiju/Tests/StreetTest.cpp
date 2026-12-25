@@ -131,11 +131,10 @@ bool FKaijuSmokeTest::RunTest(const FString&)
 	Arena.Run(0.5);
 	TestTrue(TEXT("Then it is back"), Smoke.CountPuffs() > 10);
 	City(Arena).Hit(*Tower, Blow(FVector2D(1, 0), 9999.0));
-	Arena.Run(3.0);
-	const int32 Drifts = Smoke.CountPuffs();
-	TestTrue(TEXT("Nothing burns in a tower that falls, and what has risen drifts off"), Drifts > 5);
-	Arena.Run(16.0);
-	TestEqual(TEXT("Until it is gone"), Smoke.CountColumns(), 0);
+	Arena.Run(1.0);
+	TestTrue(TEXT("Nothing burns in a tower that falls, and what has risen thins out"), Smoke.CountPuffs() > 5);
+	Arena.Run(4.0);
+	TestEqual(TEXT("Before single puffs hang in the sky"), Smoke.CountColumns(), 0);
 
 	for (int32 I = 0; I < 14; ++I)
 	{

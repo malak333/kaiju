@@ -144,6 +144,13 @@ bool FKaijuSmokeTest::RunTest(const FString&)
 	Arena.Run(4.0);
 	TestEqual(TEXT("Before single puffs hang in the sky"), Smoke.CountColumns(), 0);
 
+	UBuildingData* Steel = UBuildingData::MakeBlock(EBuildingClass::Weak, FVector2D(30, 21), 60.0, 0.8);
+	Steel->Intact = Steel->Damaged = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	ADestructibleBuilding* Crane = ADestructibleBuilding::Spawn(*Arena.Wrapper.GetTestWorld(), *Steel, FVector(-300, 0, 0) * Kaiju::Metre);
+	City(Arena).Hit(*Crane, Blow(FVector2D(0, 1), 30.0));
+	Arena.Run(1.0);
+	TestTrue(TEXT("A crane is damaged, but doesn't burn"), Crane->GetState() == EBuildingState::Damaged && Smoke.CountColumns() == 0);
+
 	for (int32 I = 0; I < 14; ++I)
 	{
 		City(Arena).Hit(*Put(Arena, EBuildingClass::Weak, FVector(300.0 + I * 60.0, 300.0, 0.0), 13.0), Blow(FVector2D(0, 1), 30.0));

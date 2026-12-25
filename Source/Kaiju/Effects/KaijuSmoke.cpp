@@ -1,4 +1,5 @@
 #include "Effects/KaijuSmoke.h"
+#include "City/BuildingData.h"
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -122,7 +123,12 @@ void UKaijuSmoke::React(const FCityEvent& Event)
 	}
 	else if (Event.What == ECityNews::Damaged && Event.Building.IsValid())
 	{
-		Kindle(*Event.Building, Struck == Event.Building ? StruckAt : Event.Place - FVector(Event.Direction * 100.0, 0.0));
+		// A crane or a shed is bare steel: it has no broken floors, and flames would hang in the air beside it.
+		const UBuildingData& Kind = *Event.Building->Data;
+		if (!Kind.Intact || Kind.Intact != Kind.Damaged)
+		{
+			Kindle(*Event.Building, Struck == Event.Building ? StruckAt : Event.Place - FVector(Event.Direction * 100.0, 0.0));
+		}
 	}
 }
 

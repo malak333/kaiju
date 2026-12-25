@@ -12,6 +12,8 @@ import re
 
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 import city_towers_kit as K
 from city_props_kit import Shell, loft, noise3, signed_volume, tube, unit  # noqa: E402
@@ -329,8 +331,9 @@ def girder(path, w, h, roll=0.0, t=None, torn=(0.0, 0.0), rng=None, box_=False):
 class Piece:
     """Triangles of a finished model: v, t, uv per corner, a slot per triangle, and which closed shell each belongs to."""
 
-    def __init__(self, v, t, uv, slot, shell):
-        self.v, self.t, self.uv, self.slot, self.shell = v, t, uv, slot, shell
+    def __init__(self, v, t, uv, slot, shell=None):
+        self.v, self.t, self.uv, self.slot = v, t, uv, slot
+        self.shell = _shells(len(v), t) if shell is None else shell
 
     def copy(self):
         return Piece(self.v.copy(), self.t, self.uv, self.slot, self.shell)
@@ -351,14 +354,73 @@ class Piece:
     def only(self, shells):
         """The shells for which the mask is set."""
         m = np.asarray(shells)[self.shell]
-        t = self.t[m]
-        used, t = np.unique(t, return_inverse=True)
+        used, t = np.unique(self.t[m], return_inverse=True)
         _, s = np.unique(self.shell[m], return_inverse=True)
         return Piece(self.v[used], t.reshape(-1, 3), self.uv[m], self.slot[m], s)
 
     def recolour(self, slots):
         self.slot = np.array([slots.get(s, s) for s in self.slot], object)
         return self
+
+    def mesh(self):
+        me = bpy.data.meshes.new("piece")
+        me.from_pydata(self.v.tolist(), [], self.t.tolist())
+        names = sorted(set(self.slot))
+        for n in names:
+            me.materials.append(K.material(n))
+        me.polygons.foreach_set("material_index", np.array([names.index(q) for q in self.slot], np.int32))
+        me.uv_layers.new(name="UVMap").uv.foreach_set("vector", self.uv.astype(np.float32).ravel())
+        return me
+
+    def within(self, cutter, slot="Inside", inside=True, whole=2.2):
+        """What lies inside a closed shell, or outside of it. Large parts are cut and show `slot` where they broke;
+        of the small ones, up to `whole` metres, each stays or goes as it is."""
+        c = outward(cutter)
+        tree = BVHTree.FromPolygons(c.v.tolist(), c.f)
+
+        def there(p):
+            at, n, _, _ = tree.find_nearest(p)
+            return (Vector(p) - at).dot(n) < 0
+        lo, hi = self.boxes()
+        far = (hi < c.v.min(0)).any(1) | (lo > c.v.max(0)).any(1)
+        keep = far.copy() if not inside else np.zeros(len(lo), bool)
+        small = ~far & ((hi - lo).max(1) < whole)
+        keep[small] = [there(p) == inside for p in ((lo + hi) / 2)[small]]
+        out = [self.only(keep)] if keep.any() else []
+        knife = Piece(c.v, *_corners_of(c), None)
+        knife.slot = np.array([slot] * len(knife.t), object)
+        for i in np.nonzero(~far & ~small)[0]:
+            one = np.zeros(len(lo), bool)
+            one[i] = True
+            me = K.boolean(self.only(one).mesh(), knife.mesh(), "INTERSECT" if inside else "DIFFERENCE", may_be_empty=True)
+            if me is not None:
+                me = K.triangulate(me)
+                out.append(piece_of(me))
+                bpy.data.meshes.remove(me)
+        return together(out)
+
+    def held(self, by=None, reach=0.05):
+        """Shells that touch, directly or through others, one of those given by the mask; without it, the largest one."""
+        n = int(self.shell.max()) + 1
+        link = np.arange(n)
+
+        def root(i):
+            while link[i] != i:
+                link[i] = link[link[i]]
+                i = link[i]
+            return i
+        tree = BVHTree.FromPolygons(self.v.tolist(), self.t.tolist())
+        for a, b in {(min(i, j), max(i, j)) for i, j in ((self.shell[i], self.shell[j]) for i, j in tree.overlap(tree)) if i != j}:
+            link[root(a)] = root(b)
+        owner = np.zeros(len(self.v), int)
+        owner[self.t.ravel()] = np.repeat(self.shell, 3)
+        big = np.bincount(self.shell).argmax()
+        alone = {i for i in range(n) if root(i) != root(big)}
+        for k in np.nonzero(np.isin(owner, list(alone)))[0]:     # resting on something without cutting into it
+            for _, _, i, _ in tree.find_nearest_range(self.v[k].tolist(), reach):
+                link[root(owner[k])] = root(self.shell[i])
+        roots = np.array([root(i) for i in range(n)])
+        return np.isin(roots, roots[by] if by is not None else roots[[big]])
 
     def add(self, m, angle=38):
         if not len(self.t):
@@ -374,38 +436,197 @@ class Piece:
         m.shells += int(self.shell.max()) + 1
 
 
+def _shells(n, t):
+    """A number for each triangle: which connected part it belongs to."""
+    root = np.arange(n)                                         # every vertex takes the lowest number it is joined to
+    while True:
+        low = root.copy()
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            np.minimum.at(low, t[:, a], root[t[:, b]])
+            np.minimum.at(low, t[:, b], root[t[:, a]])
+        low = low[low]
+        if (low == root).all():
+            return np.unique(root[t[:, 0]], return_inverse=True)[1]
+        root = low
+
+
+def _corners_of(s):
+    """Triangles of a shell and the texture of their corners."""
+    s = s.copy().bake()
+    t, uv = [], []
+    for f, u in zip(s.f, s.uv):
+        for k in range(1, len(f) - 1):
+            t.append((f[0], f[k], f[k + 1]))
+            uv.append((u[0], u[k], u[k + 1]))
+    return np.array(t), np.array(uv)
+
+
+def together(pieces):
+    v, t, shell, n, k = [], [], [], 0, 0
+    for p in pieces:
+        v.append(p.v)
+        t.append(p.t + n)
+        shell.append(p.shell + k)
+        n, k = n + len(p.v), k + int(p.shell.max()) + 1
+    return Piece(np.vstack(v), np.vstack(t), np.concatenate([p.uv for p in pieces]), np.concatenate([p.slot for p in pieces]), np.concatenate(shell))
+
+
+def piece_of(me, M=np.eye(4)):
+    """A mesh of triangles as arrays."""
+    v = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", v)
+    t = np.empty(len(me.loops), np.int32)
+    me.loops.foreach_get("vertex_index", t)
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    me.uv_layers[0].uv.foreach_get("vector", uv)
+    i = np.empty(len(me.polygons), np.int32)
+    me.polygons.foreach_get("material_index", i)
+    names = np.array([re.sub(r"\.\d+$", "", s.name) for s in me.materials], object)
+    return Piece((v.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]).astype(float), t.reshape(-1, 3).astype(np.int64), uv.reshape(-1, 3, 2), names[i])
+
+
 def finished(path, done={}):
-    """A model as it was exported."""
+    """A model as it was exported, in metres."""
     if path not in done:
         before, units = set(bpy.data.objects), bpy.context.scene.unit_settings
-        keep, units.scale_length = units.scale_length, 1.0      # metres, whatever the scene is set to for the export
+        keep, units.scale_length = units.scale_length, 1.0      # whatever the scene is set to for the export
         bpy.ops.import_scene.fbx(filepath=path)
         units.scale_length = keep
         ob = (set(bpy.data.objects) - before).pop()
-        me = ob.data
-        v = np.empty(len(me.vertices) * 3, np.float32)
-        me.vertices.foreach_get("co", v)
-        M = np.array(ob.matrix_world)
-        v = (v.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]).astype(float)
-        t = np.empty(len(me.loops), np.int32)
-        me.loops.foreach_get("vertex_index", t)
-        uv = np.empty(len(me.loops) * 2, np.float32)
-        me.uv_layers[0].uv.foreach_get("vector", uv)
-        i = np.empty(len(me.polygons), np.int32)
-        me.polygons.foreach_get("material_index", i)
-        names = np.array([re.sub(r"\.\d+$", "", s.name) for s in me.materials], object)
-        t = t.reshape(-1, 3).astype(np.int64)
-        root = np.arange(len(v))                                # shells: every vertex takes the lowest number it is joined to
-        while True:
-            low = root.copy()
-            for a, b in ((0, 1), (1, 2), (2, 0)):
-                np.minimum.at(low, t[:, a], root[t[:, b]])
-                np.minimum.at(low, t[:, b], root[t[:, a]])
-            low = low[low]
-            if (low == root).all():
-                break
-            root = low
-        _, shell = np.unique(root[t[:, 0]], return_inverse=True)
-        done[path] = Piece(v, t, uv.reshape(-1, 3, 2), names[i], shell)
+        done[path] = piece_of(ob.data, np.array(ob.matrix_world))
         bpy.data.objects.remove(ob)
     return done[path].copy()
+
+
+def ragged_box(lo, hi, seed, amp=0.8, step=0.7):
+    """A closed block with rough sides, to break pieces out of buildings."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    n = np.maximum(2, np.ceil((hi - lo) / step).astype(int))
+    ids, v, f = {}, [], []
+
+    def at(i, j, k):
+        if (i, j, k) not in ids:
+            ids[i, j, k] = len(v)
+            v.append(lo + (hi - lo) * np.array([i, j, k]) / n)
+        return ids[i, j, k]
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        for end in (0, n[a]):
+            for p in range(n[b]):
+                for q in range(n[c]):
+                    ring = []
+                    for dp, dq in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        w = [0, 0, 0]
+                        w[a], w[b], w[c] = end, p + dp, q + dq
+                        ring.append(at(*w))
+                    ring = ring if end else ring[::-1]
+                    f += [(ring[0], ring[1], ring[2]), (ring[0], ring[2], ring[3])]
+    v = np.array(v)
+    return Shell(v + amp * (0.75 * noise3(v, 0.22, seed) + 0.30 * noise3(v, 0.8, seed + 9)), f)
+
+
+def ragged_ball(c, r, seed, amp=0.9, step=0.8):
+    """A round hole with rough sides, to bite out of a piece. r: one radius or three."""
+    c, r = np.array(c, float), np.broadcast_to(np.asarray(r, float), 3)
+    s = ragged_box(c - r, c + r, seed, 0.0, step)
+    d = (s.v - c) / r
+    v = c + d * (np.abs(d).max(1) / np.maximum(np.linalg.norm(d, axis=1), 1e-6))[:, None] * r
+    return Shell(v + amp * (0.7 * noise3(v, 0.3, seed) + 0.35 * noise3(v, 0.95, seed + 4)), s.f)
+
+
+def crushed(p, rng, flat=0.6, belt=0.75, dents=0.10):
+    """A car that something fell on: the roof is pressed down to the belt line, and nothing on it is straight any more."""
+    v = p.v.copy()
+    lo, hi = v.min(0), v.max(0)
+    over = np.clip(v[:, 2] - belt, 0, None)
+    x = (v[:, 0] - rng.uniform(-0.3, 0.3) * hi[0]) / (0.45 * (hi[0] - lo[0]))
+    press = flat * np.exp(-x ** 2)
+    v[:, 2] -= over * press + 0.22 * press * np.clip(v[:, 2] - 0.45, 0, None)
+    v[:, 1] *= 1 + 0.10 * press * (v[:, 2] > 0.5)
+    v += dents * noise3(v, 1.1, rng.uniform(0, 90)) + 0.4 * dents * noise3(v, 2.7, rng.uniform(0, 90))
+    return Piece(v, p.t, p.uv, p.slot, p.shell)
+
+
+# ------------------------------------------------------------------------------------------------ mounds
+class Mound:
+    """A heap of rubble as a field of heights over x0..x1, y0..y1. height: function (x, y) -> z."""
+
+    def __init__(self, height, x0, x1, y0, y1, step=0.55, floor=-0.6):
+        self.x, self.y = np.linspace(x0, x1, int((x1 - x0) / step) + 1), np.linspace(y0, y1, int((y1 - y0) / step) + 1)
+        X, Y = np.meshgrid(self.x, self.y, indexing="ij")
+        self.z = np.maximum(height(X, Y), floor + 0.05)
+        self.floor = floor
+
+    def at(self, x, y):
+        i = np.clip((np.asarray(x) - self.x[0]) / (self.x[1] - self.x[0]), 0, len(self.x) - 1.001)
+        j = np.clip((np.asarray(y) - self.y[0]) / (self.y[1] - self.y[0]), 0, len(self.y) - 1.001)
+        a, b = i.astype(int), j.astype(int)
+        s, t = i - a, j - b
+        return (self.z[a, b] * (1 - s) + self.z[a + 1, b] * s) * (1 - t) + (self.z[a, b + 1] * (1 - s) + self.z[a + 1, b + 1] * s) * t
+
+    def normal(self, x, y, d=0.8):
+        return unit(np.stack([self.at(np.asarray(x) - d, y) - self.at(np.asarray(x) + d, y), self.at(x, np.asarray(y) - d) - self.at(x, np.asarray(y) + d), np.full(np.shape(x), 2 * d)], -1))
+
+    def piece(self, slot="Rubble"):
+        n, m = self.z.shape
+        X, Y = np.meshgrid(self.x, self.y, indexing="ij")
+        top = np.stack([X, Y, self.z], -1).reshape(-1, 3)
+        low = top * (1, 1, 0) + (0, 0, self.floor)
+        i, j = (q.ravel() for q in np.meshgrid(np.arange(n - 1), np.arange(m - 1), indexing="ij"))
+        a, b, c, d = i * m + j, (i + 1) * m + j, (i + 1) * m + j + 1, i * m + j + 1
+        flip = np.abs(self.z.ravel()[a] - self.z.ravel()[c]) > np.abs(self.z.ravel()[b] - self.z.ravel()[d])
+        t = np.concatenate([np.where(flip[:, None], np.stack([a, b, d], 1), np.stack([a, b, c], 1)), np.where(flip[:, None], np.stack([b, c, d], 1), np.stack([a, c, d], 1))])
+        rim = np.concatenate([np.arange(n - 1) * m, (n - 1) * m + np.arange(m - 1), (np.arange(n - 1, 0, -1)) * m + m - 1, np.arange(m - 1, 0, -1)])
+        k = n * m
+        nxt = np.roll(rim, -1)
+        ring = np.arange(k, k + len(rim))
+        ring2 = np.roll(ring, -1)
+        mid = k + len(rim)
+        v = np.vstack([top, low[rim], [[self.x.mean(), self.y.mean(), self.floor]]])
+        t = np.concatenate([t, np.stack([rim, ring, ring2], 1), np.stack([rim, ring2, nxt], 1), np.stack([ring, np.full(len(rim), mid), ring2], 1)])
+        p = v[t]
+        nrm = np.abs(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]))
+        flat = nrm[:, 2] > 0.5 * np.maximum(nrm[:, 0], nrm[:, 1])
+        side = np.where((nrm[:, 0] > nrm[:, 1])[:, None, None], p[..., [1, 2]], p[..., [0, 2]])
+        return Piece(v, t, np.where(flat[:, None, None], p[..., :2], side), np.array([slot] * len(t), object), np.zeros(len(t), int))
+
+
+CUBE = np.array([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)], float)
+QUADS = np.array([(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+
+
+def fragments(at, size, R, slot, rng, rough=0.30):
+    """Many broken lumps at once, twelve triangles each. at, size: one row each; R: a matrix each; slot: a name each."""
+    n = len(at)
+    c = CUBE[None] * (1 + rng.uniform(-rough, rough, (n, 8, 3)))
+    c[:, 4:] *= np.stack([rng.uniform(0.35, 1.0, n), rng.uniform(0.35, 1.0, n), np.ones(n)], 1)[:, None]
+    c[:, 4:, :2] += rng.uniform(-0.45, 0.45, (n, 1, 2))
+    local = c * np.asarray(size)[:, None] / 2
+    v = np.einsum("nij,nkj->nki", R, local) + np.asarray(at)[:, None]
+    q = local[:, QUADS]                                          # n, 6, 4, 3
+    uv = np.stack([q[:, k][..., list(two)] for k, two in enumerate(((0, 1), (0, 1), (0, 2), (1, 2), (0, 2), (1, 2)))], 1)
+    uv = uv + rng.uniform(0, 8, (n, 6, 1, 2))
+    t = QUADS[None] + 8 * np.arange(n)[:, None, None]
+    tri = np.stack([t[..., [0, 1, 2]], t[..., [0, 2, 3]]], 2).reshape(-1, 3)
+    tuv = np.stack([uv[..., [0, 1, 2], :], uv[..., [0, 2, 3], :]], 2).reshape(-1, 3, 2)
+    return Piece(v.reshape(-1, 3), tri, tuv, np.repeat(np.asarray(slot, object), 12), np.repeat(np.arange(n), 12))
+
+
+def turned(n, rng, lean=35.0):
+    """n rotation matrices: any heading, tipped by up to about `lean` degrees."""
+    a, t, d = rng.uniform(0, 2 * math.pi, n), np.radians(rng.normal(0, lean / 2, n)), rng.uniform(0, 2 * math.pi, n)
+    axis = np.stack([np.cos(d), np.sin(d), np.zeros(n)], 1)
+    c, s = np.cos(t)[:, None, None], np.sin(t)[:, None, None]
+    X = np.zeros((n, 3, 3))
+    X[:, 0, 2], X[:, 1, 2], X[:, 2, 0], X[:, 2, 1] = axis[:, 1], -axis[:, 0], -axis[:, 1], axis[:, 0]
+    tip = np.eye(3)[None] * c + s * X + (1 - c) * axis[:, :, None] * axis[:, None, :]
+    Z = np.zeros((n, 3, 3))
+    Z[:, 0, 0], Z[:, 0, 1], Z[:, 1, 0], Z[:, 1, 1], Z[:, 2, 2] = np.cos(a), -np.sin(a), np.sin(a), np.cos(a), 1
+    return tip @ Z
+
+
+def onto(normals):
+    """Matrices that lean z over to the given directions."""
+    n = np.asarray(normals, float)
+    x = unit(np.cross(np.array([0, 1.0, 0]), n))
+    return np.stack([x, np.cross(n, x), n], -1)

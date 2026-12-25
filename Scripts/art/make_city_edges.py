@@ -20,9 +20,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import city_towers_kit as K  # noqa: E402
-from city_props_kit import Model, Shell, beam, box, catmull, lathe, loft, prism, rod, rot, slab, sweep, tube  # noqa: E402
-from city_edges_kit import (Arch, bars, block, broken_slab, carved, dressed, finished, girder, joined, lay, moulding, outward, painted, quoin,  # noqa: E402
-                            rugged, sides, stone)
+from city_props_kit import Model, Shell, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, tube  # noqa: E402
+from city_edges_kit import (Arch, Mound, bars, block, broken_slab, carved, crushed, dressed, finished, fragments, girder, joined, lay, moulding,  # noqa: E402
+                            onto, outward, painted, piece_of, quoin, ragged_ball, ragged_box, rugged,
+                            sides, stone, turned)
 
 T0 = time.time()
 OUT = os.path.normpath(os.path.join(HERE, "..", "..", "Art", "Generated", "City"))
@@ -245,10 +246,9 @@ def torn_road(m, level, x0):
     s = outward(loft([[(x, y, level(x) + h) for y, h in ((-0.45, -0.1), (0.45, -0.1), (0.3, 0.85), (-0.3, 0.85))] for x in (-29.3, -11.02)]))
     m.add(s, PAVING)
     # Torn cables and a piece of the deck that still hangs on its bars.
-    for y in (-9.3, -3.4, 2.2, 11.9):
-        t, drop = np.linspace(0, 1, 13), rng.uniform(4, 10)
-        end, w = x0 - rng.uniform(5.5, 7.0), rng.uniform(0.5, 1.1, 2)
-        p = np.stack([end - 1.2 * np.sin(math.pi * t * w[0]) - 0.25 * np.sin(7 * t), y + w[1] * np.sin(4.2 * t) * t, 36.3 - drop * t ** 1.4 + 0.9 * np.clip(t - 0.86, 0, 1) * drop], 1)
+    for y, out, z in ((-9.3, 4.6, 36.65), (-3.4, 6.4, 36.8), (2.2, 6.1, 36.8), (11.9, 4.0, 36.4)):
+        t, drop, w = np.linspace(0, 1, 13), rng.uniform(4, 10), rng.uniform(0.5, 1.1, 2)
+        p = np.stack([x1 - out - 1.2 * np.sin(math.pi * t * w[0]) - 0.25 * np.sin(7 * t), y + w[1] * np.sin(4.2 * t) * t, z - drop * t ** 1.4 + 0.9 * np.clip(t - 0.86, 0, 1) * drop], 1)
         m.add(tube(p, 0.045, 5), IRON)
     corners, torn = [(-1.3, -1.9), (1.3, -1.9), (1.3, 1.9), (-1.3, 1.9)], [True] * 4
     R, at = rot(12, -74, 8), (x0 - 7.6, -1.0, 33.0)
@@ -261,7 +261,7 @@ def torn_road(m, level, x0):
     m.add(tube(p, 0.10, 8, np.linspace(1.2, 0.7, len(p))), GREEN)
     m.add(box((1.3, 0.42, 0.2)).put(rot(20, 12, -12), (x0 - 9.9, 13.85, 42.1)), GREEN)
     m.add(box((0.9, 0.3, 0.1)).put(rot(20, 12, -12), (x0 - 9.92, 13.8, 41.97)), LAMP)
-    bus = finished(os.path.join(OUT, "SM_Bus.fbx")).recolour({
+    bus = source("Bus").recolour({
         "PaintedMetal__274B73": "PaintedMetal__7E2F26", "PaintedMetal__DCDDD8": "PaintedMetal__C9C3B2", "PaintedMetal__1B1C1E": IRON, "PaintedMetal__F2C21A": "PaintedMetal__C9C3B2",
         "Light__FFE6BC": LAMP, "Light__FF9A2E": LAMP, "Light__C81E12": RED, "Steel": IRON})
     bus.put(rot(0, 0, 174) @ rot(-2, 11, 0), (x0 - 2.6, -7.4, 37.15)).add(m)
@@ -279,9 +279,9 @@ def torn_road(m, level, x0):
             y = -11.6 + 1.16 * i
             m.add(beam((x, y, 43.0 if i % 2 else 44.2), (x, y + 1.16, 44.2 if i % 2 else 43.0), 0.07, 0.07), GREEN)
     for y in (-9.0, -3.8, 3.8, 9.0):
-        m.add(slab(-19.35, -19.1, y - 0.95, y + 0.95, 42.6, 44.5, 0.04), IRON)
+        m.add(slab(-19.35, -19.0, y - 0.95, y + 0.95, 42.6, 44.5, 0.04), IRON)
         for a in (45, -45):
-            m.add(box((0.10, 2.1, 0.22)).put(rot(a), (-19.38, y, 43.55)), RED)
+            m.add(box((0.10, 2.1, 0.22)).put(rot(a), (-19.36, y, 43.55)), RED)
 
 
 @edge((73, 56, 59), (120000, 250000))
@@ -587,6 +587,160 @@ def Anchorage():
     return m
 
 
+# ================================================================================================ wreckage across an avenue
+# Origin on the street in the middle of the avenue, front towards +X, the houses stand at y = -20 and +20.
+CAR = {"PaintedMetal__1B1C1E": IRON, "Steel__E9D27A": "Steel", "Light__FFE6BC": "Steel", "Light__FF9A2E": "Steel", "Light__C81E12": "PaintedMetal__7E2F26", "Light__FFF0C8": "Steel"}
+AMBER = "Light__FF7A2A"
+DARKGLASS = "Steel__15181C"                                     # no light burns in a fallen house
+
+
+def source(name):
+    """A model that the other scripts have made."""
+    return finished(os.path.join(OUT, "SM_%s.fbx" % name))
+
+
+def mound(seed, crest, line, front=11.5, back=-13.0):
+    """Rubble from house to house. crest: (y, height) along it; line: (y, x) where the crest runs."""
+    (cy, cz), (ly, lx) = np.array(crest, float).T, np.array(line, float).T
+
+    def height(X, Y):
+        p = np.stack([X.ravel(), Y.ravel(), np.zeros(X.size)], 1)
+        n = lambda f, k: noise3(p, f, seed + k)[:, 0].reshape(X.shape)
+        top, ridge = np.interp(Y, cy, cz), np.interp(Y, ly, lx)
+        toe = np.where(X > ridge, front + 2.4 * n(0.16, 1), back + 1.6 * n(0.16, 2))
+        f = 1 - np.clip((X - ridge) / (toe - ridge), 0, 1.3) ** 1.2
+        z = top * f * (1 + 0.20 * n(0.2, 3)) + np.clip(3 * f, 0, 1) * (0.9 * n(0.3, 4) + 0.55 * n(0.75, 5) + 0.3 * n(1.7, 6))
+        end = np.clip((22.4 - np.abs(Y)) / 2.6, 0, 1)
+        return z * end * (2 - end) - 0.5 * (1 - end)
+    return Mound(height, back - 2.5, front + 3.0, -22.4, 22.4)
+
+
+def litter(m, heap, n, kinds, size=(0.22, 1.25), x=(-14, 14), loose=0.10):
+    """Lumps all over a mound, and a few that rolled down onto the street. kinds: slot -> (share, length, width, height)."""
+    rng = m.rng
+    px, py = rng.uniform(*x, 4 * n), rng.uniform(-21.6, 21.6, 4 * n)
+    z = heap.at(px, py)
+    ok = np.nonzero((z > 0.15) | (rng.random(4 * n) < loose) & (px > 0))[0][:n]
+    px, py, z = px[ok], py[ok], np.maximum(z[ok], 0.0)
+    names = list(kinds)
+    share = np.array([kinds[k][0] for k in names], float)
+    pick = rng.choice(len(names), len(ok), p=share / share.sum())
+    s = size[0] * (size[1] / size[0]) ** (rng.random(len(ok)) ** 2.2)
+    dims = np.array([kinds[k][1:] for k in names], float)[pick] * s[:, None] * rng.uniform(0.75, 1.3, (len(ok), 3))
+    R = onto(heap.normal(px, py)) @ turned(len(ok), rng, 42)
+    at = np.stack([px, py, z + 0.22 * dims[:, 2]], 1)
+    fragments(at, dims, R, [names[k] for k in pick], rng).add(m, 30)
+
+
+def broken_off(name, lo, hi, seed, bites=(), rough=2.0, slots=None):
+    """A piece of a finished building between two corners, with ragged ends, its origin in the middle of the lower side.
+    bites: (centre, radius) of holes in it. What nothing holds any more is left out."""
+    p = source(name).within(ragged_box(lo, hi, seed, rough, 0.8))
+    for i, (c, r) in enumerate(bites):
+        p = p.within(ragged_ball(c, r, seed + 3 + i), inside=False)
+    p = p.only(p.held())
+    return p.put(None, (-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])).recolour({"Glass": DARKGLASS, **(slots or {})})
+
+
+def set_down(m, p, R, at, heap=None):
+    """Puts a piece in its place, without what would be under the street or buried in the mound."""
+    p = p.put(R, at)
+    if p.v[:, 2].min() < -0.8:
+        p = p.within(slab(-60, 60, -60, 60, -0.5, 60))
+    if heap:
+        seen = np.zeros(int(p.shell.max()) + 1, bool)
+        seen[p.shell[(p.v[p.t][..., 2] > heap.at(p.v[p.t][..., 0], p.v[p.t][..., 1]) + 0.03).any(1)]] = True
+        p = p.only(seen)
+    p.only(p.held()).add(m)
+
+
+def floor(m, w, l, R, at, t=0.34, torn=(1, 1, 1, 1), slot="Concrete", finish=None, every=0.42, long=(0.4, 1.8), ribs=0):
+    """A piece of a concrete floor, w along x and l along y, with its bars. finish: what was laid on it. ribs: beams under it."""
+    rng = m.rng
+    c = [(-w / 2, -l / 2), (w / 2, -l / 2), (w / 2, l / 2), (-w / 2, l / 2)]
+    c = [(x + rng.uniform(-0.06, 0.06) * w, y + rng.uniform(-0.06, 0.06) * l) for x, y in c]
+    s, _ = broken_slab(c, torn, t, rng, 0.75, 0.55)
+    m.add(s.put(R, at), slot, angle=12)
+    b = bars(c, torn, t, rng, every, long, 0.034)
+    if b:
+        m.add(b.put(R, at), "Rust")
+    if finish:
+        c = [(x * 0.82 + rng.uniform(-0.05, 0.05) * w, y * 0.86) for x, y in c]
+        s, _ = broken_slab(c, (1, 1, 1, 1), 0.07, rng, 0.8, 0.6)
+        m.add(s.move(0, 0, 0.06).put(R, at), finish, angle=12)
+    for i in range(ribs):
+        y = (i + 0.5) / ribs * l - l / 2
+        a, b = (-w / 2 + rng.uniform(0.2, 1.2), y, -t - 0.18), (w / 2 - rng.uniform(0.2, 1.2), y, -t - 0.18)
+        m.add(girder([a, b], 0.3, 0.42, 0, torn=(0.3, 0.3), rng=rng, box_=True).put(R, at), slot)
+
+
+def warning(m, x, y, turn=0.0, z=0.0):
+    """A police barrier with an amber lamp at each end."""
+    R = rot(0, 0, turn)
+    source("Barrier").put(R, (x, y, z)).add(m)
+    for k in (-0.95, 0.95):
+        c = R @ (0, k, 1.02) + (x, y, z)
+        m.add(cyl(0.05, 0.12, 6).move(*c), IRON)
+        m.add(lathe([(0, 0.12), (0.14, 0.13), (0.14, 0.32), (0.08, 0.40), (0, 0.41)], 8).move(*c), AMBER, angle=60)
+
+
+def spikes(m, heap, rows, slot="Rust"):
+    """Steel beams that stand out of the rubble. rows: (x, y, heading, rise in degrees, length, height of the section, bend)."""
+    rng = m.rng
+    for x, y, turn, rise, L, h, bend in rows:
+        t = np.linspace(-0.25, 1, 9)
+        a, b = math.radians(turn), math.radians(rise)
+        way, side = np.array([math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b)]), np.array([-math.sin(a), math.cos(a), 0])
+        k = np.clip(t - 0.35, 0, 1) ** 2
+        p = np.array([x, y, float(heap.at(x, y))]) + way * (L * t)[:, None] + side * (bend * L * 0.5 * k)[:, None] - np.array([0, 0, 1]) * (abs(bend) * L * 0.55 * k)[:, None]
+        m.add(girder(p, 0.55 * h, h, rng.uniform(-0.4, 0.4) + rng.uniform(-1.4, 1.4) * k, torn=(0.1, 0.6), rng=rng), slot, angle=40)
+
+
+@edge((33, 46, 16.5), (120000, 300000))
+def StreetEnd_1():
+    """A brick house has come down across the avenue: two corners of it lean over the floors that fell between them."""
+    m = Model("SM_StreetEnd_1", 81)
+    rng = m.rng
+    heap = mound(3, [(-22.4, 6.5), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (22.4, 6.4)], [(-22.4, -3), (-8, -5.5), (0, -4), (8, -6), (22.4, -3)])
+    heap.piece().add(m, 60)
+    litter(m, heap, 4200, {"BrickRed": (5, 1.2, 0.8, 0.6), "BrickBrown": (4, 1.2, 0.8, 0.6), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "Limestone__E3DACA": (0.5, 1.4, 0.7, 0.6),
+                           "Wood": (2, 4.0, 0.35, 0.18), "Inside": (1.5, 1.6, 1.2, 0.25)}, x=(-9, 14))
+    # Two corners of the house: one shows its front, the other its rooms.
+    paint = {"Limestone__BFB6A4": "Limestone__E3DACA", "PaintedMetal__4A5A50": "PaintedMetal__2F4A5C"}
+    a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5))])
+    set_down(m, a, rot(8, -15, 0) @ rot(0, 0, 108), (-2.5, -11.0, 0.2), heap)
+    b = broken_off("Loft_A_Top", (-24, -19, 13), (-6, -7, 41), 9, [((-7, -14, 24), (5, 6, 5))], slots=paint)
+    set_down(m, b, rot(-12, -11, 0) @ rot(0, 0, -103), (-3.5, 11.5, 0.6), heap)
+    c = broken_off("Tenement_C_Top", (-24, -21, 19), (-9, -8, 37), 15, [((-10, -19, 21), (4, 5, 4))])
+    set_down(m, c, rot(-10, -46, 0) @ rot(0, 0, 80), (-4.6, 0.2, 2.2), heap)
+    # Floors that fell flat on one another.
+    for i, (x, y, z, ax, ay, az) in enumerate(((1.5, 0.3, 3.4, 4, 12, 4), (0.4, 1.4, 4.7, 7, 17, -14), (-1.0, 0.0, 6.4, -4, 24, 9), (-2.4, 1.6, 8.0, 9, 19, -21))):
+        floor(m, 9.0 - 0.7 * i, 8.6 - 0.4 * i, rot(ax, ay, az), (x, y, z), 0.3, slot="Concrete__8E8F8D", ribs=3)
+    # Pieces of the fronts on the slope.
+    f = broken_off("Tenement_C_Top", (-15, -20, 19), (-6.5, -16.6, 28), 31, rough=1.4)
+    set_down(m, f, rot(5, 62, 0) @ rot(0, 0, 90), (6.6, -13.8, 2.3), heap)
+    f = broken_off("Loft_A_Top", (8, -19, 17), (15.5, -15.6, 25), 33, rough=1.4, slots=paint)
+    set_down(m, f, rot(-8, -58, 12) @ rot(0, 0, 90), (5.5, -3.6, 1.6), heap)
+    f = broken_off("Tenement_C_Top", (18, -15, 22), (24, -7, 30), 35, rough=1.2)
+    set_down(m, f, rot(-14, -66, -20), (6.5, 16.5, 1.2), heap)
+    spikes(m, heap, ((-1, -3.5, 65, 48, 11, 0.7, 0.5), (0.5, 3.6, 25, 34, 9, 0.55, -0.7), (-3, 4.6, 110, 62, 10, 0.6, 0.6), (4, -7.5, -40, 26, 7.5, 0.5, 0.4), (-2, -1.0, 170, 70, 8, 0.45, -0.5)))
+    # The water tank of the roof.
+    p = source("Loft_A_Top")
+    lo, hi = p.boxes()
+    tank = p.only((lo > (6.5, 2.0, 28.0)).all(1) & (hi < (11.5, 7.0, 36)).all(1)).put(None, (-9.0, -4.5, -31.3))
+    set_down(m, tank, rot(0, 0, 140) @ rot(0, 82, 0), (8.6, -1.2, 2.9), heap)
+    bus = source("Bus").recolour(CAR)
+    set_down(m, bus, rot(0, 0, 76) @ rot(94, 0, 0), (10.4, 9.4, 1.5), heap)
+    crushed(source("Cab").recolour(CAR), rng).put(rot(4, 6, 200), (11.4, -8.6, 0.05)).add(m)
+    crushed(source("Sedan").recolour({**CAR, "PaintedMetal__39424E": "PaintedMetal__7E2F26"}), rng, 0.8).put(rot(-6, 16, 118), (10.6, -16.4, 0.55)).add(m)
+    source("Lamp").put(rot(8, 26, 160), (12.2, 1.2, 0.0)).add(m)
+    source("TrafficLight").recolour({"Light__FF2415": IRON, "Light__2EE57A": IRON, "Light__FF7A2A": AMBER, "Steel__9DA3A0": "Steel", "PaintedMetal__E4E4DE": "PaintedMetal__DCDDD8",
+                                     "PaintedMetal__E2A90F": "PaintedMetal__F2B705"}).put(rot(0, 0, -62) @ rot(82, 0, 0), (13.6, -11.6, 0.35)).add(m)
+    for x, y, t in ((14.3, -13.5, 8), (14.9, -5.0, -6), (15.0, 3.0, 12), (14.2, 17.0, -9)):
+        warning(m, x, y, t)
+    return m
+
+
 # ================================================================================================ run
 def make(names):
     bpy.context.scene.unit_settings.scale_length = 0.01
@@ -600,7 +754,7 @@ def make(names):
 
 def check(names):
     """Imports the files as they are on disk and measures them."""
-    print("\n%-16s %7s  %-26s %-17s %5s %5s  %s" % ("file", "tris", "size, m", "low .. high", "open", "MB", "slots"))
+    print("\n%-16s %7s  %-26s %-17s %5s %5s %5s  %s" % ("file", "tris", "size, m", "low .. high", "open", "loose", "MB", "slots"))
     bad = 0
     for name in names:
         _, size, tris = EDGES[name]
@@ -623,6 +777,12 @@ def check(names):
         ext = np.ptp(v, axis=0)
         slots = [s.name for s in me.materials]
         notes = []
+        piece = piece_of(me, M)                                  # does everything stand on the ground, or on something that does?
+        low, high = piece.boxes()
+        loose = np.nonzero(~piece.held(low[:, 2] < 0.02, 0.10))[0]
+        if len(loose):
+            i = loose[np.argmax((high - low)[loose].max(1))]
+            notes.append("IN THE AIR, the largest at %s" % np.round((low[i] + high[i]) / 2, 1))
         if len(obs) != 1 or not whole:
             notes.append("NOT ONE TRIANGULATED OBJECT")
         if vol <= 0 or open_:
@@ -638,8 +798,8 @@ def check(names):
         if os.path.getsize(path) > 40e6:
             notes.append("TOO LARGE")
         bad += bool(notes)
-        print("%-16s %7d  %7.2f x%7.2f x%7.2f %7.2f ..%7.2f %5d %5.1f  %d: %s %s" % (
-            "SM_" + name, len(q), *ext, v[:, 2].min(), v[:, 2].max(), open_, os.path.getsize(path) / 1e6, len(slots), " ".join(slots),
+        print("%-16s %7d  %7.2f x%7.2f x%7.2f %7.2f ..%7.2f %5d %5d %5.1f  %d: %s %s" % (
+            "SM_" + name, len(q), *ext, v[:, 2].min(), v[:, 2].max(), open_, len(loose), os.path.getsize(path) / 1e6, len(slots), " ".join(slots),
             " ".join("<-- " + s for s in notes)))
     print("%d files, %d with remarks" % (len(names), bad), flush=True)
 

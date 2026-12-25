@@ -97,6 +97,8 @@ private:
 
 	double OnFeet = 1.0;
 	double Tilt = 0.0;
+	/** It lies, or gets up, because it was out of health. */
+	bool bFell = false;
 	/** Degrees over, in a roll, and where the uncurling body comes to rest */
 	double Spin = 0.0;
 	double SpinFrom = 0.0;

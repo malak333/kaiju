@@ -1,0 +1,58 @@
+#pragma once
+
+#include "Bot/BotRules.h"
+#include "GameFramework/SaveGame.h"
+#include "Monster/MonsterData.h"
+#include "KaijuSave.generated.h"
+
+UENUM()
+enum class EKaijuOpponent : uint8 { Computer, SecondPlayer };
+
+/** What was picked on the title screen. */
+USTRUCT()
+struct FKaijuChoice
+{
+	GENERATED_BODY()
+
+	/** The first player's. The other one gets the other. */
+	UPROPERTY()
+	EMonsterKind Monster = EMonsterKind::Golem;
+
+	UPROPERTY()
+	EKaijuOpponent Opponent = EKaijuOpponent::Computer;
+
+	UPROPERTY()
+	EBotLevel Level = EBotLevel::Normal;
+};
+
+/** What the game remembers from one day to the next. */
+UCLASS()
+class KAIJU_API UKaijuSave : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FKaijuChoice Choice;
+
+	/** Fights finished so far. The first few come with a reminder of the buttons. */
+	UPROPERTY()
+	int32 Fights = 0;
+
+	UPROPERTY()
+	bool bInvertLook = false;
+
+	/** Times the usual speed */
+	UPROPERTY()
+	float LookSpeed = 1.f;
+
+	/** 0 to 1 */
+	UPROPERTY()
+	float Volume = 0.8f;
+
+	UPROPERTY()
+	float Shake = 1.f;
+
+	UPROPERTY()
+	bool bVibration = true;
+};

@@ -62,6 +62,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Street")
 	TArray<FStreetPropKind> Kinds;
 
+	/** How much of a look at something this wide and tall the standing trees and the like hide: 0 nothing, 1 all of it. Feet are where it stands. Metres. */
+	static double Hides(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall);
+	/** Takes lamps, signs and the like away from in front of a lens, for good. Leaves dissolve by themselves. Metres. */
+	static void ClearLens(const UWorld& World, const FVector& Eye, double Radius);
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;

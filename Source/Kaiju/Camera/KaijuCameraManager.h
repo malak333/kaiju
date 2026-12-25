@@ -3,6 +3,7 @@
 #include "Body/BodyMotion.h"
 #include "Camera/CameraFade.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Match/MatchShots.h"
 #include "KaijuCameraManager.generated.h"
 
 class AMonsterCharacter;
@@ -17,6 +18,9 @@ public:
 	/** 0 to 1. Shakes die down by themselves, and a stronger one replaces a weaker one. */
 	void Shake(double Strength);
 
+	/** The player's own setting, 0 to 1 */
+	double ShakeShare = 1.0;
+
 	/** For pictures: looks from another side and distance without changing how the player steers. */
 	double TestYaw = 0.0;
 	double TestDistance = 1.0;
@@ -27,6 +31,8 @@ protected:
 	virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
 
 private:
+	/** The part of the screen this player has: width over height */
+	double Aspect() const;
 	double GroundBelow(const AMonsterCharacter& Monster, const FVector& Camera) const;
 
 	/** How far the camera gives way to a monster that comes at it or reaches up. Centimetres. */
@@ -36,6 +42,7 @@ private:
 	void HideAround(const AMonsterCharacter& Monster, const FVector& Camera);
 
 	FCameraFade Fade;
+	EMatchView Scene = EMatchView::Own;
 	TWeakObjectPtr<const AMonsterCharacter> Following;
 	/** What the camera follows: the monster's feet, but calmer while a rival swings it about. Centimetres, in the world. */
 	FVector FeetToFollow(const AMonsterCharacter& Monster, float DeltaTime);

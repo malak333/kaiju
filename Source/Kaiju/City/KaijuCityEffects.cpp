@@ -73,6 +73,7 @@ void UKaijuCityEffects::OnWorldBeginPlay(UWorld& World)
 			Solver->GetEvolution()->GetGravityForces().SetAcceleration(Chaos::FVec3(0.0, 0.0, -DebrisGravity * Kaiju::Metre), DebrisGroup);
 		});
 	}
+	Prepare(World);
 }
 
 void UKaijuCityEffects::React(const FCityEvent& Event)
@@ -211,6 +212,62 @@ void UKaijuCityEffects::Unmark(const ADestructibleBuilding& Building)
 	}
 }
 
+UGeometryCollectionComponent* UKaijuCityEffects::Lay(UWorld& World, const UBuildingData& Kind, const FTransform& Where, const FVector& Speed, const FVector& Spin, const FLinearColor& Tint)
+{
+	// Everything has to be known before it is registered: that is when it gets its bodies.
+	AActor* Actor = World.SpawnActor<AActor>();
+	UGeometryCollectionComponent* Pieces = NewObject<UGeometryCollectionComponent>(Actor);
+	Actor->SetRootComponent(Pieces);
+	Pieces->SetMobility(EComponentMobility::Movable);
+	Pieces->SetWorldTransform(Where);
+	Pieces->SetRestCollection(Kind.Debris);
+	Pieces->SetCollisionProfileName(TEXT("Debris"));
+	Pieces->SetGenerateOverlapEvents(false);
+	Pieces->SetCanEverAffectNavigation(false);
+	Pieces->BodyInstance.bSimulatePhysics = true;
+	Pieces->GravityGroupIndex = DebrisGroup;
+	Pieces->bReceivesDecals = false;
+	Pieces->InitialVelocityType = EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined;
+	Pieces->InitialAngularVelocity = Spin;
+	Pieces->InitialLinearVelocity = Speed;
+	for (int32 Slot = 0; Slot < 3; ++Slot)
+	{
+		Pieces->SetDefaultCustomPrimitiveDataFloat(2 + Slot, Tint.Component(Slot));
+	}
+	Pieces->SetDefaultCustomPrimitiveDataFloat(1, 1.f);
+	Pieces->RegisterComponent();
+	Pieces->CrumbleActiveClusters();
+	return Pieces;
+}
+
+void UKaijuCityEffects::Prepare(UWorld& World)
+{
+	if (IsRunningDedicatedServer())
+	{
+		return;
+	}
+	UKaijuCitySubsystem* City = World.GetSubsystem<UKaijuCitySubsystem>();
+	TSet<const UBuildingData*> Kinds;
+	for (TActorIterator<ADestructibleBuilding> It(&World); It; ++It)
+	{
+		if (It->Data && !Kinds.Contains(It->Data))
+		{
+			Kinds.Add(It->Data);
+		}
+	}
+	for (const UBuildingData* Kind : Kinds)
+	{
+		if (Kind->Debris)
+		{
+			for (UMaterialInterface* Material : Kind->Debris->Materials)
+			{
+				City->SeeThrough(Material);
+			}
+			Lay(World, *Kind, FTransform(FVector(0, 0, -150.0 * Kaiju::Metre)), FVector::ZeroVector, FVector::ZeroVector, FLinearColor::White)->GetOwner()->Destroy();
+		}
+	}
+}
+
 void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
 {
 	if (!Building.Data->Debris || IsRunningDedicatedServer())
@@ -223,30 +280,7 @@ void UKaijuCityEffects::Scatter(const ADestructibleBuilding& Building)
 	const FVector Spin = (FVector::UpVector ^ FVector(Piece.Direction, 0.0)) * FMath::Min(Building.GetFall().Speed, 1.5);
 	const FVector Middle = Where.TransformPosition(FVector(0, 0, (Building.Data->Height + Building.Data->Cut) * 0.5 * Kaiju::Metre));
 
-	// Everything has to be known before it is registered: that is when it gets its bodies.
-	AActor* Actor = GetWorld()->SpawnActor<AActor>();
-	UGeometryCollectionComponent* Pieces = NewObject<UGeometryCollectionComponent>(Actor);
-	Actor->SetRootComponent(Pieces);
-	Pieces->SetMobility(EComponentMobility::Movable);
-	Pieces->SetWorldTransform(Where);
-	Pieces->SetRestCollection(Building.Data->Debris);
-	Pieces->SetCollisionProfileName(TEXT("Debris"));
-	Pieces->SetGenerateOverlapEvents(false);
-	Pieces->SetCanEverAffectNavigation(false);
-	Pieces->BodyInstance.bSimulatePhysics = true;
-	Pieces->GravityGroupIndex = DebrisGroup;
-	Pieces->bReceivesDecals = false;
-	Pieces->InitialVelocityType = EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined;
-	Pieces->InitialAngularVelocity = Spin;
-	Pieces->InitialLinearVelocity = (Spin ^ (Middle - Hinge)).GetClampedToMaxSize(FastestDebris * Kaiju::Metre);
-	for (int32 Slot = 0; Slot < 3; ++Slot)
-	{
-		Pieces->SetDefaultCustomPrimitiveDataFloat(2 + Slot, Building.Tint.Component(Slot));
-	}
-	Pieces->SetDefaultCustomPrimitiveDataFloat(1, 1.f);
-	Pieces->RegisterComponent();
-	Pieces->CrumbleActiveClusters();
-
+	UGeometryCollectionComponent* Pieces = Lay(*GetWorld(), *Building.Data, Where, (Spin ^ (Middle - Hinge)).GetClampedToMaxSize(FastestDebris * Kaiju::Metre), Spin, Building.Tint);
 	if (Debris.Num() >= MostDebris && Debris[0].Pieces.IsValid())
 	{
 		Debris[0].Pieces->GetOwner()->Destroy();

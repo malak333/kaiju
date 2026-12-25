@@ -114,6 +114,10 @@ struct KAIJU_API FMonsterBodyStats
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	FMonsterPose DownPose;
 
+	/** Out of health, on the ground. Left empty, it lies as it does after a landing. */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	FMonsterPose FallenPose;
+
 	/** Open after a missed Pounce or a run into something solid */
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	FMonsterPose StaggerPose;
@@ -154,6 +158,10 @@ struct KAIJU_API FMonsterBodyStats
 
 	UPROPERTY(EditAnywhere, Category = "Hits")
 	float DownTilt = 88.f;
+
+	/** Out of health. Whoever lands on its feet lies down on its side for this. */
+	UPROPERTY(EditAnywhere, Category = "Hits")
+	float FallenTilt = 88.f;
 
 	/** How far over it lies in a rival's hands, and in a rival's jaws */
 	UPROPERTY(EditAnywhere, Category = "Hits")

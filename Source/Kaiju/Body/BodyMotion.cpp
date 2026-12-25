@@ -213,8 +213,10 @@ void FBodyMotion::StepAction(const FMonsterBodyStats& Stats, const FMonsterFight
 		}
 		Go(KaijuRules::ToLayer(Rig, Fight.bTouchedDown ? Stats.DownPose : Stats.FlyingPose), Fight.bTouchedDown ? 0.3 : 0.25);
 		break;
-	case EMonsterState::Pinned:
 	case EMonsterState::Fallen:
+		Go(KaijuRules::ToLayer(Rig, Stats.FallenPose.Bones.IsEmpty() ? Stats.DownPose : Stats.FallenPose), 0.45);
+		break;
+	case EMonsterState::Pinned:
 		Go(KaijuRules::ToLayer(Rig, Stats.DownPose), 0.25);
 		break;
 	case EMonsterState::GettingUp:
@@ -378,6 +380,8 @@ FTransform FBodyMotion::RootOf(const FMonsterBodyStats& Stats, const FBodyInput&
 
 void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightStats& FightStats, const FMonsterFight& Fight, const FBodyInput& Input, double Dt)
 {
+	bFell = Fight.State == EMonsterState::Fallen || (bFell && Fight.State == EMonsterState::GettingUp);
+	const double Lying = bFell ? Stats.FallenTilt : Stats.DownTilt;
 	if (Fight.State == EMonsterState::Launched)
 	{
 		const FVector Way = FRotator(0.0, Input.Yaw, 0.0).UnrotateVector(Input.Velocity.GetSafeNormal2D());
@@ -406,12 +410,17 @@ void FBodyMotion::StepTilt(const FMonsterBodyStats& Stats, const FMonsterFightSt
 		// Flat on its face, the way the building came.
 		const FVector Way = FRotator(0.0, Input.Yaw, 0.0).UnrotateVector(Input.Velocity.GetSafeNormal2D());
 		TiltWay = Way.IsNearlyZero() ? TiltWay : Way;
-		Tilt = FMath::Lerp((double)Stats.DownTilt, Tilt, FMath::Exp(-9.0 * Dt));
+		if (bFell && Stats.DownTilt < Stats.FallenTilt)
+		{
+			// Legs that hold in every landing give way to the side.
+			TiltWay = TiltWay.Y < 0.0 ? -FVector::RightVector : FVector::RightVector;
+		}
+		Tilt = FMath::Lerp(Lying, Tilt, FMath::Exp(-(bFell ? 5.0 : 9.0) * Dt));
 	}
 	else if (Fight.State == EMonsterState::GettingUp)
 	{
 		const double Left = FMath::Clamp(Fight.StateTime / FightStats.GetUpTime, 0.0, 1.0);
-		Tilt = FMath::Min(Tilt, Stats.DownTilt * Ease(Share(Left, 0.1, 0.9)));
+		Tilt = FMath::Min(Tilt, Lying * Ease(Share(Left, 0.1, 0.9)));
 	}
 	else
 	{

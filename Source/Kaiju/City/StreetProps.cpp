@@ -16,6 +16,8 @@
 namespace
 {
 	constexpr double CellSize = 20.0;
+	/** Metres. Only trees and billboards are this tall. */
+	constexpr double LeavesFrom = 8.9;
 	constexpr double LiesAt = UE_DOUBLE_HALF_PI * 0.96;
 	/** Only chimneys this near to someone's camera steam. Metres. */
 	constexpr double SteamSeen = 260.0;
@@ -252,4 +254,67 @@ void AStreetProps::Tick(float DeltaTime)
 		}
 	}
 	Steam(DeltaTime);
+}
+
+double AStreetProps::Hides(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall)
+{
+	/** Lamps and signs are too thin to hide anything. */
+	constexpr double Bulky = 2.0;
+	/** Leaves this near to the lens have dissolved. */
+	constexpr double Gone = 15.0;
+	double Side = 0.0, Up = 0.0;
+	const FVector2D From(Eye), Way = FVector2D(Feet) - From;
+	const double Long = Way.Size();
+	const FVector Across(-Way.Y / FMath::Max(1.0, Long), Way.X / FMath::Max(1.0, Long), 0.0);
+	for (TActorIterator<AStreetProps> It(&World); It && Long > 1.0; ++It)
+	{
+		for (const FThing& Thing : It->Things)
+		{
+			const FStreetPropKind& Kind = It->Kinds[Thing.Kind];
+			if (!Thing.bStands || !Kind.Mesh)
+			{
+				continue;
+			}
+			const FTransform& Where = Kind.Places[Thing.Index];
+			const FVector Half = Kind.Mesh->GetBounds().BoxExtent * Where.GetScale3D() / Kaiju::Metre;
+			// A sign is wide from the front only.
+			const double Radius = FMath::Abs(Where.GetUnitAxis(EAxis::X) | Across) * Half.X + FMath::Abs(Where.GetUnitAxis(EAxis::Y) | Across) * Half.Y;
+			const FVector2D Off = Thing.Place - From;
+			const double Ahead = (Off | Way) / Long;
+			if (Radius < Bulky || Ahead < Gone || Ahead > Long)
+			{
+				continue;
+			}
+			// What is looked at fills a wedge that starts at the eye.
+			const double Share = Ahead / Long;
+			const double Aside = FMath::Abs(FVector2D::CrossProduct(Way, Off)) / Long;
+			const double Top = Where.GetTranslation().Z / Kaiju::Metre + Half.Z * 2.0;
+			const double Reaches = Eye.Z + (Top - Eye.Z) / Share - Feet.Z;
+			if (Aside < Radius + Wide * 0.5 * Share && Reaches > 0.0)
+			{
+				// One tree behind another hides nothing more.
+				Side += FMath::Min(1.0, Radius * 2.0 / (Wide * Share));
+				Up = FMath::Max(Up, FMath::Min(1.0, Reaches / Tall));
+			}
+		}
+	}
+	return FMath::Min(Side, 1.0) * Up;
+}
+
+void AStreetProps::ClearLens(const UWorld& World, const FVector& Eye, double Radius)
+{
+	for (TActorIterator<AStreetProps> It(&World); It; ++It)
+	{
+		It->ForNear(FVector2D(Eye), Radius, [&](int32 I)
+		{
+			FThing& Thing = It->Things[I];
+			const FStreetPropKind& Kind = It->Kinds[Thing.Kind];
+			const double Top = Kind.Places[Thing.Index].GetTranslation().Z / Kaiju::Metre + Kind.Height;
+			// A bench far below the lens is out of the picture.
+			if (Thing.bStands && Kind.Height < LeavesFrom && Top > Eye.Z - Radius * 0.35)
+			{
+				It->Hide(Thing);
+			}
+		});
+	}
 }

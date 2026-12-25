@@ -1,6 +1,6 @@
 """Creates the monster data and the two gray-box levels. Existing assets are left alone.
 
-KAIJU_REBUILD_MAPS=L_Gym,L_NewYork   builds those levels again, losing changes made in the editor
+KAIJU_REBUILD_MAPS=L_Gym   builds that level again, losing changes made in the editor. make_map.py builds New York.
 KAIJU_RESET_DATA=Golem,Fenrir        puts those monsters back to the build plan's starting numbers
 """
 import os
@@ -127,16 +127,7 @@ def gym():
     loose(box("Bus_1", 60, 22, (12, 2.5, 3.2), "Prop", yaw=12), 12000)
 
 
-def new_york():
-    """Only the ground for now: the plan builds the waterfront in Step 8."""
-    box("Ground", 0, 0, (1000, 940, 10), "BlockAll", bottom=-10)
-    walls(720, 660)
-    start("Golem", -100, 0, 0)
-    start("Fenrir", 100, 0, 180)
-
-
 monster("Golem", unreal.MonsterKind.GOLEM)
 monster("Fenrir", unreal.MonsterKind.FENRIR)
 level("L_Gym", gym)
-level("L_NewYork", new_york)
 unreal.log("KAIJU content ready")

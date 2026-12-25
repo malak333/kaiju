@@ -21,17 +21,19 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
-	/** 0 is the calm before it, 1 the middle of the storm. It gets there gradually. */
+	/** 0 is the calm before it, 1 the middle of the storm. It gets there gradually. A match sets its own. */
 	void SetStorm(double Share) { Wanted = FMath::Clamp(Share, 0.0, 1.0); }
-	/** 0 to 1 */
-	void SetMusic(double Volume) { Music = FMath::Clamp(Volume, 0.0, 1.0); }
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
 	UAudioComponent* StartLoop(const TCHAR* Path);
+	/** The weather and the music of the match that is on */
+	void FollowMatch(double Dt);
 	void Rain(double Strength);
+	/** Follows the camera, so that nobody fights a black shape */
+	void LightMonsters();
 	void Flash(double Dt);
 
 	UPROPERTY()
@@ -40,6 +42,8 @@ private:
 	TObjectPtr<UDirectionalLightComponent> Lightning;
 	UPROPERTY()
 	TObjectPtr<USkyLightComponent> Dome;
+	UPROPERTY()
+	TObjectPtr<UDirectionalLightComponent> Fill;
 	UPROPERTY()
 	TObjectPtr<UExponentialHeightFogComponent> Haze;
 	UPROPERTY()

@@ -1,15 +1,21 @@
 #include "Camera/KaijuCameraManager.h"
 #include "Effects/KaijuEffects.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "KaijuUnits.h"
+#include "Match/KaijuMatchSubsystem.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
 
 namespace
 {
+	/** Share of a frame the shutter is open, and percent of the screen a blur may be long */
+	constexpr float Blur = 0.25f;
+	constexpr float MostBlur = 2.f;
 	/** Metres. Soft keeps the camera comfortably off the street, hard is never broken. */
 	constexpr double SoftClearance = 4.0;
 	constexpr double HardClearance = 1.5;
@@ -52,7 +58,7 @@ void AKaijuCameraManager::BeginPlay()
 
 void AKaijuCameraManager::Shake(double Strength)
 {
-	Strength = FMath::Clamp(Strength, 0.0, 1.0);
+	Strength = FMath::Clamp(Strength, 0.0, 1.0) * ShakeShare;
 	Shaking = FMath::Max(Shaking, Strength);
 	Jolt.Speed = FMath::Min(Jolt.Speed, -JoltSpeed * Strength);
 }
@@ -65,6 +71,28 @@ void AKaijuCameraManager::EndPlay(const EEndPlayReason::Type Reason)
 
 void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
 {
+	// Before and after a fight everyone sees the same scene.
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	double Black = 0.0;
+	if (Match && Match->GetShots().Look(OutVT.POV, Black))
+	{
+		if (Following.IsValid() || Scene != Match->GetShots().GetView())
+		{
+			Fade.Clear();
+			Following = nullptr;
+			Scene = Match->GetShots().GetView();
+			SetGameCameraCutThisFrame();
+			for (TActorIterator<AMonsterCharacter> It(GetWorld()); It && PCOwner; ++It)
+			{
+				PCOwner->HiddenActors.Remove(*It);
+			}
+		}
+		if (const AMonsterCharacter* Focus = Match->GetShots().GetFocus())
+		{
+			Fade.Update(*Focus, OutVT.POV.Location, DeltaTime);
+		}
+		return;
+	}
 	const AMonsterCharacter* Monster = Cast<AMonsterCharacter>(OutVT.Target);
 	if (!Monster || !Monster->GetData() || !PCOwner)
 	{
@@ -100,7 +128,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	FRotator Control = PCOwner->GetControlRotation();
 	Control.Yaw += TestYaw;
 	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
-	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * (TestDistance * (1.0 + GripRoom * Gripped)) * Kaiju::Metre;
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * (TestDistance * KaijuCamera::FitDistance(Aspect()) * (1.0 + GripRoom * Gripped)) * Kaiju::Metre;
 
 	Camera -= FRotator(0.0, Control.Yaw, 0.0).Vector() * StepBack(*Monster, Feet, Control.Yaw, DeltaTime);
 
@@ -124,10 +152,28 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 
 	OutVT.POV.Location = Camera;
 	OutVT.POV.Rotation = FRotator(Pitch + Noise(4) * Now * ShakeTurn + Jolt.At * JoltTurn, Control.Yaw + Noise(5) * Now * ShakeTurn, Noise(6) * Now * ShakeTurn);
-	OutVT.POV.FOV = Fov;
+	OutVT.POV.FOV = KaijuCamera::FitFieldOfView(Fov, Aspect());
 	// The field of view above is meant for 16:9. The engine assumes 4:3 unless told.
 	OutVT.POV.AspectRatio = 16.f / 9.f;
 	OutVT.POV.PerspectiveNearClipPlane = 50.f;
+	// Streets rush past close to the camera, and at the engine's strength that hides the fight.
+	OutVT.POV.PostProcessBlendWeight = 1.f;
+	OutVT.POV.PostProcessSettings.bOverride_MotionBlurAmount = true;
+	OutVT.POV.PostProcessSettings.MotionBlurAmount = Blur;
+	OutVT.POV.PostProcessSettings.bOverride_MotionBlurMax = true;
+	OutVT.POV.PostProcessSettings.MotionBlurMax = MostBlur;
+}
+
+double AKaijuCameraManager::Aspect() const
+{
+	const ULocalPlayer* Player = PCOwner ? PCOwner->GetLocalPlayer() : nullptr;
+	FVector2D Screen(16.0, 9.0);
+	if (Player && Player->ViewportClient)
+	{
+		Player->ViewportClient->GetViewportSize(Screen);
+	}
+	const FVector2D Part = Player ? Screen * Player->Size : Screen;
+	return Part.X > 1.0 && Part.Y > 1.0 ? Part.X / Part.Y : 16.0 / 9.0;
 }
 
 FVector AKaijuCameraManager::FeetToFollow(const AMonsterCharacter& Monster, float DeltaTime)

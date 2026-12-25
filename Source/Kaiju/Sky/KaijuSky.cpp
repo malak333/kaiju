@@ -16,6 +16,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "KaijuUnits.h"
+#include "Match/KaijuMatchSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -27,6 +28,14 @@ namespace
 	constexpr double FlashFrom = 0.55;
 	constexpr double FlashTime = 0.45;
 	constexpr double FlashLight = 7.0;
+	/** The light on the side of a monster that faces the camera, before and in the storm */
+	constexpr double FillCalm = 0.22;
+	constexpr double FillStorm = 0.7;
+	/** So many times as strong in the scenes before and after a fight */
+	constexpr double SceneCalm = 1.5;
+	constexpr double SceneStorm = 2.8;
+	/** Share of the way to the wanted loudness in one second */
+	constexpr double MusicChange = 0.8;
 
 	double After(double Value, double From) { return FMath::Clamp((Value - From) / (1.0 - From), 0.0, 1.0); }
 }
@@ -73,6 +82,19 @@ void UKaijuSky::OnWorldBeginPlay(UWorld& World)
 		Lightning->SetIntensity(0.f);
 		Lightning->SetVisibility(false);
 	}
+	if (ADirectionalLight* Lamp = World.SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-35.0, 0.0, 0.0)))
+	{
+		// It shines on monsters only, and on nothing around them.
+		Fill = Cast<UDirectionalLightComponent>(Lamp->GetLightComponent());
+		Fill->SetMobility(EComponentMobility::Movable);
+		Fill->SetAtmosphereSunLight(false);
+		Fill->SetCastShadows(false);
+		Fill->SetLightingChannels(false, true, false);
+		Fill->SetAffectGlobalIllumination(false);
+		Fill->SetVolumetricScatteringIntensity(0.f);
+		Fill->SetLightColor(FLinearColor(0.86f, 0.92f, 1.f));
+		Fill->SetIntensity((float)FillCalm);
+	}
 	for (TActorIterator<AVolumetricCloud> It(&World); It; ++It)
 	{
 		if (UVolumetricCloudComponent* Cover = It->FindComponentByClass<UVolumetricCloudComponent>())
@@ -91,6 +113,24 @@ UAudioComponent* UKaijuSky::StartLoop(const TCHAR* Path)
 	USoundBase* Sound = LoadObject<USoundBase>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	UAudioComponent* Loop = Sound ? UGameplayStatics::SpawnSound2D(this, Sound, 0.001f, 1.f, 0.f, nullptr, false, false) : nullptr;
 	return Loop;
+}
+
+void UKaijuSky::FollowMatch(double Dt)
+{
+	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	const EMatchPhase Phase = Match ? Match->GetMatch().Phase : EMatchPhase::Waiting;
+	if (Phase != EMatchPhase::Waiting)
+	{
+		Wanted = Match->GetStorm();
+	}
+	// It grows with the storm, and leaves the last blow alone.
+	const double Loud = Phase == EMatchPhase::Fight ? 0.6 + 0.4 * Storm : Phase == EMatchPhase::Over ? 0.15 : 0.5;
+	Music += (Loud - Music) * (1.0 - FMath::Exp(-MusicChange * Dt));
+
+	if (Thunder > 0.0 && (Thunder -= Dt) <= 0.0 && Match)
+	{
+		Match->Play(Match->GetData().Thunder, Random.FRandRange(0.35f, 0.75f));
+	}
 }
 
 void UKaijuSky::Rain(double Strength)
@@ -141,6 +181,21 @@ void UKaijuSky::Rain(double Strength)
 	}
 }
 
+void UKaijuSky::LightMonsters()
+{
+	const APlayerController* First = GetWorld()->GetFirstPlayerController();
+	if (Fill && First)
+	{
+		FVector Eye;
+		FRotator Way;
+		First->GetPlayerViewPoint(Eye, Way);
+		// From above and a little from the side, which shows the shape.
+		Fill->SetWorldRotation(FRotator(-38.0, Way.Yaw + 32.0, 0.0));
+		const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+		Fill->SetIntensity(FMath::Lerp(FillCalm, FillStorm, Storm) * (Match && !Match->IsOwnView() ? FMath::Lerp(SceneCalm, SceneStorm, Storm) : 1.0));
+	}
+}
+
 void UKaijuSky::Flash(double Dt)
 {
 	if (!Lightning)
@@ -177,6 +232,7 @@ void UKaijuSky::Tick(float DeltaTime)
 	{
 		return;
 	}
+	FollowMatch(DeltaTime);
 	Storm += (Wanted - Storm) * (1.0 - FMath::Exp(-Change * DeltaTime));
 
 	// The sun goes behind the clouds first; the sky stays bright enough to fight by.
@@ -195,6 +251,7 @@ void UKaijuSky::Tick(float DeltaTime)
 		}
 	}
 	Rain(After(Storm, RainFrom));
+	LightMonsters();
 	Flash(DeltaTime);
 
 	const auto Volume = [](UAudioComponent* Loop, double Loud)

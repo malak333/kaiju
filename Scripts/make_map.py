@@ -100,7 +100,7 @@ class Crowd:
 
 street, fixed = Crowd(), Crowd()
 HEIGHTS = dict(Lamp=8.5, TrafficLight=7.0, Hydrant=0.9, Bin=1.0, Bench=1.0, Mailbox=1.3, Newsstand=3.0, Subway=3.9, Steam=3.1, BusStop=2.9, Barrier=1.1,
-               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Lawnfence=1.0, Fountain=6.0)
+               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Lawnfence=1.0, Fountain=6.0, Billboard=13)
 
 
 def stand(name, x, y, yaw=0.0, scale=1.0, z=None):
@@ -198,7 +198,7 @@ def parking(cx, cy):
         for side in (-1, 1):
             if dice.random() < 0.75:
                 loose(dice.choice(CARS[4:]), cx - 24 + i * 6, cy + side * 9, 0.25, 90 * side + dice.uniform(-3, 3))
-    thing("Billboard", cx, cy, 0.2, 90)
+    stand("Billboard", cx, cy, 90)
 
 
 def paint(x, y, w, d, yellow=False):

@@ -26,14 +26,19 @@ TILES = dict(BrickRed=4, BrickBrown=4, BrickPale=4, Limestone=6, Concrete=6, Pan
 # Each building colours its own walls a little; roofs, glass and torn floors stay as they are.
 WALLS = {"BrickRed", "BrickBrown", "BrickPale", "Limestone", "Concrete", "Panel", "Terracotta"}
 GRIME = dict(Steel=0.5, PaintedMetal=0.6, Leaves=0.25, Grass=0.5, Corrugated=0.8, Rubble=0.5, Inside=0.4)
+# Metres from the lens within which these dissolve. Nobody wants to look through a tree.
+LENS = dict(Leaves=26.0, Bark=20.0)
 FLAT = unreal.TextureGroup.TEXTUREGROUP_WORLD
 
 
-def fade_mask(g):
-    """Custom primitive data 0: how far the camera sees through it. Only the _Fade twins use this."""
+def fade_mask(g, lens=False):
+    """Custom primitive data 0: how far the camera sees through it. Only the _Fade twins use this, and leaves, which give way to the lens."""
     fade = g.node("ScalarParameter", parameter_name="Fade", use_custom_primitive_data=True, primitive_data_index=0)
     seen = g.node("OneMinus")
     g.join(fade, "", seen, "")
+    if lens:
+        seen = g.code("float Away = distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01; return min(Seen, Room > 0.0 ? smoothstep(Room * 0.5, Room, Away) : 1.0);",
+                      1, World=g.node("WorldPosition"), Seen=seen, Room=number(g, "LensRoom", 0.0))
     dither = g.node("MaterialFunctionCall")
     dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
     g.join(seen, "", dither, lib.get_material_expression_input_names(dither)[0])
@@ -98,7 +103,7 @@ def city_material(grime_image, first):
     g.finish(wet, "", P.MP_ROUGHNESS)
     g.finish(orm, "R", P.MP_AMBIENT_OCCLUSION)
     g.finish(orm, "B", P.MP_METALLIC)
-    fade_mask(g)
+    fade_mask(g, True)
     return g.save()
 
 
@@ -221,19 +226,19 @@ def rain_material():
     return g.save()
 
 
-def instance(name, parent, numbers=None, colors=None, pictures=None, flat=False, twin=True):
+def instance(name, parent, numbers=None, colors=None, pictures=None, flat=False, twin=True, masked=False):
     """A material instance, and for whatever can stand between the camera and a monster its see-through twin."""
     made = []
     for suffix in ("", "_Fade") if twin else ("",):
         path = f"/Game/City/Materials/MI_{name}{suffix}"
         one = assets.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(f"MI_{name}{suffix}", "/Game/City/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         lib.set_material_instance_parent(one, made[0] if suffix else parent)
-        if suffix:
+        if suffix or masked:
             change = one.get_editor_property("base_property_overrides")
             change.set_editor_property("override_blend_mode", True)
             change.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
             one.set_editor_property("base_property_overrides", change)
-        else:
+        if not suffix:
             for key, value in (numbers or {}).items():
                 lib.set_material_instance_scalar_parameter_value(one, key, value)
             for key, value in (colors or {}).items():
@@ -269,7 +274,7 @@ def material_for(slot):
     if name == "Light":
         SLOTS[slot] = instance(slot, unreal.load_asset("/Game/City/Materials/M_Light"), colors={"Tint": linear(tint or "FFFFFF")})
     elif name in TILES and tint:
-        SLOTS[slot] = instance(slot, material_for(name), colors={"Tint": linear(tint)})
+        SLOTS[slot] = instance(slot, material_for(name), colors={"Tint": linear(tint)}, masked=name in LENS)
     else:
         raise RuntimeError(f"no material for slot {slot}")
     return SLOTS[slot]
@@ -283,7 +288,9 @@ def materials():
     light_material(), shadow_material(), rain_material()
     for name, images in sets.items():
         numbers = {"Tile": TILES[name], "Grime": GRIME.get(name, 1.0), "TintByBuilding": 1.0 if name in WALLS else 0.0}
-        instance(name, city, numbers, pictures=images)
+        if name in LENS:
+            numbers["LensRoom"] = LENS[name]
+        instance(name, city, numbers, pictures=images, masked=name in LENS)
         if name in ("Asphalt", "Sidewalk", "Cobble", "Dirt", "Grass", "Concrete"):
             instance(f"Ground_{name}", city, {**numbers, "IsGround": 1.0, "TintByBuilding": 0.0}, pictures=images, flat=True, twin=False)
     instance("Ground_Dock", city, {"Tile": 6, "Grime": 1.3, "IsGround": 1.0, "Wet": 0.9}, {"Tint": unreal.LinearColor(0.42, 0.41, 0.40, 1)}, sets["Concrete"], flat=True, twin=False)

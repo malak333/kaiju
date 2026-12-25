@@ -8,7 +8,7 @@ public class Kaiju : ModuleRules
 		// Each file keeps its private names to itself.
 		bUseUnity = false;
 		PublicIncludePaths.Add(ModuleDirectory);
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "GeometryCollectionEngine" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "PhysicsCore", "Chaos", "GeometryCollectionEngine", "Slate", "SlateCore", "ApplicationCore", "RenderCore", "AssetRegistry" });
 
 		// Only for a test command that records what the game sounds like.
 		PrivateDependencyModuleNames.Add("AudioMixer");

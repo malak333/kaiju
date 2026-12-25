@@ -6,6 +6,7 @@
 class ADestructibleBuilding;
 class AMonsterCharacter;
 class UAudioComponent;
+class UBuildingData;
 class UCityData;
 class UDecalComponent;
 class UGeometryCollectionComponent;
@@ -73,6 +74,9 @@ private:
 	void Mark(const ADestructibleBuilding& Building);
 	void Unmark(const ADestructibleBuilding& Building);
 	void Scatter(const ADestructibleBuilding& Building);
+	/** Makes every kind of debris once and throws it away again. The engine prepares each on its first use, and that takes longer than a frame. */
+	void Prepare(UWorld& World);
+	static UGeometryCollectionComponent* Lay(UWorld& World, const UBuildingData& Kind, const FTransform& Where, const FVector& Speed, const FVector& Spin, const FLinearColor& Tint);
 	void RattleWindows();
 	/** Cars under a foot are flat, and those beside it are kicked aside. */
 	void StepOnCars(const AMonsterCharacter& Monster, const FVector& Step, double Strength);

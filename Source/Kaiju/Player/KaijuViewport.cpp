@@ -1,0 +1,269 @@
+#include "Player/KaijuViewport.h"
+#include "AudioDevice.h"
+#include "Camera/KaijuCameraManager.h"
+#include "EngineGlobals.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Engine/Console.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Kismet/GameplayStatics.h"
+#include "Match/KaijuMatchSubsystem.h"
+#include "Match/KaijuSession.h"
+#include "Player/KaijuInk.h"
+#include "Player/KaijuPlayerController.h"
+
+namespace
+{
+	/** A stick or trigger moved further than this is meant. */
+	constexpr float Meant = 0.35f;
+	/** While loading, the clock of the game loop doesn't run ahead of the world. */
+	constexpr float LongestFrame = 0.4f;
+}
+
+UKaijuViewport::UKaijuViewport() = default;
+
+UKaijuViewport* UKaijuViewport::Of(const UObject* Context)
+{
+	const UWorld* World = Context ? Context->GetWorld() : nullptr;
+	return World ? Cast<UKaijuViewport>(World->GetGameViewport()) : nullptr;
+}
+
+void UKaijuViewport::Init(FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice)
+{
+	Super::Init(WorldContext, OwningGameInstance, bCreateNewAudioDevice);
+	Pads.Start();
+	// The engine's own remarks, such as shaders being prepared, don't belong over a fight. KaijuDebug brings them back.
+	GAreScreenMessagesEnabled = false;
+}
+
+void UKaijuViewport::BeginDestroy()
+{
+	Pads.Stop();
+	FKaijuInk::Forget();
+	Super::BeginDestroy();
+}
+
+AKaijuPlayerController* UKaijuViewport::GetPlayer(int32 Index) const
+{
+	const UGameInstance* Game = GetGameInstance();
+	const ULocalPlayer* Player = Game ? Game->GetLocalPlayerByIndex(Index) : nullptr;
+	return Player ? Cast<AKaijuPlayerController>(Player->PlayerController) : nullptr;
+}
+
+bool UKaijuViewport::IsSplit() const
+{
+	const UGameInstance* Game = GetGameInstance();
+	return Game && Game->GetNumLocalPlayers() > 1 && GetCurrentSplitscreenConfiguration() != ESplitScreenType::None;
+}
+
+bool UKaijuViewport::InputKey(const FInputKeyEventArgs& Args)
+{
+	const bool bDown = Args.Event == IE_Pressed || Args.Event == IE_DoubleClick;
+	const bool bPad = Args.Key.IsGamepadKey();
+	if (bDown)
+	{
+		Pads.SetJoining(Menu.GetPage() == EMenuPage::Join);
+		Pads.Hear(Args.InputDevice, Args.Key, true);
+	}
+	const bool bWithSystemKey = Args.Key == EKeys::Enter && FSlateApplication::Get().GetModifierKeys().IsAltDown();
+	const bool bConsole = ViewportConsole && ViewportConsole->ConsoleActive();
+	if (Menu.IsOpen() && !bConsole && !bWithSystemKey)
+	{
+		if (bDown || Args.Event == IE_Repeat)
+		{
+			// The key that opens the console, and function keys, stay the engine's.
+			if (!bPad && (Args.Key == EKeys::Tilde || Args.Key.ToString().StartsWith(TEXT("F1")) || Args.Key == EKeys::F9))
+			{
+				return Super::InputKey(Args);
+			}
+			Menu.Press(Args.Key, Args.InputDevice, Args.Event == IE_Repeat);
+			return true;
+		}
+	}
+	if (bPad)
+	{
+		AKaijuPlayerController* Player = GetPlayer(Pads.PlayerOf(Args.InputDevice, Args.Key));
+		return Player && Player->InputKey(Args);
+	}
+	return Super::InputKey(Args);
+}
+
+bool UKaijuViewport::InputAxis(const FInputKeyEventArgs& Args)
+{
+	if (Args.Key.IsGamepadKey())
+	{
+		Pads.SetJoining(Menu.GetPage() == EMenuPage::Join);
+		Pads.Hear(Args.InputDevice, Args.Key, FMath::Abs(Args.AmountDepressed) > Meant);
+		AKaijuPlayerController* Player = Menu.IsOpen() ? nullptr : GetPlayer(Pads.PlayerOf(Args.InputDevice, Args.Key));
+		return Player && Player->InputKey(Args);
+	}
+	return Menu.IsOpen() || Super::InputAxis(Args);
+}
+
+void UKaijuViewport::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	const float Dt = FMath::Min((float)FApp::GetDeltaTime(), LongestFrame);
+	for (int32 I = 0; I < Laters.Num();)
+	{
+		if ((Laters[I].Seconds -= Dt) <= 0.f)
+		{
+			// It may add more of them.
+			const TUniqueFunction<void()> Now = MoveTemp(Laters[I].What);
+			Laters.RemoveAt(I);
+			Now();
+			continue;
+		}
+		++I;
+	}
+	for (const TTuple<FKey, float, FInputDeviceId>& Stick : HeldSticks)
+	{
+		InputAxis(FInputKeyEventArgs(Viewport, Stick.Get<2>(), Stick.Get<0>(), Stick.Get<1>(), Dt, 1, FPlatformTime::Cycles64()));
+	}
+
+	const UWorld* Now = GetWorld();
+	const UKaijuMatchSubsystem* Match = Now ? Now->GetSubsystem<UKaijuMatchSubsystem>() : nullptr;
+	if (Match)
+	{
+		// Scenes that belong to everyone fill the whole screen.
+		const bool bWhole = !Match->IsOwnView();
+		if (bWhole != IsSplitscreenForceDisabled())
+		{
+			SetForceDisableSplitscreen(bWhole);
+		}
+		const bool bPlaying = Match->GetMatch().Phase == EMatchPhase::Intro || Match->GetMatch().Phase == EMatchPhase::Fight;
+		if (bPlaying && !Menu.IsOpen() && Pads.GetMissing() != INDEX_NONE)
+		{
+			Menu.Open(EMenuPage::PadLost);
+		}
+	}
+	Pads.KeepFocus();
+	if (Menu.IsOpen())
+	{
+		FVector2D At;
+		if (GetMousePosition(At))
+		{
+			static FVector2D Last = FVector2D::ZeroVector;
+			const bool bMoved = !At.Equals(Last, 0.5);
+			Last = At;
+			Menu.MouseTo(FVector2f(At), bMoved);
+			if (bMoved)
+			{
+				Pads.Hear(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), EKeys::Mouse2D, true);
+			}
+		}
+		if (AKaijuPlayerController* Player = GetPlayer(0))
+		{
+			Player->SetShowMouseCursor(Pads.DeviceOf(0) == EKaijuDevice::Keyboard);
+		}
+	}
+}
+
+void UKaijuViewport::PostRender(UCanvas* Canvas)
+{
+	Super::PostRender(Canvas);
+	const double Now = FApp::GetCurrentTime();
+	const float Dt = FMath::Clamp((float)(Now - LastDraw), 0.f, 0.1f);
+	LastDraw = Now;
+	if (!Canvas || !Canvas->Canvas || Canvas->SizeX < 16 || Canvas->SizeY < 16)
+	{
+		return;
+	}
+	// The canvas still has the size of the last player's part of a split screen.
+	const FIntPoint Whole = Viewport ? Viewport->GetSizeXY() : FIntPoint(Canvas->SizeX, Canvas->SizeY);
+	FKaijuInk Ink(*Canvas->Canvas, Whole.X, Whole.Y);
+	UKaijuMatchSubsystem* Match = GetWorld() ? GetWorld()->GetSubsystem<UKaijuMatchSubsystem>() : nullptr;
+	if (Match)
+	{
+		if (const float Black = Match->GetFade(); Black > 0.f)
+		{
+			Ink.Box(0, 0, Ink.GetWide(), Ink.GetHigh(), KaijuPaint::Fade(FLinearColor::Black, Black));
+		}
+		if (Menu.GetPage() == EMenuPage::None)
+		{
+			Overlay.Draw(Ink, *Match, IsSplit(), Dt);
+		}
+	}
+	if (Menu.IsOpen())
+	{
+		Menu.Draw(Ink, Dt);
+	}
+}
+
+void UKaijuViewport::SetInMenu(bool bInMenu, bool bPause)
+{
+	UGameplayStatics::SetGamePaused(GetWorld(), bInMenu && bPause);
+	for (int32 I = 0; I < 2; ++I)
+	{
+		AKaijuPlayerController* Player = GetPlayer(I);
+		if (!Player)
+		{
+			continue;
+		}
+		Player->LetGo();
+		if (I > 0)
+		{
+			continue;
+		}
+		Player->SetShowMouseCursor(bInMenu && Pads.DeviceOf(0) == EKaijuDevice::Keyboard);
+		if (bInMenu)
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Player->SetInputMode(Mode);
+		}
+		else
+		{
+			Player->SetInputMode(FInputModeGameOnly());
+		}
+	}
+}
+
+void UKaijuViewport::ApplySettings()
+{
+	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
+	if (Session)
+	{
+		if (FAudioDeviceHandle Audio = GetWorld() ? GetWorld()->GetAudioDevice() : FAudioDeviceHandle())
+		{
+			Audio->SetTransientPrimaryVolume(Session->GetSave().Volume);
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const AKaijuPlayerController* Player = GetPlayer(I);
+			if (AKaijuCameraManager* Camera = Player ? Cast<AKaijuCameraManager>(Player->PlayerCameraManager) : nullptr)
+			{
+				Camera->ShakeShare = Session->GetSave().Shake;
+			}
+		}
+	}
+}
+
+void UKaijuViewport::After(float Seconds, TUniqueFunction<void()> What)
+{
+	Laters.Add({ Seconds, MoveTemp(What) });
+}
+
+void UKaijuViewport::Simulate(const FKey& Key, EInputEvent Event, int32 Pad)
+{
+	const FInputDeviceId Device = Key.IsGamepadKey() ? SimulatedPad(Pad) : IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+	InputKey(FInputKeyEventArgs(Viewport, Device, Key, Event, Event == IE_Released ? 0.f : 1.f, false, FPlatformTime::Cycles64()));
+}
+
+void UKaijuViewport::SimulateAxis(const FKey& Key, float Value, int32 Pad)
+{
+	const FInputDeviceId Device = SimulatedPad(Pad);
+	HeldSticks.RemoveAll([&](const TTuple<FKey, float, FInputDeviceId>& One) { return One.Get<0>() == Key && One.Get<2>() == Device; });
+	if (Value != 0.f)
+	{
+		HeldSticks.Emplace(Key, Value, Device);
+	}
+	else
+	{
+		InputAxis(FInputKeyEventArgs(Viewport, Device, Key, 0.f, 0.f, 1, FPlatformTime::Cycles64()));
+	}
+}

@@ -108,7 +108,7 @@ class Crowd:
 street, fixed = Crowd(), Crowd()
 # StreetProps takes whatever is lower than 8.9 m away as soon as it comes near a lens. Trees dissolve there leaf by leaf, so none of them may be lower.
 HEIGHTS = dict(Lamp=8.5, TrafficLight=7.0, Hydrant=0.9, Bin=1.0, Bench=1.0, Mailbox=1.3, Newsstand=3.0, Subway=3.9, Steam=3.1, BusStop=2.9, Barrier=1.1,
-               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Tree_5=12, Tree_6=9, Shrub_1=1.5, Shrub_2=1.3, Lawnfence=1.0, Billboard=13)
+               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Tree_5=12, Tree_6=9, Shrub_1=1.5, Shrub_2=1.3, Lawnfence=1.0, Fountain=6.0, Billboard=13)
 # How far the leaves of each kind of tree reach from its trunk, and the bed of earth and fallen leaves under it.
 CROWNS, BEDS = {1: 4.3, 2: 3.4, 3: 6.0, 4: 2.0}, {1: 4.8, 2: 4.3, 3: 6.7, 4: 2.9}
 
@@ -329,8 +329,7 @@ def park(cx, cy):
     ground, own = 0.3, random.Random(58)
     slab("Lawn", cx - 68.6, cy - 38.6, cx + 68.6, cy + 38.6, ground, 0.3, "MI_Lawn")
     slab("Plaza", cx - 12, cy - 12, cx + 12, cy + 12, ground + 0.02, 0.3, "MI_Ground_Cobble")
-    # So much stone doesn't tip over in one piece.
-    fixed.add("Fountain", cx, cy, ground + 0.01, use="FIXED")
+    stand("Fountain", cx, cy, z=ground + 0.01)
 
     def kerb(x, y, x1, y1, z=ground, wide=1.0):
         """From one corner to the next, or to the edge of a path."""

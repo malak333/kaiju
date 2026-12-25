@@ -4,8 +4,9 @@ Shells and Models come from city_props_kit.py: closed surfaces in metres, textur
   Side        one straight side of a stone building: u runs to the right seen from outside, d points out of it, z up.
   lay         cuts a wall into stones whose joints fall on those painted in the limestone texture.
   dressed, rugged, stone, block, moulding   the stones themselves.
-  finished    a model that already exists, as arrays to cut, bend and lay down.
-  floor, heap, strewn   broken floors, mounds and what lies on them.
+  Piece, finished    a model that already exists, as arrays to cut, bend and lay down.
+  broken_slab, bars, girder   floors and steel after a fall.
+  Mound, fragments   a heap of rubble and the lumps that lie on it.
 """
 import math
 import re
@@ -37,12 +38,6 @@ def joined(shells):
         uv += list(s.uv)
         n += len(s.v)
     return Shell(np.vstack(v), f, uv)
-
-
-def each(slots):
-    """A material per face, in order, for Model.add."""
-    it = iter(slots)
-    return lambda centre, normal: next(it)
 
 
 def _mesh(s):
@@ -387,8 +382,7 @@ class Piece:
         small = ~far & ((hi - lo).max(1) < whole)
         keep[small] = [there(p) == inside for p in ((lo + hi) / 2)[small]]
         out = [self.only(keep)] if keep.any() else []
-        knife = Piece(c.v, *_corners_of(c), None)
-        knife.slot = np.array([slot] * len(knife.t), object)
+        knife = solid(c, slot)
         for i in np.nonzero(~far & ~small)[0]:
             one = np.zeros(len(lo), bool)
             one[i] = True
@@ -460,6 +454,19 @@ def _corners_of(s):
             t.append((f[0], f[k], f[k + 1]))
             uv.append((u[0], u[k], u[k + 1]))
     return np.array(t), np.array(uv)
+
+
+def solid(s, slot):
+    """A shell as a piece of one material."""
+    t, uv = _corners_of(s)
+    return Piece(s.v, t, uv, np.array([slot] * len(t), object))
+
+
+def gathered(m):
+    """All that was added to a Model, as a piece."""
+    fan = [(i, k) for i, f in enumerate(m.F) for k in range(1, len(f) - 1)]
+    pick = lambda rows: np.array([(rows[i][0], rows[i][k], rows[i][k + 1]) for i, k in fan])
+    return Piece(np.vstack(m.V), pick(m.F), pick(m.UV), np.array([m.slots[m.M[i]] for i, _ in fan], object))
 
 
 def together(pieces):

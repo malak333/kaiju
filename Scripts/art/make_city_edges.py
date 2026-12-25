@@ -20,10 +20,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import city_towers_kit as K  # noqa: E402
-from city_props_kit import Model, Shell, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, tube  # noqa: E402
-from city_edges_kit import (Arch, Mound, bars, block, broken_slab, carved, crushed, dressed, finished, fragments, girder, joined, lay, moulding,  # noqa: E402
-                            onto, outward, painted, piece_of, quoin, ragged_ball, ragged_box, rugged,
-                            sides, stone, turned)
+from city_props_kit import Model, Shell, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, tube, unit  # noqa: E402
+from city_edges_kit import (Arch, Mound, Piece, bars, block, broken_slab, carved, crushed, dressed, finished, fragments, gathered, girder, joined, lay,  # noqa: E402
+                            moulding, onto, outward, painted, piece_of, quoin, ragged_ball, ragged_box, rugged,
+                            sides, solid, stone, together, turned)
 
 T0 = time.time()
 OUT = os.path.normpath(os.path.join(HERE, "..", "..", "Art", "Generated", "City"))
@@ -708,7 +708,7 @@ def StreetEnd_1():
     # Two corners of the house: one shows its front, the other its rooms.
     paint = {"Limestone__BFB6A4": "Limestone__E3DACA", "PaintedMetal__4A5A50": "PaintedMetal__2F4A5C"}
     a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5))])
-    set_down(m, a, rot(8, -15, 0) @ rot(0, 0, 108), (-2.5, -11.0, 0.2), heap)
+    set_down(m, a, rot(8, -15, 0) @ rot(0, 0, 108), (-2.0, -9.8, 0.2), heap)
     b = broken_off("Loft_A_Top", (-24, -19, 13), (-6, -7, 41), 9, [((-7, -14, 24), (5, 6, 5))], slots=paint)
     set_down(m, b, rot(-12, -11, 0) @ rot(0, 0, -103), (-3.5, 11.5, 0.6), heap)
     c = broken_off("Tenement_C_Top", (-24, -21, 19), (-9, -8, 37), 15, [((-10, -19, 21), (4, 5, 4))])
@@ -738,6 +738,310 @@ def StreetEnd_1():
                                      "PaintedMetal__E2A90F": "PaintedMetal__F2B705"}).put(rot(0, 0, -62) @ rot(82, 0, 0), (13.6, -11.6, 0.35)).add(m)
     for x, y, t in ((14.3, -13.5, 8), (14.9, -5.0, -6), (15.0, 3.0, 12), (14.2, 17.0, -9)):
         warning(m, x, y, t)
+    return m
+
+
+def heaved(m, heap, spots, rng):
+    """Plates of the roadway that the blow has pushed up. spots: (x, y, width, length, tilt away from the wreck, heading)."""
+    for x, y, w, l, tilt, turn in spots:
+        R, at = rot(rng.uniform(-6, 6), 0, turn) @ rot(0, tilt, 0), (x, y, max(0.0, float(heap.at(x, y))) + 0.42 * w * math.sin(math.radians(abs(tilt))))
+        c = [(-w / 2 * rng.uniform(0.8, 1.1), -l / 2), (w / 2, -l / 2 * rng.uniform(0.7, 1.1)), (w / 2 * rng.uniform(0.8, 1.1), l / 2), (-w / 2, l / 2 * rng.uniform(0.7, 1.1))]
+        s, _ = broken_slab(c, (1, 1, 1, 1), 0.5, rng, 0.8, 0.35)
+        m.add(s.put(R, at), lambda q, n, up=R[:, 2]: "Asphalt" if n @ up > 0.9 else "Concrete__8E8F8D", angle=12)
+
+
+def police(m, x, y, turn):
+    """A police car with its lights on: the sedan in two colours, and a bar of lamps on its roof."""
+    R, at = rot(0, 0, turn), np.array([x, y, 0.0])
+    car = source("Sedan").recolour({**CAR, "Light__FFE6BC": LAMP, "Light__C81E12": RED, "PaintedMetal__39424E": "PaintedMetal__DCDDD8"})
+    p = car.v[car.t].mean(1)
+    door = (car.slot == "PaintedMetal__DCDDD8") & (np.abs(p[:, 0] + 0.1) < 1.05) & (p[:, 2] < 0.95)
+    car.slot[door] = "PaintedMetal__274B73"
+    car.put(R, at).add(m)
+    top = car.v[:, 2].max()
+    m.add(slab(-0.32, 0.02, -0.62, 0.62, top - 0.05, top + 0.05, 0.02).put(R, at), IRON)
+    for k, slot in ((-1, RED), (1, "Light__3A78FF")):
+        m.add(slab(-0.28, -0.02, *sorted((k * 0.06, k * 0.60)), top + 0.04, top + 0.17, 0.03).put(R, at), slot)
+
+
+def steel_frame(m, x, y, z, warp, slot, drop=0.2, floors=0.75):
+    """Columns and beams between the crossings of three rows of distances, each moved by `warp`; some are gone, some of the floors still hang on."""
+    rng = m.rng
+    X, Y, Z = np.meshgrid(x, y, z, indexing="ij")
+    P = warp(np.stack([X.ravel(), Y.ravel(), Z.ravel()], 1)).reshape(len(x), len(y), len(z), 3)
+
+    def bar(a, b, w, h, sag):
+        t = np.linspace(-0.03, 1.03, 6)
+        p = a + (b - a) * t[:, None] + rng.normal(0, 1, 3) * sag * np.sin(math.pi * np.clip(t, 0, 1))[:, None]
+        m.add(girder(p, w, h, np.linspace(0, rng.normal(0, 0.25), 6), torn=(0.15, 0.15), rng=rng), slot, angle=40)
+    for i, j, k in np.ndindex(len(x), len(y), len(z)):
+        a = P[i, j, k]
+        high = k / (len(z) - 1)
+        if k + 1 < len(z) and (k == 0 or rng.random() > drop * high):
+            bar(a, P[i, j, k + 1], 0.44, 0.46, 0.18)
+        if k and i + 1 < len(x) and rng.random() > drop:
+            bar(a, P[i + 1, j, k], 0.26, 0.56, 0.22)
+        if k and j + 1 < len(y) and rng.random() > drop:
+            bar(a, P[i, j + 1, k], 0.30, 0.68, 0.25)
+        elif k and j + 1 < len(y) and rng.random() < 0.7:       # torn in the middle and hanging
+            d = P[i, j + 1, k] - a
+            t = np.linspace(-0.03, 0.62, 6)
+            bend = np.clip(t - 0.15, 0, 1) ** 1.6
+            m.add(girder(a + d * (t - 0.25 * bend)[:, None] - np.array([0, 0, 1]) * (4.2 * bend)[:, None], 0.30, 0.68, rng.uniform(-1, 1) * bend, torn=(0, 0.6), rng=rng), slot, angle=40)
+        if k and i + 1 < len(x) and j + 1 < len(y) and rng.random() < floors:
+            c = [P[i, j, k], P[i + 1, j, k], P[i + 1, j + 1, k], P[i, j + 1, k]]
+            ex, ey = unit(c[1] - c[0] + c[2] - c[3]), c[3] - c[0] + c[2] - c[1]
+            n = unit(np.cross(ex, ey))
+            R = np.stack([ex, np.cross(n, ex), n], 1)
+            w, l = np.linalg.norm(c[1] - c[0]), np.linalg.norm(c[3] - c[0])
+            floor(m, 1.08 * w, 1.06 * l, R, np.mean(c, 0) + n * 0.55, 0.26, slot="Concrete__8E8F8D", every=0.5, long=(0.4, 2.0))
+
+
+def lift_shaft(m, R, at, w=7.8, d=5.4, high=15.5, storey=3.6):
+    """The core of a tower that still stands: thick walls round two shafts, doors to them on every floor, and stumps of the floors."""
+    rng = m.rng
+    p = solid(slab(-d / 2, d / 2, -w / 2, w / 2, -3.0, high), "Concrete")
+    for k in (-1, 1):
+        p = p.within(slab(-d / 2 + 0.35, d / 2 - 0.35, *sorted((0.15 * k, k * (w / 2 - 0.35))), -4.0, high + 1), "Concrete__8C8880", inside=False)
+        for z in np.arange(0, high, storey):
+            p = p.within(slab(d / 2 - 1, d / 2 + 1, k * w / 4 - 0.75, k * w / 4 + 0.75, z + 0.02, z + 2.3), "Concrete__8E8F8D", inside=False)
+    p = p.within(ragged_box((-d, -w, -5), (d, w, high - 0.6), 3, 1.1, 0.6)).within(ragged_ball((d / 2, w / 2, high), (3.4, 3.6, 4.2), 5, 0.8, 0.6), inside=False)
+    p = p.within(ragged_ball((d / 2, -w / 2, 0.42 * high), (1.7, 1.6, 2.1), 8, 0.6, 0.5), inside=False)
+    p.only(p.held()).put(R, at).add(m, 30)
+    for k, z in enumerate(np.arange(0, high - 2, storey)):
+        out = (rng.uniform(1.6, 3.2), rng.uniform(0.8, 2.2), rng.uniform(1.0, 2.6))
+        lean = rot(rng.uniform(-4, 4), rng.uniform(3, 11), 0)
+        floor(m, out[0] + 1.0, w + out[1] + out[2], R @ lean, R @ ((d + out[0]) / 2 - 0.3, (out[2] - out[1]) / 2, z) + at, 0.28, slot="Concrete__8E8F8D", every=0.42, long=(0.3, 1.5))
+
+
+@edge((30, 46, 17), (120000, 300000))
+def StreetEnd_2():
+    """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
+    m = Model("SM_StreetEnd_2", 82)
+    rng = m.rng
+    heap = mound(7, [(-22.4, 6.4), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 5.6), (22.4, 7.0)], [(-22.4, -3), (-8, -5), (4, -4.5), (12, -5), (22.4, -3)])
+    heap.piece().add(m, 60)
+    litter(m, heap, 3800, {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
+                           DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}, x=(-9, 14))
+
+    def folded(p):
+        x, y, z = p.T
+        s = np.clip((y + 9) / 22, 0, 1)
+        s = s * s * (3 - 2 * s)
+        q = np.stack([x + (0.10 + 0.16 * s) * z, y - (0.22 + 0.16 * s) * z, z * (0.48 + 0.43 * s) + 0.10 * x], 1)
+        return q + noise3(p, 0.21, 3) * (0.25 + 0.055 * z)[:, None]
+    steel_frame(m, [-9.5, -4.5, 0.5], [-7.0, -1.5, 4.0, 9.5, 15.0], [-0.4, 4.0, 8.2, 12.4, 16.4], folded, "PaintedMetal__6E2C22")
+    lift_shaft(m, rot(5, -7, -9), np.array([-9.6, -1.2, 1.4]))
+    # A corner of its concrete front, and the glass of another side that came down in one piece.
+    a = broken_off("Slab_A_Top", (-31.6, -18.6, 60), (-14, -6.6, 75), 5, [((-14, -14, 74), (5, 6, 5))])
+    set_down(m, a, rot(-11, -21, 0) @ rot(0, 0, 100), (-2.5, -13.2, 0.8), heap)
+    b = broken_off("Glass_A_Top", (4.5, -24.2, 120), (22.5, -13, 137), 9, [((5, -23, 124), (5, 4, 6)), ((14, -23, 134), (3, 3, 3))])
+    set_down(m, b, rot(-8, -57, -12) @ rot(0, 0, 90), (6.0, 10.2, 0.4), heap)
+    spikes(m, heap, ((5.5, -5.0, 30, 30, 9, 0.6, 0.5), (4, 1.5, -20, 22, 8, 0.5, -0.5), (-3, -3.5, 75, 58, 11, 0.7, 0.5), (3.5, -16.5, -30, 38, 7.5, 0.5, 0.6), (1.5, 18.0, 40, 50, 9, 0.6, -0.6)))
+    truck = source("Truck").recolour({**CAR, "PaintedMetal__D9D4C6": "PaintedMetal__D9D5C6", "PaintedMetal__3B6B7A": "PaintedMetal__274B73"})
+    set_down(m, crushed(truck, rng, 0.12, 1.9, 0.16), rot(0, 0, -64) @ rot(-86, 0, 0), (11.8, -4.4, 1.25), heap)
+    box_ = crushed(source("Container").recolour({"Corrugated": "Corrugated__2F5878", "PaintedMetal__1B1C1E": IRON, "PaintedMetal__C9C6BC": "PaintedMetal__D9D5C6"}), rng, 0.45, 1.2, 0.18)
+    set_down(m, box_, rot(9, -11, 24), (9.6, -15.6, 1.3), heap)
+    crushed(source("Cab").recolour(CAR), rng, 0.8, 0.6).put(rot(-3, 5, -28), (13.4, 13.6, 0.1)).add(m)
+    source("Lamp").put(rot(0, 0, 0) @ rot(28, 0, 0) @ rot(0, 0, 150), (14.6, 2.6, 0.0)).add(m)
+    for x, y, t in ((15.6, -14.0, -8), (16.2, -7.0, 6), (16.4, 5.6, -5), (16.0, 17.0, 10)):
+        warning(m, x, y, t)
+    return m
+
+
+def copper_crown(rng):
+    """The top of Spire_B, 45 m long, as it lies in the street: hollow, with its steel inside, holes torn into it, and its back broken.
+    Still upright, with z = 200 m of the tower at the origin."""
+    plan = K.cham(18.6, 21.6, 4.0)
+    skin = [(-0.7, 209.7), (-1.3, 211.8), (-3.0, 218.2), (-4.4, 224.8), (-5.5, 231.6), (-6.0, 235.0)]      # how far the roof draws in, and where
+    ring = lambda o, z: np.column_stack([K.offset(plan, o), np.full(len(plan), z)])
+    space = outward(loft([ring(-1.9, 190.0), ring(-1.9, 208.9)] + [ring(o - 0.6, z) for o, z in skin]))
+    p = source("Spire_B_Top").within(ragged_box((-25, -25, 200), (25, 25, 247), 7, 1.6, 0.9)).within(space, inside=False)
+    holes = [((1.5, -7.6, 222.0), (4.6, 3.6, 4.8)), ((9.0, -5.0, 206.5), (3.4, 4.0, 4.4)), ((-9.5, -6, 203), (4, 5, 4)), ((3.6, -2.6, 229.5), (2.6, 2.6, 2.6))]
+    for i, (c, r) in enumerate(holes):
+        p = p.within(ragged_ball(c, r, 40 + i, 1.1, 0.6), inside=False)
+    p = p.only(p.held())
+    lit = np.nonzero(p.slot == "Light__F0B060")[0]               # two windows of three have gone dark
+    pane = Piece(p.v, p.t[lit], p.uv[lit], p.slot[lit]).shell
+    out = rng.random(pane.max() + 1) < 0.6
+    p.slot[lit[out[pane]]] = DARKGLASS
+
+    bones = Model("bones", 1)
+    levels = [(-2.3, 200.8), (-2.3, 209.0)] + [(o - 0.95, z) for o, z in skin[1:]]
+    rows = [ring(o, z) for o, z in levels]
+    for i in range(len(plan)):
+        j = (i + 1) % len(plan)
+        n = max(1, int(round(np.linalg.norm(rows[0][j] - rows[0][i]) / 2.3)))
+        for q in np.arange(n) / n:
+            for a, b in zip(rows, rows[1:]):
+                bones.add(beam(a[i] + (a[j] - a[i]) * q, b[i] + (b[j] - b[i]) * q, 0.26 if q == 0 else 0.18, 0.34 if q == 0 else 0.22), "Rust")
+    for a, b in zip(rows, rows[1:]):
+        for f in (0.0, 0.5):
+            r = a + (b - a) * f
+            for i in range(len(r)):
+                bones.add(beam(r[i], r[(i + 1) % len(r)], 0.16, 0.26), "Rust")
+    for z, o in ((201.6, -2.0), (205.3, -2.0), (209.0, -2.0), (218.4, -3.7)):
+        bones.add(prism(K.offset(plan, o), 0.3, at=z), "Concrete__8E8F8D")
+    for (c, r), k in zip(holes, (9, 6, 5, 5)):                   # sheets of copper bent open round the holes
+        c, r = np.array(c), np.array(r)
+        away = np.array([c[0], c[1], 0]) / math.hypot(c[0], c[1])
+        side = np.array([-away[1], away[0], 0])
+        for i in range(k):
+            t = 2 * math.pi * (i + rng.uniform(-0.3, 0.3)) / k
+            out_ = side * math.cos(t) + np.array([0, 0, 1]) * math.sin(t)
+            z = c[2] + r[2] * 0.95 * math.sin(t)
+            o = np.interp(z, [q for _, q in skin], [q for q, _ in skin])
+            foot = K.offset(plan, o)
+            d = max((foot[j] @ away[:2]) for j in range(len(foot)))
+            at = away * (d - 0.25) + out_ * r[2] * 1.0 * (1, 1, 0) + (0, 0, z)
+            L, w = rng.uniform(1.2, 2.6), rng.uniform(0.7, 1.6)
+            path = [at + out_ * 0.7, at + away * 0.1, at + away * 0.45 * L - out_ * 0.25 * L, at + away * 0.9 * L - out_ * rng.uniform(-0.2, 0.3) * L]
+            bones.add(sweep(np.array(path), [(-w / 2, -0.035), (w / 2, -0.035), (w / 2, 0.035), (-w / 2, 0.035)], scale=[1, 1, 0.85, rng.uniform(0.3, 0.7)], up=tuple(away * 0.9 + 0.01)), "PaintedMetal__8FA99C", angle=20)
+    p = together([p, gathered(bones)])
+    t = np.clip((p.v[:, 2] - 218.2) / 6.6, 0, 1) * math.radians(9)  # the broken back
+    d = p.v - (0, 0, 221.5)
+    axis = np.array([0.88, 0.47, 0.0])                           # lies level when the crown lies down
+    turn = d * np.cos(t)[:, None] + np.cross(axis, d) * np.sin(t)[:, None] + axis * (d @ axis)[:, None] * (1 - np.cos(t))[:, None]
+    p.v = np.where(t[:, None] > 0, turn, d) + (0, 0, 21.5)
+    return p
+
+
+@edge((30, 46, 17), (120000, 300000))
+def StreetEnd_3():
+    """The copper crown of a skyscraper lies across the avenue. Some of its great windows still burn."""
+    m = Model("SM_StreetEnd_3", 83)
+    rng = m.rng
+    heap = mound(11, [(-22.4, 7.6), (-15, 7.0), (-6, 5.6), (3, 4.2), (10, 3.6), (17, 4.4), (22.4, 5.6)], [(-22.4, -4), (-6, -3), (8, 0), (22.4, 2)], front=12.0)
+    heap.piece().add(m, 60)
+    litter(m, heap, 4000, {"BrickBrown": (5, 1.2, 0.8, 0.6), "Limestone__B9B4AC": (3, 1.5, 0.9, 0.7), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "PaintedMetal__8FA99C": (1.2, 2.2, 1.3, 0.10),
+                           "Rust": (1.0, 4.5, 0.14, 0.14), "Inside": (1.5, 1.6, 1.2, 0.25)}, x=(-10, 14))
+    set_down(m, copper_crown(rng), rot(0, 0, -21) @ rot(-93.5, 0, 0) @ rot(0, 0, 28), (-6.0, -18.6, 4.2), heap)
+    heaved(m, heap, [(10.2, -15.0, 4.6, 5.4, 24, 8), (11.6, -8.8, 4.2, 5.0, 17, -12), (11.4, -3.0, 4.4, 4.6, 27, 5), (13.4, 1.8, 3.6, 4.4, 15, -20), (12.4, 7.0, 4.0, 4.4, 21, 14),
+                     (13.6, 12.4, 3.4, 4.6, 13, -6), (9.4, -19.6, 3.6, 3.6, 19, 20)], rng)
+    spikes(m, heap, ((6.5, 14.5, 60, 42, 7, 0.45, 0.6), (-2, 16, 100, 55, 8, 0.6, -0.4), (6.0, -17.5, 10, 40, 7.0, 0.55, 0.5), (7.6, -5.5, 35, 24, 6.0, 0.4, 0.5)))
+    crushed(source("Cab").recolour(CAR), rng, 0.95, 0.5).put(rot(3, 9, 64), (9.6, 10.0, 0.5)).add(m)
+    crushed(source("Van").recolour({**CAR, "PaintedMetal__2F5D50": "PaintedMetal__C9C6BC", "Wood__C9A24A": "Wood"}), rng, 0.35, 1.3).put(rot(-7, -12, 150), (12.4, -12.6, 0.75)).add(m)
+    source("Lamp").put(rot(0, 0, 10) @ rot(-31, 0, 0) @ rot(0, 0, -70), (15.2, -4.6, 0.0)).add(m)
+    police(m, 15.6, 9.2, 118)
+    for x, y, t in ((15.8, -15.0, 6), (16.4, -8.0, -7), (16.6, -0.5, 9), (15.4, 16.8, -12)):
+        warning(m, x, y, t)
+    return m
+
+
+# ================================================================================================ the river in the west
+# Origin at the water line, long side along X. What stands in the river reaches 4 m below it.
+OLD, ROT, CRUST, DUNG = "Wood__6E675C", "Wood__4A443A", "Bark__5C6650", "Limestone__E3DACA"
+
+
+def timber(m, a, b, w, h, slot=OLD, sag=0.04, torn=0.25, roll=0.0):
+    """An old squared beam: not quite straight, its ends splintered."""
+    rng = m.rng
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    n = max(3, int(np.linalg.norm(b - a) / 1.6) + 1)
+    t = np.linspace(0, 1, n)[:, None]
+    p = a + (b - a) * t + rng.normal(0, 0.018, (n, 3)) - np.array([0, 0, sag]) * np.sin(math.pi * t)
+    m.add(girder(p, w, h, roll, torn=(torn, torn), rng=rng, box_=True), slot, angle=30)
+
+
+def post(m, x, y, top, r=0.2, lean=(0.0, 0.0), sound=False, dung=False, deep=4.0):
+    """A pile: crusted with shells where the tide stands, grey above, its head split and hollow with rot unless a beam lies on it.
+    lean: degrees about x and y, from the river bed up. Returns where its top is."""
+    rng, n = m.rng, 9
+    a = 2 * math.pi * np.arange(n) / n + rng.uniform(0, 6)
+    ring = np.stack([np.cos(a), np.sin(a)], 1) * rng.uniform(0.9, 1.08, n)[:, None]
+    zs = [z for z in (-deep, -0.8, -0.35, 0.05, 0.4, 1.1, 2.1) if z < top - 0.2] + [top - 0.12]
+    rings = []
+    for z in zs:
+        crust = 0.055 * math.exp(-((z + 0.25) / 0.45) ** 2) + 0.02 * (z < 0)
+        rings.append(np.column_stack([ring * (r * (1.0 - 0.02 * z) + crust * rng.uniform(0.4, 1.6, (n, 1))), z + rng.normal(0, 0.015, n)]))
+    head = ring * r * (1.0 - 0.02 * top)
+    if sound:
+        rings.append(np.column_stack([head * 0.99, np.full(n, top)]))
+    else:
+        split = rng.uniform(0.05, 0.55) * rng.uniform(0, 1, n) ** 2.2
+        split = 0.5 * (split + np.roll(split, 1))
+        rings += [np.column_stack([head * 0.98, top + split]), np.column_stack([head * 0.70, top + 0.8 * split - 0.05]), np.column_stack([head * 0.45, np.full(n, top - rng.uniform(0.15, 0.4))])]
+    tide = 0.33 + 0.14 * np.sin(2 * a + rng.uniform(0, 6))
+    white = top - rng.uniform(0.15, 0.5)
+
+    def coat(c, normal):
+        i = int(round((math.atan2(c[1], c[0]) - a[0]) / (2 * math.pi) * n)) % n
+        if not sound and np.hypot(*c[:2]) < 0.62 * r:
+            return ROT
+        return CRUST if c[2] < tide[i] else DUNG if dung and c[2] > white else OLD
+    R, foot = rot(*lean, 0), np.array([x, y, -deep])
+    m.add(loft(rings, uv=True).move(0, 0, deep).put(R, foot).move(0, 0, 0), lambda c, normal: coat(R.T @ (c - foot) - (0, 0, deep), normal), angle=50)
+    return R @ (0, 0, top + deep) + foot
+
+
+def pile_field(m, long, wide, rows, lines, whole, tops, lean, bents, slipped, patch):
+    """All that is left of a pier. whole: share of the piles that still stand, at both ends. tops: their height at both ends.
+    bents: numbers of the rows that still carry their beam. slipped: (row, line) where a long beam hangs from a bent into the water.
+    patch: rows between which some of the deck is left."""
+    rng = m.rng
+    X, Y = np.linspace(-long / 2 + 0.5, long / 2 - 0.5, rows), np.linspace(-wide / 2 + 0.6, wide / 2 - 0.6, lines)
+    level = {}
+    for i, x in enumerate(X):
+        f = i / (rows - 1)
+        if i in bents:
+            z = level[i] = tops[1] - rng.uniform(0.35, 1.1)
+            tilt = rng.uniform(-0.7, 0.7) * (patch is None or i not in range(patch[0], patch[1] + 1))
+            js = [j for j in range(lines) if bents[i][0] <= j <= bents[i][1]]
+            for j in js:
+                post(m, x + rng.uniform(-0.05, 0.05), Y[j], z + tilt * Y[j] / wide, 0.20, rng.uniform(-0.6, 0.6, 2), sound=True)
+            for s in (-1, 1):                                    # two beams, one on each side of the heads
+                y0, y1 = Y[js[0]] - rng.uniform(0.3, 0.8), Y[js[-1]] + rng.uniform(0.3, 0.8)
+                timber(m, (x + 0.30 * s, y0, z - 0.2 + tilt * y0 / wide), (x + 0.30 * s, y1, z - 0.2 + tilt * y1 / wide), 0.2, 0.36, sag=0.02)
+            for j in js:
+                m.add(cyl(0.035, 0.98, 6).put(rot(0, 90, 0), (x - 0.49, Y[j], z - 0.2 + tilt * Y[j] / wide)), "Rust")
+            if len(js) > 2 and rng.random() < 0.8:               # one of the planks that stiffened the row
+                k = rng.choice([-1, 1])
+                timber(m, (x + 0.27, Y[js[0]] if k > 0 else Y[js[-1]], z - 0.7), (x + 0.27, Y[js[-1]] if k > 0 else Y[js[0]], -0.6), 0.10, 0.28, sag=0.0)
+        else:
+            js = []
+        for j, y in enumerate(Y):
+            if j in js or rng.random() > whole[0] + (whole[1] - whole[0]) * f:
+                continue
+            top = tops[0] + (tops[1] - tops[0]) * (0.75 * f + 0.25 * rng.random()) + rng.normal(0, 0.45)
+            tip = rng.normal(0, lean, 2) * (3.0 if rng.random() < 0.10 else 1.0)
+            post(m, x + rng.uniform(-0.25, 0.25), y + rng.uniform(-0.25, 0.25), float(np.clip(top, 0.6, tops[1])), rng.uniform(0.17, 0.24), tip, dung=rng.random() < 0.4)
+    for i, j in slipped:
+        way = 1 if i + 1 < rows else -1
+        L = rng.uniform(5.0, 8.5)
+        z = level[i] + 0.16
+        drop = math.asin((z + 1.4) / L)
+        timber(m, (X[i] - 0.6 * way * math.cos(drop), Y[j] + 0.33, z + 0.6 * math.sin(drop)), (X[i] + way * L * math.cos(drop), Y[j] + 0.33 + rng.uniform(-0.6, 0.6), z - L * math.sin(drop)), 0.24, 0.32, sag=0.05, torn=0.5)
+    if patch:
+        i0, i1 = patch
+        ends = [level[i] + 0.16 for i in patch]
+        for j in range(1, lines - 1):
+            timber(m, (X[i0] - 0.7, Y[j], ends[0]), (X[i1] + 0.7, Y[j], ends[1]), 0.22, 0.32, sag=0.03)
+        x = X[i0] - 0.5
+        while x < X[i1] + 0.5:
+            w = rng.uniform(0.24, 0.32)
+            if rng.random() > 0.22:
+                y0, y1 = Y[0] + rng.uniform(-0.3, 2.2) ** 1, Y[-1] - rng.uniform(-0.3, 1.8)
+                if rng.random() < 0.35:
+                    y0, y1 = (y0, rng.uniform(0.5, 2.5)) if rng.random() < 0.5 else (rng.uniform(-2.5, -0.5), y1)
+                z = np.interp(x, [X[i0], X[i1]], ends) + 0.20
+                timber(m, (x, y0, z + rng.uniform(-0.01, 0.03)), (x, y1, z + rng.uniform(-0.01, 0.03)), w, 0.09, "Wood__7D7568", sag=0.0, torn=0.3, roll=rng.normal(0, 0.03))
+            x += w + 0.03
+
+
+@edge((60, 14, 7.5), (15000, 40000))
+def Pilings():
+    """What is left of a long pier: rows of old piles, a few of them still tied by their beams, and the last planks at the city end (+X)."""
+    m = Model("SM_Pilings", 91)
+    bents = {1: (1, 4), 4: (0, 2), 6: (2, 6), 11: (1, 5), 12: (3, 6), 16: (0, 4), 19: (0, 6), 22: (0, 6), 23: (0, 6), 24: (0, 6), 25: (1, 6)}
+    pile_field(m, 60, 13.6, 26, 7, (0.60, 0.92), (1.2, 3.6), 2.4, bents, ((1, 2), (6, 4), (12, 5), (16, 1), (19, 5), (22, 2)), (23, 25))
+    return m
+
+
+@edge((30, 12, 7), (6000, 30000))
+def Pilings_2():
+    """A shorter field, nearer to its end: few rows are still tied, and most of the piles have lost their heads."""
+    m = Model("SM_Pilings_2", 92)
+    pile_field(m, 30, 11.6, 14, 6, (0.55, 0.85), (0.9, 3.2), 4.5, {3: (0, 2), 7: (2, 5), 11: (1, 5), 12: (0, 3)}, ((3, 1), (7, 4), (11, 3)), None)
     return m
 
 

@@ -3,6 +3,7 @@
 #include "GameFramework/Character.h"
 #include "MonsterCharacter.generated.h"
 
+struct FLyingBody;
 class UMonsterBodyComponent;
 class UMonsterData;
 class UMonsterMovementComponent;
@@ -24,6 +25,8 @@ public:
 	const UMonsterBodyComponent* GetBody() const { return Body; }
 	/** Centimetres */
 	FVector GetFeet() const;
+	/** Where the visible body really is: lying it is far outside of the space it stands in. */
+	FLyingBody GetLying() const;
 
 	/** Puts it on top of something that appeared under it. */
 	void StandOn(const AActor& Thing);

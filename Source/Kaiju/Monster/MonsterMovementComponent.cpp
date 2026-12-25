@@ -169,6 +169,7 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 			bStoppedDead = false;
 		}
 	}
+	LieClear(Step);
 	StopIgnoringLeftBuildings();
 	PartFromMonsters();
 	TellNews();

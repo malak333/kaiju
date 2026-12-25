@@ -520,10 +520,10 @@ namespace KaijuRoster
 			{ TEXT("spine"), { -10, 0, 0 } }, { TEXT("chest"), { -10, 0, 0 } }, { TEXT("head"), { -16, 0, 0 } },
 			{ TEXT("upperarm_l"), { 70, 0, 40 } }, { TEXT("forearm_l"), { 25, 0, 0 } }, { TEXT("upperarm_r"), { 82, 0, -34 } }, { TEXT("forearm_r"), { 30, 0, 0 } },
 			{ TEXT("thigh_l"), { 42, 0, 6 } }, { TEXT("shin_l"), { -50, 0, 0 } }, { TEXT("thigh_r"), { 24, 0, -8 } }, { TEXT("shin_r"), { -34, 0, 0 } } });
-		// Flat, because he may lie on his back or on his face.
+		// Flat, because he may lie on his back or on his face, and with his arms near him, because a street is no wider than he is.
 		Stats.DownPose = Pose(FVector::ZeroVector, {
 			{ TEXT("spine"), { 0, 4, 4 } }, { TEXT("chest"), { 0, 6, 5 } }, { TEXT("head"), { 0, 20, 8 } },
-			{ TEXT("upperarm_l"), { 0, 0, 68 } }, { TEXT("forearm_l"), { 0, 0, 24 } }, { TEXT("upperarm_r"), { 0, 0, -42 } }, { TEXT("forearm_r"), { 0, 0, -16 } },
+			{ TEXT("upperarm_l"), { 0, 0, 30 } }, { TEXT("forearm_l"), { 0, 0, -44 } }, { TEXT("upperarm_r"), { 0, 0, -8 } }, { TEXT("forearm_r"), { 0, 0, -4 } },
 			{ TEXT("thigh_l"), { 6, 0, 16 } }, { TEXT("shin_l"), { -10, 0, -6 } }, { TEXT("thigh_r"), { 2, 0, -10 } }, { TEXT("shin_r"), { -4, 0, 0 } } });
 		Stats.StaggerPose = Pose(FVector(-4, 0, -4), {
 			{ TEXT("pelvis"), { 4, 0, 4 } }, { TEXT("spine"), { 12, 6, 6 } }, { TEXT("chest"), { 10, 8, 4 } }, { TEXT("head"), { 16, 14, 10 } },

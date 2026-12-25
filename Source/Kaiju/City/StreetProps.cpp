@@ -12,6 +12,8 @@
 #include "KaijuUnits.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
+#include "Monster/MonsterMovementComponent.h"
+#include "Rules/LyingRules.h"
 
 namespace
 {
@@ -19,6 +21,9 @@ namespace
 	/** Metres. Only trees and billboards are this tall. */
 	constexpr double LeavesFrom = 8.9;
 	constexpr double LiesAt = UE_DOUBLE_HALF_PI * 0.96;
+	/** Whatever is this near to the bones of a body on the ground goes over, and this high up they are on the ground. Metres. */
+	constexpr double UnderBody = 7.0;
+	constexpr double BodyLow = 9.0;
 	/** Only chimneys this near to someone's camera steam. Metres. */
 	constexpr double SteamSeen = 260.0;
 	constexpr double SteamEvery = 0.55;
@@ -237,6 +242,14 @@ void AStreetProps::Tick(float DeltaTime)
 			const double Speed = FMath::Clamp(It->GetVelocity().Size2D() / Kaiju::Metre / 20.0, 0.6, 2.5);
 			TipAround(At, It->GetData()->Radius, Speed);
 			TipAround(At + Ahead * It->GetData()->Front * 0.8, It->GetData()->Radius * 0.7, Speed);
+			if (!It->GetMonsterMovement()->GetFight().IsOnOwnFeet())
+			{
+				// Thrown, dragged or knocked out it comes down far beyond the space it stands in.
+				for (const FVector& Bone : It->GetLying().Below(BodyLow))
+				{
+					TipAround(FVector2D(Bone), UnderBody, 2.2);
+				}
+			}
 		}
 	}
 	for (int32 I = Tipping.Num() - 1; I >= 0; --I)

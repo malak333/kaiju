@@ -42,7 +42,7 @@ public:
 
 	FKaijuShake OnShake;
 	FKaijuStep OnStep;
-	/** A whole body came down there, thrown or beaten. */
+	/** A whole body came down there, thrown or beaten. All of it is on the ground now. */
 	FKaijuStep OnDown;
 
 	const UKaijuEffectsData& GetData() const { return *Data; }
@@ -85,6 +85,8 @@ private:
 		float Ground;
 	};
 
+	/** Whoever tips over from standing hits the street when its shoulders do, and not when it loses its feet. */
+	void WaitForBody(const AMonsterCharacter& Monster);
 	void ReactToHit(const FKaijuHitEvent& Event);
 	void ReactToWave(const FVector& Origin, double Radius);
 	/** Never the same one twice in a row */
@@ -108,6 +110,8 @@ private:
 	TArray<FPiece> Pieces;
 	int32 ShownPuffs = 0;
 	int32 ShownPieces = 0;
+	/** Bodies on their way to the ground, and for how many seconds */
+	TMap<TWeakObjectPtr<const AMonsterCharacter>, double> Tipping;
 	/** Where each sliding monster last left dust, in metres */
 	TMap<TWeakObjectPtr<const AMonsterCharacter>, FVector> Slides;
 	TMap<const void*, int32> LastPlayed;

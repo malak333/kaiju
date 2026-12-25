@@ -15,6 +15,7 @@
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Rules/LyingRules.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "SubmixEffects/AudioMixerSubmixEffectDynamicsProcessor.h"
@@ -29,6 +30,11 @@ namespace
 	constexpr double PieceLife = 4.0;
 	constexpr double PieceGravity = 24.5;
 	constexpr double SlideStep = 5.0;
+	/** A body that tips over is down when nothing of its trunk is higher than this, in metres, or after this many seconds in any case. */
+	constexpr double DownAt = 15.0;
+	constexpr double LongestTip = 0.6;
+	/** A cloud every so many metres along a body that comes down */
+	constexpr double CloudEvery = 10.0;
 }
 
 FDustBurst FDustBurst::Make(int32 Puffs, float Size, float Growth, float Radius, float Speed, float Rise, float Life, float Thickness, int32 Pieces, float PieceSize, float PieceSpeed)
@@ -54,7 +60,7 @@ UKaijuEffectsData::UKaijuEffectsData()
 	HeavyHit = FDustBurst::Make(20, 7.f, 3.f, 4.f, 26.f, 6.f, 2.2f, 0.55f, 40, 0.8f, 32.f);
 	Wave = FDustBurst::Make(44, 9.f, 3.f, 12.f, 46.f, 3.f, 3.2f, 0.5f, 40, 0.8f, 26.f);
 	Crash = FDustBurst::Make(30, 9.f, 3.f, 8.f, 24.f, 8.f, 3.5f, 0.65f, 50, 1.2f, 26.f);
-	Down = FDustBurst::Make(26, 7.f, 3.f, 8.f, 24.f, 4.f, 2.8f, 0.55f, 24, 0.8f, 20.f);
+	Down = FDustBurst::Make(24, 9.f, 3.4f, 9.f, 26.f, 8.f, 3.4f, 0.65f, 20, 0.9f, 24.f);
 	Slide = FDustBurst::Make(3, 5.f, 3.f, 5.f, 6.f, 4.f, 2.2f, 0.45f, 3, 0.6f, 12.f);
 }
 
@@ -170,12 +176,11 @@ void UKaijuEffects::ReactToBody(const AMonsterCharacter& Monster, const FBodyEve
 	const FVector Feet = Monster.GetFeet() / Kaiju::Metre;
 	if (Events.bCameDown)
 	{
-		const double Hard = FMath::Clamp(Velocity.Size() / 40.0, 0.4, 1.0);
-		Burst(Data->Down, Feet, Hard, Velocity * 0.3);
-		Play(Data->DownSounds, Feet, Hard * 1.4);
-		OnShake.Broadcast(Feet * Kaiju::Metre, 0.7 * Hard, 250.0);
-		OnDown.Broadcast(Monster, Feet, Hard);
-		Slides.Add(&Monster, Feet);
+		Tipping.Add(&Monster, 0.0);
+	}
+	if (Tipping.Contains(&Monster))
+	{
+		WaitForBody(Monster);
 	}
 	const bool bSliding = Movement.IsMovingOnGround() && Velocity.Size2D() > 8.0
 		&& (Movement.GetFight().State == EMonsterState::Launched || Movement.GetFight().State == EMonsterState::Shoved || Movement.GetFight().State == EMonsterState::Staggered);
@@ -189,6 +194,37 @@ void UKaijuEffects::ReactToBody(const AMonsterCharacter& Monster, const FBodyEve
 		Last = Feet;
 		Burst(Data->Slide, Feet, 1.0, Velocity * 0.4);
 	}
+}
+
+void UKaijuEffects::WaitForBody(const AMonsterCharacter& Monster)
+{
+	const UMonsterMovementComponent& Movement = *Monster.GetMonsterMovement();
+	const EMonsterState State = Movement.GetFight().State;
+	const bool bTips = State == EMonsterState::Fallen || State == EMonsterState::Pinned;
+	const FVector Feet = Monster.GetFeet() / Kaiju::Metre, Velocity = Movement.Velocity / Kaiju::Metre;
+	const FLyingBody Lying = Monster.GetLying();
+	double& Time = Tipping[&Monster];
+	Time += GetWorld()->GetDeltaSeconds();
+	if (!Movement.IsMovingOnGround() || (bTips && Time < LongestTip && FBox(Lying.Trunk).Max.Z - Feet.Z > DownAt))
+	{
+		return;
+	}
+	Tipping.Remove(&Monster);
+
+	const double Hard = bTips ? 0.9 : FMath::Clamp(Velocity.Size() / 40.0, 0.4, 1.0);
+	TArray<FVector> Clouds;
+	for (const FVector& Place : Lying.Trunk)
+	{
+		if (!Clouds.ContainsByPredicate([&](const FVector& One) { return FVector::Dist2D(One, Place) < CloudEvery; }))
+		{
+			Clouds.Add(FVector(Place.X, Place.Y, Feet.Z));
+			Burst(Data->Down, Clouds.Last(), Hard, Velocity * 0.3);
+		}
+	}
+	Play(Data->DownSounds, Feet, Hard * 1.4);
+	OnShake.Broadcast(Feet * Kaiju::Metre, 0.7 * Hard, 250.0);
+	OnDown.Broadcast(Monster, Feet, Hard);
+	Slides.Add(&Monster, Feet);
 }
 
 void UKaijuEffects::ReactToHit(const FKaijuHitEvent& Event)

@@ -189,6 +189,8 @@ private:
 	double HeldYaw() const;
 	/** Speed that a body inside a building keeps until it is out, and the way out for one that stopped in there. */
 	void LeaveBuildings();
+	/** The visible body lies far beyond its capsule: small houses under it break, and it comes out of every wall that stands. In flight it comes round, to hit a wall with its flank. */
+	void LieClear(double Dt);
 	void PartFromMonsters();
 
 	TWeakObjectPtr<AMonsterCharacter> Rival;
@@ -201,6 +203,10 @@ private:
 	/** Speed when the move began, and speed to run on with after a hop. Below 0 there is none. */
 	double RunIn = 0.0;
 	double RunOn = -1.0;
+	/** Degrees that a lying body still has to come round to get out of a wall, and how fast it does and slides, in degrees/s and m/s */
+	double LieTurn = 0.0;
+	double LieSpin = 0.0;
+	double LieSlide = 0.0;
 	/** Where she swings to instead of running into a wall, and which way a wall right beside her faces. Zero for none. */
 	FVector2D Swing = FVector2D::ZeroVector;
 	FVector2D WallBeside = FVector2D::ZeroVector;

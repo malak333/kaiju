@@ -10,6 +10,7 @@
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
 #include "Rules/HitRules.h"
+#include "Rules/LyingRules.h"
 
 // How the moves move a monster. FMonsterFight decides when; this decides where to, and asks the city.
 
@@ -41,6 +42,31 @@ namespace
 	constexpr double DigsIn = 2.5;
 	/** Hopping aside with the stick doesn't count as a sharp turn until this long after it, in seconds. */
 	constexpr double HopGrace = 0.6;
+
+	/** Metres of its bones in a small house that break it, and how far off a wall can be in its way */
+	constexpr double Crushes = 2.0;
+	constexpr double LyingReach = 40.0;
+	/** Seconds that it looks ahead in flight, to come round before it hits a wall */
+	constexpr double FlightLooks = 0.5;
+
+	/** How a heavy thing starts and stops: its speed at most, and what it gains and loses in a second */
+	struct FGlide
+	{
+		double Fastest = 0.0;
+		double Gains = 0.0;
+		double Loses = 0.0;
+
+		/** As much of the way as it covers in one step */
+		double Step(double Left, double& Speed, double Dt) const
+		{
+			Speed = FMath::Min3(Speed + Gains * Dt, Fastest, FMath::Sqrt(2.0 * Loses * Left));
+			return FMath::Min(Left, Speed * Dt);
+		}
+	};
+	/** Out of a wall in m/s, round on the ground and round in the air in degrees/s */
+	constexpr FGlide SlidesOut { 26.0, 160.0, 45.0 };
+	constexpr FGlide ComesRound { 130.0, 900.0, 330.0 };
+	constexpr FGlide Tumbles { 280.0, 1800.0, 1500.0 };
 
 	double Ease(double Share) { return FMath::SmoothStep(0.0, 1.0, Share); }
 	FVector2D WayTo(double Yaw) { return FVector2D(FRotator(0.0, Yaw, 0.0).Vector()); }
@@ -573,6 +599,72 @@ void UMonsterMovementComponent::LeaveBuildings()
 	}
 	Velocity.X = Out.X * SlowestInside * Kaiju::Metre;
 	Velocity.Y = Out.Y * SlowestInside * Kaiju::Metre;
+}
+
+void UMonsterMovementComponent::LieClear(double Dt)
+{
+	UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	const FVector2D Drift = FVector2D(Velocity) / Kaiju::Metre;
+	const bool bFast = Drift.Size() > KaijuRules::SafeImpactSpeed;
+	if (!City || !Fight.IsDown() || (bFast && !IsThrown()))
+	{
+		LieTurn = LieSpin = LieSlide = 0.0;
+		return;
+	}
+	AMonsterCharacter& Monster = *CastChecked<AMonsterCharacter>(CharacterOwner);
+	const bool bHelpless = Fight.State == EMonsterState::Pinned || Fight.State == EMonsterState::Fallen;
+	FLyingBody Lying = Monster.GetLying();
+	if (!bHelpless || !IsMovingOnGround())
+	{
+		// They fly far out, and are back at its sides before it is up again.
+		Lying.Arms.Empty();
+	}
+	TArray<FLyingWall> Walls;
+	for (ADestructibleBuilding* Building : City->GetBuildings())
+	{
+		// One that it is flying through lets it out by itself.
+		if (!Building || !HasWalls(*Building) || Building->GetFootprint().Distance(Lying.Middle) > LyingReach + Drift.Size() * FlightLooks || (!bHelpless && Inside.Contains(Building))
+			|| (bFast && KaijuRules::GoesThrough(City->ToughnessOf(*Building), Drift.Size())))
+		{
+			continue;
+		}
+		const FLyingWall Beside { Building->GetFootprint(), Building->GetGround() + (Building->IsStanding() ? Building->GetHeight() : Building->GetCut()) };
+		if (!bFast && Building->GetClassOf() == EBuildingClass::Weak && Fight.State != EMonsterState::GettingUp && KaijuRules::DeepIn(Lying, MakeArrayView(&Beside, 1)) > Lying.Flesh + Crushes)
+		{
+			FBuildingHit Blow;
+			Blow.Direction = KaijuRules::WayOf(Building->GetFootprint().Center - Lying.Middle);
+			Blow.Height = Building->GetHeight() * 0.5;
+			City->Hit(*Building, Blow, true, &Monster);
+			continue;
+		}
+		Walls.Add(Beside);
+	}
+
+	if (bFast)
+	{
+		// It can't stop, but it can lie along the wall by the time it gets there.
+		for (double Time = 0.0; Time < FlightLooks; Time += 0.05)
+		{
+			const FVector2D Then = Lying.Middle + Drift * Time;
+			if (Walls.ContainsByPredicate([&](const FLyingWall& One) { return One.Print.Distance(Then) < Monster.GetData()->Radius; }))
+			{
+				for (FVector& Place : Lying.Trunk) { Place += FVector(Drift * Time, 0.0); }
+				Lying.Middle = Then;
+				break;
+			}
+		}
+	}
+	LieTurn = KaijuRules::TurnOutOf(Lying, Walls, LieTurn, bFast);
+	const FVector2D Out = bFast ? FVector2D::ZeroVector : KaijuRules::SlideOutOf(Lying, Walls, LieTurn);
+	if (const double Slide = SlidesOut.Step(Out.Size(), LieSlide, Dt); Slide > 0.0)
+	{
+		PushOut(Out.GetSafeNormal() * Slide);
+	}
+	if (const double Turn = (bFast ? Tumbles : ComesRound).Step(FMath::Abs(LieTurn), LieSpin, Dt) * FMath::Sign(LieTurn); Turn != 0.0)
+	{
+		SetHeading(State.Yaw + Turn);
+		LieTurn -= Turn;
+	}
 }
 
 void UMonsterMovementComponent::PartFromMonsters()

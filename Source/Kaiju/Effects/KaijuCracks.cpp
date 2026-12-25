@@ -10,7 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
-#include "Monster/MonsterMovementComponent.h"
+#include "Rules/LyingRules.h"
 
 namespace
 {
@@ -27,8 +27,6 @@ namespace
 	/** Seconds in which they run outwards, and in which an old one fades */
 	constexpr double GrowTime = 0.16;
 	constexpr double FadeTime = 1.6;
-	/** Seconds until a body that tips over from standing hits the street */
-	constexpr double TipTime = 0.35;
 }
 
 bool UKaijuCracks::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -60,8 +58,8 @@ void UKaijuCracks::OnWorldBeginPlay(UWorld& World)
 	});
 	Effects->OnDown.AddWeakLambda(this, [this](const AMonsterCharacter& Monster, const FVector& At, double Strength)
 	{
-		const bool bTips = Monster.GetMonsterMovement()->GetFight().State == EMonsterState::Fallen;
-		Coming.Add({ At, 9.0 * FMath::Sqrt(1.0 + Monster.GetData()->Mass) * FMath::Max(0.7, Strength), bTips ? TipTime : 0.0 });
+		// Wide enough to be seen around whoever lies on it
+		Break(At, FBox(Monster.GetLying().Trunk).GetExtent().Size2D() * FMath::Lerp(0.6, 1.0, Strength), false);
 	});
 }
 
@@ -141,15 +139,6 @@ void UKaijuCracks::Tick(float DeltaTime)
 	if (WarmTime > 0.0)
 	{
 		WarmUp(DeltaTime);
-	}
-	for (int32 I = Coming.Num() - 1; I >= 0; --I)
-	{
-		Coming[I].In -= DeltaTime;
-		if (Coming[I].In <= 0.0)
-		{
-			Break(Coming[I].At, Coming[I].Radius, false);
-			Coming.RemoveAt(I);
-		}
 	}
 	for (int32 I = Cracks.Num() - 1; I >= 0; --I)
 	{

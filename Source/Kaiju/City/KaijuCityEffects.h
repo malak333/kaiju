@@ -73,6 +73,10 @@ private:
 	void RattleWindows();
 	/** Cars under a foot are flat, and those beside it are kicked aside. */
 	void StepOnCars(const AMonsterCharacter& Monster, const FVector& Step, double Strength);
+	/** The same under a whole body: flat wherever it lies, and kicked aside when it lands. */
+	void LieOnCars(const AMonsterCharacter& Monster, bool bLands);
+	void Flatten(UPrimitiveComponent& Car, const FVector& At);
+	void Kick(UPrimitiveComponent& Car, const FVector& Way);
 	/** Nothing is left to see of cars under a fallen building. */
 	void BuryCars(const ADestructibleBuilding& Building);
 
@@ -85,5 +89,6 @@ private:
 	TArray<FDebris> Debris;
 	TArray<FCloud> Clouds;
 	double GlassRest = 0.0;
+	double LieRest = 0.0;
 	FRandomStream Random { 1933 };
 };

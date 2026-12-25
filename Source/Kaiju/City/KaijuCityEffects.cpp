@@ -19,6 +19,7 @@
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Rules/LyingRules.h"
 
 namespace
 {
@@ -34,6 +35,10 @@ namespace
 	constexpr int32 MostDebris = 5;
 	/** m/s the pieces start with at most */
 	constexpr double FastestDebris = 38.0;
+	/** Metres around the bones of a lying body in which a car is flat, and in which it is pushed aside. Seconds between two looks. */
+	constexpr double LiesOn = 4.0;
+	constexpr double LiesBeside = 8.0;
+	constexpr double LieEvery = 0.08;
 	/** A run this fast blows out windows this near. */
 	constexpr double GlassSpeed = 45.0;
 	constexpr double GlassReach = 20.0;
@@ -63,6 +68,7 @@ void UKaijuCityEffects::OnWorldBeginPlay(UWorld& World)
 	if (Effects)
 	{
 		Effects->OnStep.AddUObject(this, &UKaijuCityEffects::StepOnCars);
+		Effects->OnDown.AddWeakLambda(this, [this](const AMonsterCharacter& Monster, const FVector&, double) { LieOnCars(Monster, true); });
 	}
 	if (FPhysScene* Scene = World.GetPhysicsScene())
 	{
@@ -302,17 +308,62 @@ void UKaijuCityEffects::StepOnCars(const AMonsterCharacter& Monster, const FVect
 		// Containers are kicked, not flattened.
 		if (Out.Size2D() < Foot && Out.Z < 5.0 && !Car->ComponentHasTag(TEXT("Flat")) && Car->ComponentHasTag(TEXT("Car")))
 		{
-			Car->ComponentTags.Add(TEXT("Flat"));
-			Car->SetWorldScale3D(Car->GetComponentScale() * FVector(1.08, 1.12, 0.36));
-			Effects->Play(Data->CarSounds.Sounds, Step, 1.0);
-			Effects->Burst(Data->Glass, Step, 0.4);
+			Flatten(*Car, Step);
 		}
 		else if (Out.Size2D() >= Foot * 0.6)
 		{
-			const double Light = FMath::Clamp(FMath::Pow(1500.0 / FMath::Max(1.0, (double)Car->GetMass()), 0.3), 0.35, 1.0);
-			const FVector Kick = (Out.GetSafeNormal2D() * 7.0 + FVector(0, 0, 4.0) + Monster.GetVelocity() / Kaiju::Metre * 0.35) * Strength * Light;
-			Car->AddImpulse(Kick * Kaiju::Metre, NAME_None, true);
-			Car->AddAngularImpulseInRadians(Random.GetUnitVector() * 1.2 * Light, NAME_None, true);
+			Kick(*Car, (Out.GetSafeNormal2D() * 7.0 + FVector(0, 0, 4.0) + Monster.GetVelocity() / Kaiju::Metre * 0.35) * Strength);
+		}
+	}
+}
+
+void UKaijuCityEffects::Flatten(UPrimitiveComponent& Car, const FVector& At)
+{
+	Car.ComponentTags.Add(TEXT("Flat"));
+	Car.SetWorldScale3D(Car.GetComponentScale() * FVector(1.08, 1.12, 0.36));
+	Effects->Play(Data->CarSounds.Sounds, At, 1.0);
+	Effects->Burst(Data->Glass, At, 0.4);
+}
+
+void UKaijuCityEffects::Kick(UPrimitiveComponent& Car, const FVector& Way)
+{
+	const double Light = FMath::Clamp(FMath::Pow(1500.0 / FMath::Max(1.0, (double)Car.GetMass()), 0.3), 0.35, 1.0);
+	Car.AddImpulse(Way * Light * Kaiju::Metre, NAME_None, true);
+	Car.AddAngularImpulseInRadians(Random.GetUnitVector() * 1.2 * Light, NAME_None, true);
+}
+
+void UKaijuCityEffects::LieOnCars(const AMonsterCharacter& Monster, bool bLands)
+{
+	const TArray<FVector> Low = Monster.GetLying().Below(10.0);
+	if (Low.IsEmpty())
+	{
+		return;
+	}
+	const FBox Under = FBox(Low).ExpandBy(LiesBeside);
+	TArray<FOverlapResult> Near;
+	GetWorld()->OverlapMultiByObjectType(Near, Under.GetCenter() * Kaiju::Metre, FQuat::Identity, FCollisionObjectQueryParams(ECC_PhysicsBody),
+		FCollisionShape::MakeBox(Under.GetExtent() * Kaiju::Metre));
+	for (const FOverlapResult& One : Near)
+	{
+		UPrimitiveComponent* Car = One.GetComponent();
+		if (!Car || !Car->IsSimulatingPhysics() || Car->ComponentHasTag(TEXT("Flat")))
+		{
+			continue;
+		}
+		const FVector At = Car->GetComponentLocation() / Kaiju::Metre;
+		FVector Out(LiesBeside, 0.0, 0.0);
+		for (const FVector& Bone : Low)
+		{
+			const FVector Off(FVector2D(At - Bone), 0.0);
+			Out = Off.SizeSquared() < Out.SizeSquared() ? Off : Out;
+		}
+		if (Out.Size() < LiesOn && Car->ComponentHasTag(TEXT("Car")))
+		{
+			Flatten(*Car, At);
+		}
+		else if (bLands && Out.Size() < LiesBeside)
+		{
+			Kick(*Car, Out.GetSafeNormal() * 6.0 + FVector(0, 0, 4.0));
 		}
 	}
 }
@@ -370,6 +421,18 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 	}
 	GlassRest -= DeltaTime;
 	RattleWindows();
+	LieRest -= DeltaTime;
+	if (LieRest <= 0.0)
+	{
+		LieRest = LieEvery;
+		for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->GetData() && It->GetMonsterMovement()->GetFight().IsDown())
+			{
+				LieOnCars(**It, false);
+			}
+		}
+	}
 
 	for (FMark& One : Marks)
 	{

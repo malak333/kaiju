@@ -2,7 +2,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Camera/CameraTypes.h"
 #include "Match/KaijuMatchSubsystem.h"
+#include "Match/MatchShots.h"
 
 using namespace KaijuTest;
 
@@ -116,6 +118,68 @@ bool FKaijuEvenMatchTest::RunTest(const FString&)
 	Arena.Run(0.2);
 	Arena.Monsters[0]->Destroy();
 	Arena.Run(0.2);
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuKnockoutPictureTest, "KnockoutPicture")
+bool FKaijuKnockoutPictureTest::RunTest(const FString&)
+{
+	// Wherever the winner stands when the other one goes down: nobody's head is cut off, and whoever lies there stays in the picture.
+	int32 Seen = 0;
+	for (int32 I = 0; I < 22; ++I)
+	{
+		const int32 Winner = I % 2;
+		FArena Arena;
+		if (!Arena.Start(*this)) { return false; }
+		FVector Beside = FRotator(0.0, I * 22.5, 0.0).Vector() * (34.0 + 8.0 * (I % 3));
+		if (I >= 16)
+		{
+			// A narrow street, into which the camera looks steeply, and the winner somewhere along it.
+			for (const double Side : { -1.0, 1.0 }) { Arena.AddBox(FVector(0, 48 * Side, 45), FVector(400, 60, 90), ECC_Building); }
+			Beside = FVector(I >= 20 ? -120.0 : I >= 18 ? -80.0 : 50.0, 0, 0);
+		}
+		const AMonsterCharacter* Both[2] = {};
+		AMonsterCharacter* Loser = nullptr;
+		for (int32 Kind = 0; Kind < 2; ++Kind)
+		{
+			AMonsterCharacter* Monster = Arena.Add((EMonsterKind)Kind, Kind == Winner ? Beside : FVector::ZeroVector);
+			Loser = Kind == Winner ? Loser : Monster;
+			Both[Kind] = Monster;
+		}
+		Loser->Fall();
+		Arena.Run(0.2);
+		FMatchShots Shots;
+		Shots.Start(*Arena.Wrapper.GetTestWorld(), EMatchView::Knockout, Both, Winner);
+		double Before = 0.0, Jerks = 0.0;
+		bool bHead = true, bLoser = true;
+		for (int32 Step = 0; Step < 60; ++Step)
+		{
+			Arena.Run(0.1);
+			Shots.Advance(0.1);
+			FMinimalViewInfo View;
+			double Fade = 0.0;
+			Shots.Look(View, Fade);
+			// 1 is the edge of the picture, to the side and between the bars.
+			const auto Place = [&View](const FVector& Point)
+			{
+				const FVector In = View.Rotation.UnrotateVector(Point - View.Location);
+				const double Wide = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5));
+				return FVector2D(In.Y / In.X / Wide, In.Z / In.X / (Wide / View.AspectRatio * 0.86));
+			};
+			const AMonsterCharacter& Stands = *Both[Winner];
+			const FVector2D Head = Place(Stands.GetFeet() + (Stands.GetActorForwardVector() * Stands.GetData()->Front + FVector(0, 0, Stands.GetData()->Height)) * Kaiju::Metre);
+			const FVector2D Lies = Place(Loser->GetFeet() + FVector(0, 0, 3.0 * Kaiju::Metre));
+			Seen += FMath::Abs(Head.X) < 0.8 ? 1 : 0;
+			bHead &= FMath::Abs(Head.X) > 0.8 || Head.Y < 1.0;
+			bLoser &= FMath::Abs(Lies.X) < 0.5 && Lies.Y > -0.8;
+			Jerks = Step == 0 ? 0.0 : FMath::Max(Jerks, FMath::Abs(View.Rotation.Pitch - Before));
+			Before = View.Rotation.Pitch;
+		}
+		TestTrue(FString::Printf(TEXT("%d wins at %.0f %.0f: the head is in the picture"), Winner, Beside.X, Beside.Y), bHead);
+		TestTrue(TEXT("And so is whoever lies there"), bLoser);
+		TestTrue(FString::Printf(TEXT("The picture never jerks, %.2f degrees at most in a tenth of a second"), Jerks), Jerks < 1.0);
+	}
+	TestTrue(FString::Printf(TEXT("The winner was in the picture often enough to tell, %d times"), Seen), Seen > 200);
 	return true;
 }
 

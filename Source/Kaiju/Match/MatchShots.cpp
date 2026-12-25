@@ -6,6 +6,7 @@
 #include "Match/FallDanger.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
+#include "Monster/MonsterMovementComponent.h"
 
 namespace
 {
@@ -23,6 +24,11 @@ namespace
 	constexpr double TooClose = 0.6;
 	/** Nothing thin stands this near to a scene's camera. Metres. */
 	constexpr double LensRoom = 24.0;
+	/** What the black bars of a scene leave of its height */
+	constexpr double BetweenBars = 0.86;
+	/** Degrees above its edge that a picture still takes in for someone's head. It tilts up for this share of them, and gets wider for the rest, so whoever lies in the street stays in it. */
+	constexpr double MostTakenIn = 14.0;
+	constexpr double TiltShare = 0.7;
 
 	/** How far the camera can go to both sides of a way, in degrees */
 	double Widest(const double (&Room)[Ways], int32 I)
@@ -62,6 +68,7 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 		// Falling: from the side and from above, where houses don't hide someone who lies in the street. Afterwards: whoever stands.
 		const int32 Who = View == EMatchView::Knockout ? (Winner == 0 ? 1 : 0) : FMath::Max(0, Winner);
 		const FVector Between = Monsters[1 - Who]->GetFeet() - Monsters[Who]->GetFeet();
+		Winning = Monsters[1 - Who];
 		Last = View == EMatchView::Knockout ? FindArc(World, Monsters[Who], 2.6, { Between.Rotation().Yaw + 65.0 }, 1.15, Monsters[1 - Who])
 			: FindArc(World, Monsters[Who], 2.1, BestSide(*Monsters[Who]), 0.16, Monsters[1 - Who]);
 		return;
@@ -234,6 +241,28 @@ void FMatchShots::LookFromAbove(double Turn, FMinimalViewInfo& Out) const
 	Out.FOV = 62.f;
 }
 
+void FMatchShots::TakeIn(const AMonsterCharacter* Who, FMinimalViewInfo& Out)
+{
+	if (!Who || Who->GetMonsterMovement()->GetFight().State == EMonsterState::Fallen)
+	{
+		return;
+	}
+	const UMonsterData& Body = *Who->GetData();
+	const FVector Head = Who->GetFeet() + (Who->GetActorForwardVector() * Body.Front + FVector(0, 0, Body.Height + 4.0)) * Kaiju::Metre;
+	const FVector Seen = Out.Rotation.UnrotateVector(Head - Out.Location);
+	if (Seen.X <= 0.0)
+	{
+		return;
+	}
+	const double Wide = FMath::Tan(FMath::DegreesToRadians(Out.FOV * 0.5));
+	const double Edge = FMath::Atan(Wide / Out.AspectRatio * BetweenBars);
+	// Someone at the side of the picture doesn't jerk it when they come into it.
+	const double InIt = FMath::GetMappedRangeValueClamped(FVector2D(0.85, 1.25), FVector2D(1.0, 0.0), FMath::Abs(Seen.Y) / Seen.X / Wide);
+	const double Missing = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Seen.Z / Seen.X) - Edge), 0.0, MostTakenIn) * InIt;
+	Out.Rotation.Pitch += Missing * TiltShare;
+	Out.FOV = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(Edge + FMath::DegreesToRadians(Missing * (1.0 - TiltShare))) * Out.AspectRatio / BetweenBars)) * 2.0;
+}
+
 bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
 {
 	Fade = 0.0;
@@ -281,6 +310,7 @@ bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
 	}
 	case EMatchView::Knockout:
 		LookAlong(Last, FMath::Min(1.0, Time / 6.0), 1.05 - 0.15 * Arrives, 0.0, Out);
+		TakeIn(Winning.Get(), Out);
 		return true;
 	case EMatchView::Result:
 		LookAlong(Last, 0.5 + 0.5 * FMath::Sin(Time * 0.14), 1.1 - 0.1 * Arrives, -10.0, Out);

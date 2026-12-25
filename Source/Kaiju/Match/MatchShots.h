@@ -69,11 +69,15 @@ private:
 	/** Share runs from 0 to 1 along the arc. Aside turns the view, so that the monster stands beside the middle. */
 	void LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const;
 	void LookFromAbove(double Turn, FMinimalViewInfo& Out) const;
+	/** Tilts and widens the view as far as it takes to have the head of someone who stands in the picture in it too. */
+	static void TakeIn(const AMonsterCharacter* Who, FMinimalViewInfo& Out);
 
 	EMatchView View = EMatchView::Own;
 	double Time = 0.0;
 	FArc Arcs[2];
 	FArc Last;
+	/** Whoever is still standing when the other one goes down */
+	TWeakObjectPtr<const AMonsterCharacter> Winning;
 
 	static constexpr int32 FlightPoints = 48;
 	FVector2D Center = FVector2D::ZeroVector;

@@ -70,7 +70,7 @@ bool UKaijuViewport::InputKey(const FInputKeyEventArgs& Args)
 		Pads.SetJoining(Menu.GetPage() == EMenuPage::Join);
 		Pads.Hear(Args.InputDevice, Args.Key, true);
 	}
-	if (bPad)
+	if (bPad && Args.Event != IE_Repeat)
 	{
 		UE_LOG(LogKaiju, Verbose, TEXT("Controller %d %s %s: player %d, menu page %d"), Args.InputDevice.GetId(), bDown ? TEXT("presses") : TEXT("lets go of"), *Args.Key.ToString(), Pads.PlayerOf(Args.InputDevice, Args.Key), (int32)Menu.GetPage());
 	}

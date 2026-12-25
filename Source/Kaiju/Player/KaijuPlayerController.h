@@ -58,6 +58,9 @@ public:
 	/** The computer takes over the monster nobody plays: Easy, Normal or Hard. */
 	UFUNCTION(Exec)
 	void KaijuBot(const FString& Level);
+	/** Moves the mouse to a place in the menu, in shares of the screen, and clicks there. */
+	UFUNCTION(Exec)
+	void KaijuClick(float X, float Y);
 	/** Presses a key and lets it go again. */
 	UFUNCTION(Exec)
 	void KaijuTap(FName Key);

@@ -6,6 +6,7 @@
 #include "KaijuUnits.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Rules/LyingRules.h"
 
 AMonsterCharacter::AMonsterCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UMonsterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -95,6 +96,32 @@ TArray<FVector> AMonsterCharacter::GetJoints() const
 		Joints.Add(Place.TransformPosition(Joint * Kaiju::Metre));
 	}
 	return Joints;
+}
+
+FLyingBody AMonsterCharacter::GetLying() const
+{
+	FLyingBody Lying;
+	Lying.Middle = FVector2D(GetFeet()) / Kaiju::Metre;
+	const FMonsterRig& Rig = Body->GetMotion().GetRig();
+	const TArray<FVector>& Joints = Body->GetMotion().GetStance().Joints;
+	const FTransform Here(FRotator(0.0, GetActorRotation().Yaw, 0.0), GetFeet() / Kaiju::Metre);
+	for (int32 I = 1; I < Joints.Num(); ++I)
+	{
+		const FString Name = Rig.Names[I].ToString();
+		TArray<FVector>& Places = Name.StartsWith(TEXT("forearm")) || Name.StartsWith(TEXT("hand")) || Name.StartsWith(TEXT("paw")) ? Lying.Arms : Lying.Trunk;
+		const FVector& Joint = Joints[I];
+		Places.Add(Here.TransformPosition(Joint));
+		if (const int32 Parent = Rig.Parents[I]; Parent > 0)
+		{
+			Places.Add(Here.TransformPosition((Joint + Joints[Parent]) * 0.5));
+			if (!Rig.Parents.Contains(I))
+			{
+				// Fingers, soles and the top of the head
+				Places.Add(Here.TransformPosition(Joint * 1.5 - Joints[Parent] * 0.5));
+			}
+		}
+	}
+	return Lying;
 }
 
 void AMonsterCharacter::StandOn(const AActor& Thing)

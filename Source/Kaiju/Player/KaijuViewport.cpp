@@ -311,6 +311,13 @@ void UKaijuViewport::RepeatHeldKeys(float Dt)
 	}
 }
 
+void UKaijuViewport::SimulateMouse(const FVector2D& Counts)
+{
+	const FInputDeviceId Mouse = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+	InputAxis(FInputKeyEventArgs(Viewport, Mouse, EKeys::MouseX, (float)Counts.X, 0.f, 1, FPlatformTime::Cycles64()));
+	InputAxis(FInputKeyEventArgs(Viewport, Mouse, EKeys::MouseY, (float)Counts.Y, 0.f, 1, FPlatformTime::Cycles64()));
+}
+
 void UKaijuViewport::SimulateCable(bool bIn, int32 Pad)
 {
 	Pads.OnConnection(bIn ? EInputDeviceConnectionState::Connected : EInputDeviceConnectionState::Disconnected, PLATFORMUSERID_NONE, SimulatedPad(Pad));

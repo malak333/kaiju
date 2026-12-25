@@ -46,6 +46,8 @@ public:
 	void Simulate(const FKey& Key, EInputEvent Event, int32 Pad = 0);
 	/** Holds a stick in one direction. 0 lets go. */
 	void SimulateAxis(const FKey& Key, float Value, int32 Pad = 0);
+	/** Moves the mouse by so many of its counts, to the right and up. */
+	void SimulateMouse(const FVector2D& Counts);
 	/** Pulls or plugs in the cable of a controller that doesn't exist. */
 	void SimulateCable(bool bIn, int32 Pad = 0);
 

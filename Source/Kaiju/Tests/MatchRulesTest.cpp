@@ -142,11 +142,11 @@ bool FDoubleKnockoutTest::RunTest(const FString&)
 		TestEqual(TEXT("Decided once"), Trial.Count(EMatchEvent::Decided), 1);
 		return Trial.Match;
 	};
-	TestEqual(TEXT("After 3:33 whoever lost less health wins"), Late(5000.0, 4000.0, 0.0).Winner, 1);
-	TestEqual(TEXT("Even a moment apart"), Late(4000.0, 5000.0, 0.06).Winner, 0);
-	TestTrue(TEXT("It is still a double knockout"), Late(4000.0, 5000.0, 0.06).bDoubleKnockout);
-	TestEqual(TEXT("Even is a draw"), Late(4000.0, 4000.5, 0.0).Winner, (int32)INDEX_NONE);
-	TestEqual(TEXT("Any later, and the first one down has lost"), Late(1000.0, 4000.0, 0.2).Winner, 1);
+	TestEqual(TEXT("After 3:33 whoever lost less health wins"), Late(1.25, 1.0, 0.0).Winner, 1);
+	TestEqual(TEXT("Even a moment apart"), Late(1.0, 1.25, 0.06).Winner, 0);
+	TestTrue(TEXT("It is still a double knockout"), Late(1.0, 1.25, 0.06).bDoubleKnockout);
+	TestEqual(TEXT("Even is a draw"), Late(1.0, 1.001, 0.0).Winner, (int32)INDEX_NONE);
+	TestEqual(TEXT("Any later, and the first one down has lost"), Late(1.0, 1.5, 0.2).Winner, 1);
 	return true;
 }
 
@@ -186,6 +186,30 @@ bool FLockOnTest::RunTest(const FString&)
 	TestTrue(TEXT("It never swings wildly"), Fastest <= Stats.FastestTurn + 0.1);
 
 	FMonsterCameraStats Camera;
+	const auto Tilt = [&](double Pitch, double Seconds, double Dt, double Untouched)
+	{
+		for (int32 I = FMath::RoundToInt(Seconds / Dt); I > 0; --I)
+		{
+			Pitch = KaijuCamera::Level(Camera, Pitch, Untouched, Dt);
+		}
+		return Pitch;
+	};
+	TestEqual(TEXT("A look at the sky comes back to the rival"), Tilt(Camera.PitchMax, 4.0, 1.0 / 60.0, 10.0), (double)Camera.RestPitch + Stats.LookUp, 0.1);
+	TestEqual(TEXT("And so does one at the street"), Tilt(Camera.PitchMin, 4.0, 1.0 / 60.0, 10.0), (double)Camera.RestPitch - Stats.LookDown, 0.1);
+	TestEqual(TEXT("As quickly at 30 as at 120 frames"), Tilt(Camera.PitchMax, 0.5, 1.0 / 30.0, 10.0), Tilt(Camera.PitchMax, 0.5, 1.0 / 120.0, 10.0), 0.01);
+	TestEqual(TEXT("Not while the player looks there"), Tilt(Camera.PitchMax, 1.0, 1.0 / 60.0, 0.1), (double)Camera.PitchMax);
+	TestEqual(TEXT("A small tilt is the player's own"), Tilt(Camera.RestPitch - 10.0, 4.0, 1.0 / 60.0, 10.0), Camera.RestPitch - 10.0, 0.001);
+	for (const double Pitch : { (double)Camera.RestPitch - Stats.LookDown, (double)Camera.RestPitch + Stats.LookUp })
+	{
+		// A rival as tall as a house, seen from behind the own monster, against half the height of the picture
+		const FVector From = KaijuCamera::Offset(Camera, 0.0, Pitch, Camera.FieldOfView);
+		const double Half = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Camera.FieldOfView * 0.5)) * 9.0 / 16.0));
+		for (const double Distance : { 40.0, 100.0, 350.0 })
+		{
+			const double Middle = (FVector(Distance, 0.0, 20.0) - From).Rotation().Pitch - Pitch;
+			TestTrue(FString::Printf(TEXT("%.0f m away and tilted to %.0f, the rival is %.0f of %.0f degrees off the middle"), Distance, Pitch, Middle, Half), FMath::Abs(Middle) < Half * 0.75);
+		}
+	}
 	TestEqual(TEXT("A full screen is what the numbers are meant for"), KaijuCamera::Fit(Camera, 16.0 / 9.0).Distance, Camera.Distance, 0.01f);
 	TestEqual(TEXT("A wider one keeps the monster as big"), KaijuCamera::Fit(Camera, 21.0 / 9.0).FieldOfView, Camera.FieldOfView, 0.01f);
 	for (const double Aside : { 17.0, 23.0 })

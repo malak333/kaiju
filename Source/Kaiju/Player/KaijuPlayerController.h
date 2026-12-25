@@ -60,6 +60,9 @@ public:
 	/** Moves the mouse to a place in the menu, in shares of the screen, and clicks there. */
 	UFUNCTION(Exec)
 	void KaijuClick(float X, float Y);
+	/** Moves the mouse by so many counts in the fight, to the right and up. */
+	UFUNCTION(Exec)
+	void KaijuMouse(float X, float Y);
 	/** Presses a key and lets it go again. */
 	UFUNCTION(Exec)
 	void KaijuTap(FName Key);
@@ -155,7 +158,10 @@ private:
 	void OnReset();
 	/** Takes over the other monster, to compare the two weights. */
 	void OnSwap();
-	void Turn(double Yaw, double Pitch);
+	/** Turns the view, and says by how many degrees. */
+	double Turn(double Yaw, double Pitch);
+	/** Whether this player's own view is on the screen, and not a scene with nothing to turn */
+	bool HasView() const;
 	bool IsInMatch() const;
 	/** The monster this player plays, or watches */
 	AMonsterCharacter* GetWatched() const;
@@ -189,6 +195,8 @@ private:
 	uint8 Held = 0;
 	/** Seconds since the player last turned the view */
 	double Untouched = 100.0;
+	/** Degrees that the mouse turned it just now. Runs out by itself. */
+	double Pushed = 0.0;
 	/** What the controller's motors were told last */
 	FForceFeedbackValues Told;
 	/** What the player chose with the button. Until then it is on in a match, and off without one. */

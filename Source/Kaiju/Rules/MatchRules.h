@@ -51,9 +51,9 @@ struct KAIJU_API FMatchStats
 	UPROPERTY(EditAnywhere, Category = "End")
 	float SameMoment = 0.1f;
 
-	/** Damage points. Closer than this, a double knockout is a draw. */
+	/** Shares of full health. Closer than this, a double knockout is a draw. */
 	UPROPERTY(EditAnywhere, Category = "End")
-	float EvenWithin = 1.f;
+	float EvenWithin = 0.02f;
 
 	UPROPERTY(EditAnywhere, Category = "End")
 	float SlowSpeed = 0.35f;
@@ -88,14 +88,14 @@ struct FMatchFighter
 	bool bOut = false;
 	/** When it fell before the final fall, on the match clock */
 	TArray<double> Falls;
-	/** All the health it lost in this match, whatever took it */
+	/** All the health it lost in this match, whatever took it. In shares of its full health, or the one with more of it would always lose. */
 	double Suffered = 0.0;
 };
 
 /**
  * One match between two monsters: a short intro, a clock that counts up, falls that don't end it before 3:33, and a knockout
- * that does. A double knockout before 3:33 is two falls, so both rise. After 3:33 whoever lost less health in the whole match
- * wins it; only if that is even, too, it is a draw.
+ * that does. A double knockout before 3:33 is two falls, so both rise. After 3:33 whoever lost the smaller share of health in the
+ * whole match wins it, and if that is even, too, it is a draw.
  */
 struct KAIJU_API FMatch
 {

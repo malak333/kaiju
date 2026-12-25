@@ -40,6 +40,13 @@ struct KAIJU_API FLockOnStats
 
 	UPROPERTY(EditAnywhere, Category = "Lock-on")
 	float ComesBack = 1.2f;
+
+	/** Degrees the view may stay tilted up or down from its rest. Any further, and the rival is out of the picture, or half out. */
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float LookUp = 8.f;
+
+	UPROPERTY(EditAnywhere, Category = "Lock-on")
+	float LookDown = 16.f;
 };
 
 /** The low camera behind a monster. Metres, degrees and seconds. */
@@ -125,6 +132,9 @@ namespace KaijuCamera
 	 * the view. Behind is how far the camera stands behind its monster.
 	 */
 	KAIJU_API double LockOn(const FLockOnStats& Stats, double Yaw, const FVector2D& ToRival, double Behind, double Untouched, bool bFlying, double Dt);
+
+	/** The view's new pitch: one that is tilted too far to show the rival comes back. */
+	KAIJU_API double Level(const FMonsterCameraStats& Stats, double Pitch, double Untouched, double Dt);
 
 	/** Degrees from the view to the line between the two monsters at which the rival is seen Aside of the middle */
 	KAIJU_API double PastRival(const FLockOnStats& Stats, double Distance, double Behind);

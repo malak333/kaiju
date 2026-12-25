@@ -34,6 +34,7 @@ After building, run `Scripts\Play.bat`. Alt+Enter switches to full screen and Al
 | Pause | Esc or P | Menu | Options | | |
 
 The ultimate fills up as you deal and take damage. Every move and what it is for is also in the game, under **Controls**.
+The view keeps the rival in sight by itself until you switch that off.
 
 For two players, choose **Second player** as the opponent. One plays with keyboard and mouse and the other with a controller,
 or both with controllers.
@@ -85,12 +86,13 @@ What can be tuned without code:
 
 Add these after `Scripts\Play.bat`:
 
-- `-KaijuFight=Golem,Computer,Hard` or `-KaijuFight=Fenrir,Player` starts a fight at once.
+- `-KaijuFight=Golem,Computer,Hard` starts a fight at once. `-KaijuFight=Fenrir,Player` first asks who holds the second controller.
 - `-KaijuTitle` always starts with the title.
 - `-ExecCmds="KaijuView 90 80"`, or any other command that starts with Kaiju, starts free play without a match.
 
 Every match adds a line to `Saved/Logs/Matches.csv`. In the console, `KaijuDebug` shows numbers, `KaijuClock 212` sets the clock,
-`KaijuWound Golem 1000` takes health, and `KaijuHold W` with `KaijuLetGo W` press real keys.
+`KaijuWound Golem 1000` takes health, and `KaijuHold W` with `KaijuLetGo W` press real keys. `KaijuPadHold 1 Gamepad_FaceButton_Left`
+with `KaijuPadLetGo` do the same on the second controller, and `KaijuPadCable 1 0` pulls it out.
 
 ## Models, movement and sound
 

@@ -254,7 +254,7 @@ def ragged(corners, torn, rng, step=0.7, rough=0.35):
             continue
         L = np.hypot(*(b - a))
         k = max(2, int(L / step))
-        t, out = (b - a) / L, np.array([(b - a)[1], -(b - a)[0]]) / L
+        out = np.array([(b - a)[1], -(b - a)[0]]) / L
         # Concrete breaks along straight lines from one weak spot to the next, and crumbles a little on them.
         knots = np.cumsum(np.r_[0, rng.uniform(1.6, 4.5, k + 2)])
         big = np.interp(np.arange(k + 1), knots, rng.uniform(-1, 1, len(knots)))

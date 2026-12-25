@@ -20,8 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import city_towers_kit as K  # noqa: E402
-from city_props_kit import Model, Shell, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, tube, unit  # noqa: E402
-from city_edges_kit import (Arch, Mound, Piece, bars, block, broken_slab, carved, crushed, dressed, finished, fragments, gathered, girder, joined, lay,  # noqa: E402
+from city_props_kit import Model, Shell, ball, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, text, tube, unit  # noqa: E402
+from city_edges_kit import (Arch, Mound, Piece, Side, bars, block, broken_slab, carved, crushed, dressed, finished, fragments, gathered, girder, joined, lay,  # noqa: E402
                             moulding, onto, outward, painted, piece_of, quoin, ragged_ball, ragged_box, rugged,
                             sides, solid, stone, together, turned)
 
@@ -323,7 +323,6 @@ def Anchorage():
     for i, s in enumerate(base):
         if i == 6:
             continue
-        ends = (lambda za, zb, s=s, k=0: None)
         turn = lambda j, k: 2.1 if (j + k) % 2 else 1.2          # corner stones, long and short in turn
         course = lambda z: int(round((z - low) / high))
         gaps = [lambda za, zb, i=i: (-1, turn(course(za), i % 2)) if i != 7 else None,
@@ -1020,7 +1019,7 @@ def pile_field(m, long, wide, rows, lines, whole, tops, lean, bents, slipped, pa
         while x < X[i1] + 0.5:
             w = rng.uniform(0.24, 0.32)
             if rng.random() > 0.22:
-                y0, y1 = Y[0] + rng.uniform(-0.3, 2.2) ** 1, Y[-1] - rng.uniform(-0.3, 1.8)
+                y0, y1 = Y[0] + rng.uniform(-0.3, 2.2), Y[-1] - rng.uniform(-0.3, 1.8)
                 if rng.random() < 0.35:
                     y0, y1 = (y0, rng.uniform(0.5, 2.5)) if rng.random() < 0.5 else (rng.uniform(-2.5, -0.5), y1)
                 z = np.interp(x, [X[i0], X[i1]], ends) + 0.20
@@ -1042,6 +1041,420 @@ def Pilings_2():
     """A shorter field, nearer to its end: few rows are still tied, and most of the piles have lost their heads."""
     m = Model("SM_Pilings_2", 92)
     pile_field(m, 30, 11.6, 14, 6, (0.55, 0.85), (0.9, 3.2), 4.5, {3: (0, 2), 7: (2, 5), 11: (1, 5), 12: (0, 3)}, ((3, 1), (7, 4), (11, 3)), None)
+    return m
+
+
+COPPER, CREAM, IRONGREEN, SHEET, PLASTER = "PaintedMetal__8FA99C", "PaintedMetal__D9D5C6", "PaintedMetal__3A5A4A", "Corrugated__8FA39A", "Limestone__E3DACA"
+WARM = "Light__FFD9A0"
+HALL = "Light__1E140C"                                          # a wall inside that lamps shine on, seen from far away
+
+
+def pane(m, side, u0, u1, z0, z1, d, number, nu=0, nz=0, slot="Glass", frame=IRONGREEN, bar=0.08):
+    """A window with nu upright and nz level bars. number: which room is behind it."""
+    s = slab(u0, u1, -d, -d + 0.08, z0, z1)
+    s.uv = [np.stack([number + 0.002 + 0.996 * (s.v[list(f), 0] - u0) / (u1 - u0), 0.002 + 0.996 * (s.v[list(f), 2] - z0) / (z1 - z0)], 1) for f in s.f]
+    m.add(side.put(s), slot, drift=False)
+    grid = [slab(u - bar / 2, u + bar / 2, -d - 0.05, -d + 0.02, z0, z1) for u in np.linspace(u0, u1, nu + 2)[1:-1]]
+    grid += [slab(u0, u1, -d - 0.04, -d + 0.02, z - bar / 2, z + bar / 2) for z in np.linspace(z0, z1, nz + 2)[1:-1]]
+    if grid:
+        m.add(side.put(joined(grid)), frame)
+
+
+def brace(side, u, d, z, out, down, way=(1, 0)):
+    """A curved iron bracket from a column up to the beam over it. way: along the side, or out from it."""
+    t = np.linspace(0, math.pi / 2, 6)
+    p = np.stack([u + way[0] * out * (1 - np.cos(t)), np.full(6, -d) - way[1] * out * (1 - np.cos(t)), z - down * (1 - np.sin(t))], 1)
+    return side.put(sweep(p, [(-0.05, -0.07), (0.05, -0.07), (0.05, 0.07), (-0.05, 0.07)], up=(way[1], way[0], 0.01)))
+
+
+def flag(m, at, turn=0.0, long=2.6, high=1.4):
+    """A red flag in a light wind. at: its upper corner on the pole; it blows towards +Y."""
+    x = np.linspace(0, long, 9)
+    bend, sink = 0.28 * np.sin(2.35 * x) * x / long, 0.11 * x ** 1.4
+    ring = np.vstack([np.stack([bend - 0.02, x, -sink], 1), np.stack([bend + 0.02, x, -sink], 1)[::-1]])
+    m.add(loft([ring - (0, 0, high * q / 3) for q in range(4)]).put(rot(0, 0, turn), at), "PaintedMetal__7E2F26", angle=60)
+
+
+def shed_side(m, side, first, bay, n, number, shut=0.7):
+    """One wall of the shed with n bays: cargo doors below, a gallery in front of tall windows above, and the columns that carry it and the roof."""
+    rng, L = m.rng, side.long
+    G, E = 7.2, 11.55                                           # floor of the gallery, eaves
+    skin = lambda u0, u1, z0, z1, d=0.0: slab(u0, u1, -d, 0.34, z0, z1)
+    cuts = [first + bay * i for i in range(n + 1)]
+    walls = [skin(-0.02, cuts[0] + 0.9, 2.0, E), skin(cuts[-1] - 0.9, L + 0.02, 2.0, E)] + [skin(u - 0.9, u + 0.9, 2.0, E) for u in cuts[1:-1]]
+    trims, iron, doors = [], [], []
+    for i, u in enumerate(cuts[:-1]):
+        a, b, c = u + 0.9, u + bay - 0.9, u + bay / 2
+        walls += [skin(a, b, 5.7, 6.0), skin(a, b, 6.85, 8.15), skin(a, b, 10.75, E), skin(c - 0.25, c + 0.25, 8.1, 10.8)]
+        trims += [slab(a - 0.1, b + 0.1, -0.10, 0.2, 8.02, 8.17), slab(a - 0.1, b + 0.1, -0.08, 0.2, 10.72, 10.9)]
+        pane(m, side, a, b, 6.0, 6.85, -0.18, number + 3 * i, 7, 0)
+        pane(m, side, a, c - 0.25, 8.15, 10.75, -0.18, number + 3 * i + 1, 2, 3)
+        pane(m, side, c + 0.25, b, 8.15, 10.75, -0.18, number + 3 * i + 2, 2, 3)
+        iron.append(slab(a - 0.3, b + 0.3, -0.16, -0.02, 5.72, 5.90))                        # the rail the doors hang on
+        half = (b - a) / 2
+        open_ = rng.random() > shut
+        for k in (0, 1):
+            x0 = a + k * half
+            d = 0.02 + 0.11 * k
+            if open_ and k:
+                x0 -= half * rng.uniform(0.75, 1.0)
+            x1 = x0 + half + 0.04
+            doors.append(slab(x0, x1, -d - 0.03, -d + 0.03, 2.04, 5.72))
+            iron += [slab(x0, x1, -d - 0.07, -d, z, z + 0.16) for z in (2.04, 3.80, 5.54)] + [slab(x, x + 0.16, -d - 0.07, -d, 2.04, 5.70) for x in (x0, x1 - 0.16)]
+            iron.append(beam((x0 + 0.1, -d - 0.035, 2.15), (x1 - 0.1, -d - 0.035, 3.85), 0.06, 0.14, up=(0, 1, 0)))
+        if open_:                                                # a lit hall, and what waits in it
+            m.add(side.put(slab(a - 0.6, b + 0.6, 2.35, 2.40, 2.0, 6.9)), HALL)
+            m.add(side.put(ball(0.16, 8, 5).move(c, 1.3, 5.3)), WARM, angle=80)
+            m.add(side.put(rod((c, 1.3, 5.3), (c, 1.3, 7.1), 0.03, 4)), IRON)
+            for _ in range(rng.integers(3, 7)):
+                w = rng.uniform(0.7, 1.4, 3)
+                m.add(side.put(box(w, (0, 0, 0), 0.02).put(rot(0, 0, rng.uniform(-14, 14)), (rng.uniform(a, b), rng.uniform(0.9, 1.6), 2.0 + w[2] / 2))), "Wood" if rng.random() < 0.6 else "Wood__7D7568")
+        if rng.random() < 0.45:                                  # freight on the apron
+            x, k = rng.uniform(a, b), rng.integers(1, 4)
+            for j in range(k):
+                w = rng.uniform(0.8, 1.3, 3)
+                m.add(side.put(box(w, (0, 0, 0), 0.02).put(rot(0, 0, rng.uniform(-20, 20)), (x + 1.25 * j, -1.15 + rng.uniform(-0.2, 0.2), 2.0 + w[2] / 2))), "Wood" if rng.random() < 0.6 else "Wood__7D7568")
+    m.add(side.put(joined(walls)), SHEET)
+    m.add(side.put(joined(trims)), CREAM)
+    m.add(side.put(joined(doors)), "PaintedMetal__2F4438")
+    m.add(side.put(joined(iron)), IRONGREEN)
+    # The gallery with its columns, braces and railing.
+    D = 2.45
+    m.add(side.put(slab(-D - 0.2, L + D + 0.2, -D - 0.2, 0.1, G - 0.05, G + 0.16)), lambda q, k: "Wood" if abs(k[2]) > 0.7 else CREAM)
+    m.add(side.put(joined([slab(-D - 0.12, L + D + 0.12, -D - 0.12, -D + 0.12, G - 0.45, G - 0.04), slab(-D - 0.12, L + D + 0.12, -D - 0.10, -D + 0.10, E - 0.42, E + 0.02)])), IRONGREEN)
+    posts = [-D] + cuts + [L + D]
+    post_ = joined([lathe([(0.26, 2.0), (0.26, 2.3), (0.16, 2.45), (0.13, 5.9), (0.20, 6.05), (0.15, 6.2), (0.28, 6.74), (0.28, 6.8)], 8),
+                    lathe([(0.2, 7.3), (0.2, 7.6), (0.12, 7.7), (0.10, 10.3), (0.17, 10.45), (0.12, 10.6), (0.24, 11.1), (0.24, 11.16)], 8)])
+    m.add(joined([side.put(post_.copy().move(u, -D)) for u in posts[1:]]), IRONGREEN)
+    arms = []
+    for u in posts[1:]:
+        for z, down, out in ((6.78, 1.5, 1.9), (11.15, 1.3, 1.9)):
+            for k in (-1, 1):
+                if -D + 0.5 < u + k * out < L + D - 0.5 or (k == -1) == (u == L + D):
+                    arms.append(brace(side, u + 0.1 * k, D, z, out, down, (k, 0)))
+            if 0 <= u <= L:
+                arms.append(brace(side, u, 0.02, z, D - 0.1, down, (0, 1)))
+    m.add(joined(arms), IRONGREEN)
+    railing(m, [side.at(u, D, G + 0.14) for u in (-D, L + D)], CREAM, 1.05, 1.75, 0.35)
+    teeth = np.arange(-D - 0.3, L + D + 0.3, 0.42)               # the fringe of cut boards under the eaves
+    low = [(u + q, E - (0.42 if q == 0.21 else 0.16)) for u in teeth for q in (0.0, 0.21)]
+    m.add(side.put(prism([(low[0][0], E + 0.05)] + low + [(low[-1][0], E + 0.05)], 0.05, "y", -D - 0.42)), CREAM, angle=20)
+    for u in cuts[:-1]:
+        m.add(side.put(ball(0.17, 8, 5).move(u + bay / 2, -D + 0.75, G - 0.45)), WARM, angle=80)
+        m.add(side.put(lathe([(0.05, 0.12), (0.30, 0.10), (0.30, 0.14), (0.05, 0.40)], 8).move(u + bay / 2, -D + 0.75, G - 0.45)), IRON)
+
+
+def pier_deck(m, X0, X1, Y):
+    """Piles, the deck on them, and the timbers against which the ships lie."""
+    m.add(slab(X0 + 1.6, X1, -Y + 1.7, Y - 1.7, -4.0, 1.2), ROT)
+    m.add(slab(X0, X1, -Y, Y, 1.0, 2.0, 0.05), lambda q, n: "Wood__7D7568" if n[2] > 0.7 else PAVING)
+    rim = [(X1, -Y), (X0, -Y), (X0, Y), (X1, Y)]
+    for a, b in zip(rim, rim[1:]):
+        a, b = np.array(a, float), np.array(b, float)
+        L = np.linalg.norm(b - a)
+        way = (b - a) / L
+        out = np.array([-way[1], way[0]])
+        for z in (1.62, 0.55):
+            m.add(beam((*(a + out * 0.13), z), (*(b + out * 0.13), z), 0.30, 0.34), OLD, grain=True)
+        for u in np.arange(0.8, L - 0.3, 3.4):
+            q, lean = a + way * u + out * 0.42, m.rng.uniform(-0.05, 0.05, 2)
+            top = m.rng.uniform(1.9, 2.6)
+            m.add(tube([(*q, -4.0), (*q, -0.3), (*q, 0.45)], 0.19, 7, (1, 1.15, 1.02)), CRUST)
+            m.add(tube([(*q, 0.40), (*(q + lean), top)], 0.185, 7), OLD, grain=True)
+        for u in np.arange(5.0, L - 3.0, 14.0):
+            q = a + way * u - out * 0.55
+            m.add(lathe([(0.34, 1.98), (0.34, 2.06), (0.20, 2.12), (0.17, 2.45), (0.30, 2.58), (0.30, 2.68), (0, 2.76)], 9).move(*q), IRON)
+    for y in (-Y - 0.6, Y + 0.6):                                # bundles of piles at the corners in the river
+        for k in range(5):
+            t = 2 * math.pi * k / 5
+            c = np.array([X0 - 0.6 + 0.42 * math.cos(t), y + 0.42 * math.sin(t)])
+            m.add(tube([(c[0] - math.cos(t) * 0.7, c[1] - math.sin(t) * 0.7, -4), (*c, 0.45)], 0.24, 8), CRUST)
+            m.add(tube([(*c, 0.4), (c[0] + 0.03 * math.cos(t), c[1] + 0.03 * math.sin(t), 4.3 + 0.3 * m.rng.random())], 0.23, 8), OLD, grain=True)
+        for z in (2.6, 3.4):
+            m.add(lathe([(0.62, 0), (0.72, 0), (0.72, 0.16), (0.62, 0.16)], 12, closed=True).move(X0 - 0.6, y, z), "Rust")
+
+
+def head_house(m, x0, x1, Y):
+    """The house at the landward end: an arch through which the carriages came, a clock over it, and a copper-roofed pavilion on each side."""
+    T, P = 6.4, 0.7                                             # width of the pavilions and how far they stand out
+    plan = [(x0, -Y), (x1 + P, -Y), (x1 + P, -Y + T), (x1, -Y + T), (x1, Y - T), (x1 + P, Y - T), (x1 + P, Y), (x0, Y)]
+    ss = sides(np.array(plan, float))
+    left, front, right, south, north = ss[1], ss[3], ss[5], ss[0], ss[6]
+    mid = front.long / 2
+    gate = Arch(mid, 5.0, 2.0, 6.5, 0.6)
+    slits = [Arch(mid + k * 7.05, 0.75, 7.6, 9.6, 0.3) for k in (-1, 1)]
+    doors = [Arch(mid + k * 7.05, 0.95, 2.0, 4.6, 0.3) for k in (-1, 1)]
+    tall = Arch(T / 2, 1.35, 7.7, 9.9, 0.35)
+    low = Arch(T / 2, 1.35, 2.0, 5.0, 0.35)
+    flank = [Arch(u, 1.1, z, s, 0.3) for u in (2.6, 6.2, 9.8) for z, s in ((3.2, 5.0), (8.0, 9.7))]
+    cuts = [front.put(hollow(gate, -3.0, 1.0, sill=1.5))] + [front.put(hollow(a, -0.45, 1.0)) for a in slits + doors]
+    cuts += [t.put(hollow(a, -0.45, 1.0)) for t in (left, right) for a in (tall, low)] + [t.put(hollow(a, -0.45, 1.0)) for t in (south, north) for a in flank]
+    m.add(carved(prism(plan, 11.0, at=1.95), *cuts), PLASTER, drift=False)
+    number = 400
+    for t, arches in ((front, slits + doors), (left, (tall, low)), (right, (tall, low)), (south, flank), (north, flank)):
+        for a in arches:
+            window(m, t, a, -0.40, number, 2, 0.75)
+            number += 1
+            ringed(m, t, a, -0.3, 0.10, 7, (COPPER, CREAM), longer=0.0, key=0.25, proud=0.12, jambs=9.0, start=a.sill)
+            m.add(t.put(slab(a.u - a.half - 0.45, a.u + a.half + 0.45, -0.22, 0.3, a.sill - 0.22, a.sill)), CREAM) if a.sill > 2.5 else None
+    # The great arch: a fan of glass, doors under it, and a glass roof over the pavement that hangs on rods.
+    window(m, front, Arch(mid, 5.0, 6.3, 6.5, 0), -1.5, number, 1, 9.0)
+    m.add(front.put(joined([beam((mid, 1.44, 6.6), (mid + 5.0 * math.cos(t), 1.44, 6.5 + 5.0 * math.sin(t)), 0.10, 0.12, up=(0, 1, 0)) for t in np.linspace(0, math.pi, 11)[1:-1]]
+                           + [sweep([(mid + r * math.cos(t), 1.42, 6.5 + r * math.sin(t)) for t in np.linspace(0, math.pi, 17)], [(-0.05, -0.07), (0.05, -0.07), (0.05, 0.07), (-0.05, 0.07)], up=(0, 1, 0)) for r in (1.7, 3.4)])), IRONGREEN)
+    m.add(front.put(slab(mid - 5.0, mid + 5.0, 1.1, 1.9, 5.7, 6.62)), IRONGREEN)
+    for k in range(5):
+        u = mid - 5.0 + 2.0 * k
+        pane(m, front, u + 0.12, u + 1.88, 2.9 if k % 4 else 2.4, 5.7, -1.5, number + 1 + k, 1, 2, "Glass" if k % 4 else HALL)
+        m.add(front.put(slab(u + 0.12, u + 1.88, 1.42, 1.56, 2.0, 2.95)), IRONGREEN)
+        m.add(front.put(slab(u - 0.12, u + 0.12, 1.2, 1.8, 2.0, 5.75)), IRONGREEN)
+    m.add(front.put(slab(mid + 4.88, mid + 5.02, 1.2, 1.8, 2.0, 5.75)), IRONGREEN)
+    ringed(m, front, gate, -0.6, 0.18, 15, (COPPER, CREAM), longer=0.0, key=0.7, proud=0.3, jambs=1.15, start=2.0)
+    m.add(front.put(prism([(-3.6, 5.95), (-3.6, 6.25), (0.2, 6.75), (0.2, 6.5)], 12.4, "x", mid - 6.2)), lambda q, n: "Steel__454E55" if abs(n[2]) > 0.7 else COPPER)
+    m.add(front.put(joined([slab(u - 0.06, u + 0.06, -3.62, 0.1, 6.02, 6.12) for u in np.linspace(mid - 6.1, mid + 6.1, 8)])), COPPER)
+    for u in np.linspace(mid - 5.9, mid + 5.9, 5):
+        z = 6.5 + math.sqrt(5.3 ** 2 - (u - mid) ** 2) if abs(u - mid) < 5 else 9.4     # up to the ring of the arch, or to the wall
+        m.add(front.put(rod((u, -3.3, 6.25), (u, 0.1, z), 0.04, 5)), IRON)
+    m.add(front.put(joined([ball(0.10, 6, 4).move(u, -3.68, 5.92) for u in np.linspace(mid - 6.1, mid + 6.1, 25)])), WARM, angle=80)
+    # Cornices, and the letters between them.
+    skip = (len(plan) - 1,)
+    m.add(joined(moulding(plan, [(-0.4, 6.95), (0.10, 6.95), (0.16, 7.05), (0.16, 7.25), (0.05, 7.35), (-0.4, 7.4)], 99, without=skip)), CREAM)
+    m.add(joined(moulding(plan, [(-0.5, 11.55), (0.08, 11.55), (0.12, 11.75), (0.05, 11.85), (0.05, 12.35), (0.30, 12.45), (0.70, 12.60), (0.75, 12.95), (0.62, 13.05), (-0.5, 13.15)], 99, without=skip)), COPPER)
+    for t in ss[:7]:
+        n = int(t.long / 0.62)
+        m.add(joined([t.put(slab(u - 0.13, u + 0.13, -0.42, 0.1, 12.12, 12.42)) for u in (np.arange(n) + 0.5) * t.long / n]), CREAM)
+    m.add(front.put(slab(mid - 7.6, mid + 7.6, -0.16, 0.3, 13.0, 14.35)), IRONGREEN)
+    m.add(front.put(text("GREY HERON LINE", 0.95, 0.12, (mid, -0.27, 13.68))), CREAM, angle=20)
+    # The gable with the clock.
+    t = np.linspace(0, 1, 9)
+    edge_ = np.concatenate([np.stack([7.9 - 4.6 * np.sin(t * math.pi / 2), 14.3 + 1.6 * (1 - np.cos(t * math.pi / 2))], 1), [(3.0, 16.5)],
+                            [(2.4 * math.cos(a), 16.5 + 1.5 * math.sin(a)) for a in np.linspace(0, math.pi / 2, 7)]])
+    shape = np.vstack([edge_ + (mid, 0), (edge_[::-1] * (-1, 1))[1:] + (mid, 0), [(mid - 7.9, 13.1), (mid + 7.9, 13.1)]])
+    m.add(front.put(prism(shape[::-1], 0.9, "y", 0.05)), PLASTER, drift=False)
+    top = shape[:-2]
+    m.add(front.put(sweep(np.column_stack([top[:, 0], np.full(len(top), 0.5), top[:, 1] + 0.05]), [(-0.12, -0.62), (0.16, -0.62), (0.16, 0.62), (-0.12, 0.62)], up=(0, 1, 0))), COPPER)
+    face = lambda s: front.put(s.put(rot(90), (mid, 0, 16.05)))
+    m.add(face(lathe([(1.12, -0.1), (1.42, -0.1), (1.42, 0.18), (1.30, 0.26), (1.12, 0.2)], 28, closed=True)), COPPER)
+    m.add(face(cyl(1.15, 0.16, 28)), "Light__FFF0D8", angle=60)
+    m.add(front.put(joined([box((0.07, 0.03, 0.2), (0, 0, 0.95)).put(rot(0, 30 * k, 0), (mid, -0.17, 16.05)) for k in range(12)]
+                           + [box((0.10, 0.03, 0.95), (0, 0, 0.40)).put(rot(0, 128, 0), (mid, -0.18, 16.05)), box((0.13, 0.03, 0.68), (0, 0, 0.26)).put(rot(0, 215, 0), (mid, -0.18, 16.05))])), IRON)
+    m.add(front.put(lathe([(0.45, 17.9), (0.45, 18.15), (0.2, 18.3), (0.12, 18.6), (0.3, 18.85), (0.3, 19.05), (0.06, 19.4), (0, 20.6)], 10).move(mid, 0.5)), COPPER)
+    m.add(slab(x0 + 0.2, x1 - 0.5, -Y + 0.4, Y - 0.4, 12.9, 13.25), "RoofTar")
+    # The roofs of the pavilions, each with a lantern and a flag.
+    for k in (-1, 1):
+        c = np.array([x1 + P - T / 2, k * (Y - T / 2)])
+        body = K.rect(T, T, *c)
+        for t in sides(body):
+            m.add(t.put(slab(0.05, T - 0.05, -0.02, 0.5, 13.05, 14.2)), PLASTER, drift=False)
+        m.add(block(K.rect(T + 0.7, T + 0.7, *c), 14.15, 14.55, 0.12), COPPER)
+        h = [(3.35, 14.5), (2.85, 15.1), (2.45, 15.9), (2.15, 16.8), (1.95, 17.7), (1.95, 17.9)]
+        m.add(outward(loft([np.column_stack([K.rect(2 * w, 2 * w, *c), np.full(4, z)]) for w, z in h])), COPPER, angle=30)
+        seams = []
+        for (w0, z0), (w1, z1) in zip(h[:-1], h[1:-1]):
+            for a in (-0.66, -0.33, 0.0, 0.33, 0.66):
+                for q in range(4):
+                    turn = rot(0, 0, 90 * q)
+                    seams.append(beam((w0 + 0.03, a * w0, z0), (w1 + 0.03, a * w1, z1), 0.07, 0.10).put(turn, (*c, 0)))
+            for q in range(4):
+                seams.append(beam((w0, w0, z0), (w1, w1, z1), 0.16, 0.16).put(rot(0, 0, 90 * q), (*c, 0)))
+        m.add(joined(seams), COPPER)
+        m.add(block(K.rect(4.5, 4.5, *c), 17.8, 18.05, 0.06), COPPER)
+        railing(m, [(*q, 18.0) for q in (*K.rect(4.0, 4.0, *c), K.rect(4.0, 4.0, *c)[0])], IRON, 0.6, 1.0, 0.25)
+        for t in sides(K.rect(2 * 2.62, 2 * 2.62, *c)):          # a round window in each slope
+            m.add(t.put(lathe([(0.52, -0.5), (0.70, -0.5), (0.70, 0.12), (0.60, 0.2), (0.52, 0.12)], 14, closed=True).put(rot(90), (2.62, 0, 15.75))), COPPER)
+            m.add(t.put(cyl(0.55, 0.5, 14).put(rot(90), (2.62, 0.45, 15.75))), "Light__F0B060", angle=60)
+        m.add(rod((*c, 18.0), (*c, 24.0), 0.08, 6), CREAM)
+        m.add(ball(0.18, 8, 5).move(*c, 24.05), COPPER)
+        flag(m, (*c, 23.7), 0, 3.0, 1.65)
+    for k in (-1, 1):
+        standard(m, x1 + 2.0, k * 7.6, 2.0, 4.2)
+
+
+@edge((131.5, 32.5, 28.2), (60000, 150000))
+def PierShed():
+    """An old finger pier with a shed of two storeys: cargo doors below, a gallery for the passengers above.
+    Its head house stands at the +X end and faces the city; the deck lies 2 m over the water, level with the street."""
+    m = Model("SM_PierShed", 93)
+    X0, X1, Y = -65.0, 65.0, 15.0
+    pier_deck(m, X0, X1, Y)
+    W, a, b = 11.6, -61.4, 50.6
+    plan = np.array([(a, -W), (b, -W), (b, W), (a, W)])
+    ss = sides(plan)
+    m.add(slab(a + 2.4, b + 0.5, -W + 2.4, W - 2.4, 1.95, 7.3), HALL)
+    m.add(slab(a + 0.3, b + 0.5, -W + 0.3, W - 0.3, 6.9, 11.6), "Inside")
+    shed_side(m, ss[0], 0.0, 7.0, 16, 0)
+    shed_side(m, ss[2], 0.0, 7.0, 16, 100)
+    shed_side(m, ss[3], 1.1, 7.0, 3, 200, 1.0)
+    # The roof, its seams, the lantern of windows along the ridge, and the ventilators on it.
+    e, r = W + 3.1, 4.1
+    roof = [(-e, 11.52), (e, 11.52), (e, 11.72), (r, 13.4), (-r, 13.4), (-e, 11.72)]
+    m.add(prism(roof, b + 0.4 - (a - 3.1), "x", a - 3.1), lambda q, n: "Wood" if n[2] < -0.7 else "Corrugated__7C7B78" if n[2] > 0.5 else CREAM)
+    seams = [beam((x, k * e, 11.74), (x, k * r, 13.42), 0.09, 0.10) for x in np.arange(a - 2.6, b + 0.2, 1.75) for k in (-1, 1)]
+    m.add(joined(seams), "Corrugated__7C7B78")
+    m.add(slab(a + 1.0, b + 0.4, -r + 0.35, r - 0.35, 13.2, 14.75), SHEET)
+    m.add(prism([(-r - 0.35, 14.7), (r + 0.35, 14.7), (r + 0.35, 14.85), (0, 15.6), (-r - 0.35, 14.85)], b + 0.4 - a, "x", a), lambda q, n: "Corrugated__7C7B78" if n[2] > 0.5 else CREAM)
+    for k, t in enumerate((sides(np.array([(a + 1.0, -r + 0.35), (b, -r + 0.35), (b, r - 0.35), (a + 1.0, r - 0.35)]))[q] for q in (0, 2, 3))):
+        for i in range(int(t.long / 3.5)):
+            pane(m, t, 3.5 * i + 0.3, 3.5 * i + 3.2, 13.62, 14.52, 0.06, 300 + 40 * k + i, 3, 0)
+    for x in np.arange(a + 7, b, 14.0):
+        m.add(lathe([(0.55, 15.3), (0.55, 16.0), (0.85, 16.1), (0.85, 16.6), (0.95, 16.65), (0.35, 17.05), (0.12, 17.15), (0, 17.5)], 12).move(x, 0), "Steel__7F868A")
+    head_house(m, b, 62.4, Y)
+    return m
+
+
+def oval(l, b, n=48):
+    """The outline of a deck that is alike at both ends: straight sides, round ends. l and b: half its length and breadth."""
+    t = 2 * math.pi * (np.arange(n) + 0.5) / n
+    return np.stack([l * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** 0.5, b * np.sin(t)], 1)
+
+
+def walk(line, step, closed=True, shift=0.5):
+    """Places at equal distances along an outline: a matrix (x along it, y inwards) and the point."""
+    p = np.vstack([line, line[:1]]) if closed else np.asarray(line, float)
+    far = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    n = max(1, int(round(far[-1] / step)))
+    out = []
+    for u in (np.arange(n) + shift) * far[-1] / n:
+        a, b = (np.array([np.interp(q, far, p[:, k]) for k in (0, 1)]) for q in (max(u - 0.4, 0), min(u + 0.4, far[-1])))
+        t = (b - a) / np.hypot(*(b - a))
+        out.append((np.array([[t[0], -t[1], 0], [t[1], t[0], 0], [0, 0, 1.0]]), np.array([*(a + b) / 2, 0.0])))
+    return out
+
+
+def lit_row(m, line, step, z0, z1, w, trim, skip=lambda p: False):
+    """A row of windows along a wall, most of them lit."""
+    frames, panes = [], {}
+    for i, (R, at) in enumerate(walk(line, step)):
+        if skip(at):
+            continue
+        frames.append(slab(-w / 2 - 0.12, w / 2 + 0.12, -0.05, 0.3, z0 - 0.12, z1 + 0.12).put(R, at))
+        r = m.rng.random()
+        if r < 0.22:
+            s = slab(-w / 2, w / 2, -0.09, 0.2, z0, z1)
+            s.uv = [np.stack([600 + i + 0.5 + 0.99 * s.v[list(f), 0] / w, 0.005 + 0.99 * (s.v[list(f), 2] - z0) / (z1 - z0)], 1) for f in s.f]
+            m.add(s.put(R, at), "Glass", drift=False)
+        else:
+            panes.setdefault("Light__C99A62" if r < 0.8 else "Light__F0B060", []).append(slab(-w / 2, w / 2, -0.09, 0.2, z0, z1).put(R, at))
+        frames.append(slab(-0.04, 0.04, -0.13, 0.1, z0, z1).put(R, at))
+        frames.append(slab(-w / 2, w / 2, -0.12, 0.1, z0 + 0.62 * (z1 - z0) - 0.03, z0 + 0.62 * (z1 - z0) + 0.03).put(R, at))
+    m.add(joined(frames), trim)
+    for slot, s in panes.items():
+        m.add(joined(s), slot)
+
+
+def rail(m, line, z, step, slot, high=1.05, closed=True):
+    """A ship's railing: posts and three wires."""
+    p = [at for _, at in walk(line, step, closed, 0.0 if closed else 0.5)]
+    m.add(joined([box((0.06, 0.06, high + 0.05), (q[0], q[1], z + high / 2)) for q in p]), slot)
+    pairs = list(zip(p, p[1:] + p[:1])) if closed else list(zip(p, p[1:]))
+    m.add(joined([beam(a + (0, 0, z + h), b + (0, 0, z + h), 0.05, 0.05) for a, b in pairs for h in (high, 0.7 * high, 0.38 * high)]), slot)
+
+
+@edge((85, 20.5, 25), (20000, 80000))
+def Ferry():
+    """A double-ended passenger ferry, alike at both ends: green hull, cream decks with lit windows, an ochre funnel. Long side along X."""
+    m = Model("SM_Ferry", 94)
+    GREENHULL, CREAM_, TRIM, OCHRE, DECK = "PaintedMetal__24533F", "PaintedMetal__E4DCC0", "PaintedMetal__CFCCC0", "PaintedMetal__B9892F", "Wood__7D7568"
+    L, B = 42.5, 10.0
+    # The hull: narrow in the water, wide at the guard that takes the knocks of the landing.
+    rows = [(-2.4, 0.30, 0.86), (-2.1, 0.55, 0.92), (-0.9, 0.74, 0.965), (0.12, 0.78, 0.975), (0.32, 0.785, 0.977), (0.9, 0.86, 0.985), (1.2, 0.97, 0.995), (1.25, 1.0, 1.0), (1.72, 1.0, 1.0), (1.78, 0.985, 0.996), (2.0, 0.985, 0.996)]
+    m.add(outward(loft([np.column_stack([oval(L * l, B * w), np.full(48, z)]) for z, w, l in rows])),
+          lambda q, n: DECK if n[2] > 0.8 else "PaintedMetal__6E2C22" if q[2] < 0.15 else TRIM if q[2] < 0.34 else IRON if 1.2 < q[2] < 1.75 else GREENHULL, angle=30)
+    # The deck house of the main deck, open at both ends where the passengers walk on.
+    E = 33.5
+    low = np.clip(oval(36.5, 9.2), -E, E)
+    m.add(prism(low, 4.0, at=1.95), lambda q, n: CREAM_ if q[2] > 3.05 else GREENHULL, angle=40)
+    m.add(prism(np.clip(oval(36.6, 9.3), -E - 0.1, E + 0.1), 0.14, at=3.0), TRIM)
+    lit_row(m, low, 1.95, 3.45, 4.95, 1.15, TRIM, lambda p: abs(p[0]) > E - 0.6)
+    for k in (-1, 1):
+        for y in (-3.3, 0.0, 3.3):                               # the way in: three lit openings with a lattice gate drawn across half of each
+            m.add(slab(*sorted((k * (E - 1), k * (E + 0.04))), y - 1.35, y + 1.35, 2.0, 5.0), HALL)
+            m.add(joined([slab(*sorted((k * (E - 1), k * (E + 0.16))), y + a, y + a + 0.16, 1.98, 5.16) for a in (-1.5, 1.34)] + [slab(*sorted((k * (E - 1), k * (E + 0.16))), y - 1.5, y + 1.5, 5.0, 5.18)]), TRIM)
+            m.add(joined([beam((k * (E + f), y - 1.3 + 0.32 * (i + c), 2.0), (k * (E + f), y - 1.3 + 0.32 * (i + 1.4 - c), 3.4), 0.04, 0.05) for i in range(6) for f, c in ((0.08, 0), (0.10, 1.4))]), IRON)
+    # Upper deck: a promenade round a second house, and the roof over both.
+    m.add(prism(oval(41.0, 9.9), 0.32, at=5.92), lambda q, n: DECK if n[2] > 0.8 else TRIM, angle=40)
+    m.add(prism(oval(41.08, 9.98), 0.14, at=6.0), GREENHULL)
+    high = oval(33.5, 7.4)
+    m.add(prism(high, 3.1, at=6.15), CREAM_, angle=40)
+    lit_row(m, high, 1.85, 7.15, 8.65, 1.2, TRIM)
+    m.add(prism(oval(38.6, 9.6), 0.26, at=9.2), lambda q, n: "RoofTar" if n[2] > 0.8 else TRIM, angle=40)
+    m.add(prism(oval(38.68, 9.68), 0.10, at=9.27), GREENHULL)
+    stands = walk(oval(38.2, 9.35), 3.6)
+    m.add(joined([box((0.13, 0.13, 3.1), (at[0], at[1], 7.7)) for _, at in stands] + [box((0.16, 0.16, 4.0), (at[0], at[1], 3.95)) for _, at in walk(oval(40.4, 9.6), 3.6) if abs(at[0]) > 34.6]), TRIM)
+    m.add(joined([beam(at + (0, 0, 8.6) + 0.02 * R[:, 0], at + (0, 0, 9.22) + k * 0.62 * R[:, 0], 0.07, 0.10) for R, at in stands for k in (-1, 1)]), TRIM)
+    rail(m, oval(40.6, 9.65), 6.22, 1.9, TRIM)
+    rail(m, oval(38.2, 9.35), 9.44, 2.4, TRIM, 0.95)
+    for R, at in walk(oval(37.0, 8.4), 5.2):                     # lamps under both roofs
+        m.add(ball(0.13, 6, 4).move(at[0], at[1], 9.12), WARM, angle=80)
+    # The two bridges, each with cabins behind it.
+    for k in (-1, 1):
+        flip = np.diag([k, k, 1.0])
+        here = lambda s: s.put(flip, (0, 0, 0))
+        house = np.array([(25.6, -2.5), (29.6, -2.5), (31.0, -1.5), (31.5, 0), (31.0, 1.5), (29.6, 2.5), (25.6, 2.5)])
+        m.add(here(prism(house, 3.0, at=9.4)), lambda q, n: CREAM_ if q[2] > 10.4 or abs(n[2]) > 0.5 else GREENHULL)
+        m.add(here(prism(K.offset(house, 0.05), 0.12, at=10.42)), TRIM)
+        for a, b in zip(house, house[1:]):
+            t = Side(a, b)
+            n = max(1, int(round(t.long / 1.4)))
+            for i in range(n):
+                u0, u1 = t.long * i / n + 0.12, t.long * (i + 1) / n - 0.12
+                m.add(here(t.put(slab(u0, u1, -0.05, 0.2, 10.8, 11.95))), HALL)
+                m.add(here(t.put(slab(u0 - 0.1, u1 + 0.1, -0.03, 0.2, 10.72, 12.03))), TRIM)
+        m.add(here(prism(K.offset(house, 0.55), 0.16, at=12.35)), GREENHULL)
+        m.add(here(prism(K.offset(house, 0.35), 0.14, at=12.48)), TRIM)
+        m.add(here(prism(K.offset(house, -0.9), 0.3, at=12.58)), "RoofTar")
+        m.add(here(slab(17.4, 25.7, -2.2, 2.2, 9.4, 11.7)), CREAM_)
+        m.add(here(slab(17.2, 25.7, -2.45, 2.45, 11.65, 11.85)), lambda q, n: "RoofTar" if n[2] > 0.8 else TRIM)
+        for sy in (-1, 1):
+            for x in (18.7, 20.7, 22.7, 24.5):
+                m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), "Light__C99A62" if m.rng.random() < 0.6 else HALL)
+            m.add(here(box((0.34, 0.5, 0.42), (28.6, sy * 2.72, 12.1))), IRON)
+            m.add(here(ball(0.17, 8, 5).move(28.75, sy * 2.95, 12.1)), RED if sy * k > 0 else "Light__2EE57A", angle=80)
+        m.add(here(cyl(0.22, 0.5, 10).put(rot(0, 90, 0), (30.2, 0, 13.35))), IRON)      # the searchlight
+        m.add(here(cyl(0.19, 0.06, 10).put(rot(0, 90, 0), (30.68, 0, 13.35))), "Light__FFF0D8", angle=60)
+        m.add(here(rod((30.4, 0, 12.8), (30.4, 0, 13.2), 0.05, 6)), IRON)
+        m.add(here(tube([(23.6, 0, 11.8), (23.6, 0, 17.0), (23.6, 0, 20.4)], 0.13, 7, (1, 0.8, 0.5))), OCHRE)
+        m.add(here(rod((23.6, -2.3, 17.2), (23.6, 2.3, 17.2), 0.06, 6)), OCHRE)
+        m.add(here(ball(0.18, 8, 5).move(23.6, 0, 20.5)), "Light__FFF0D8", angle=80)
+        for sy in (-1, 1):
+            m.add(here(rod((23.6, 0, 19.6), (16.0, sy * 8.6, 9.5), 0.025, 4)), IRON)
+            m.add(here(rod((23.6, sy * 2.2, 17.2), (23.6, sy * 9.0, 9.5), 0.02, 4)), IRON)
+        m.add(here(rod((37.6, 0, 9.4), (38.4, 0, 14.2), 0.06, 6)), CREAM_)
+        flag(m, (k * 38.33, 0, 13.9), 12 * k)
+    # The funnel on its casing, the ventilators, and the boats.
+    m.add(prism(K.cham(13.0, 5.4, 0.9), 1.9, at=9.4), CREAM_)
+    m.add(prism(K.cham(13.4, 5.8, 1.0), 0.16, at=11.25), TRIM)
+    ring = lambda a, z: np.column_stack([a * 1.85 * np.cos(np.arange(24) * math.pi / 12), a * 1.32 * np.sin(np.arange(24) * math.pi / 12), np.full(24, z)])
+    m.add(outward(loft([ring(a, z) for a, z in ((1.12, 11.2), (1.12, 11.5), (1.0, 11.8), (0.985, 13.6), (0.98, 14.6), (0.97, 16.2), (0.96, 17.9), (1.03, 17.95), (1.03, 18.15), (0.88, 18.15), (0.86, 17.0))])),
+          lambda q, n: IRON if q[2] > 16.2 else GREENHULL if 13.6 < q[2] < 14.6 else OCHRE, angle=50)
+    for x in (-2.15, 2.15):
+        m.add(tube([(x, 0, 11.3), (x, 0, 18.4)], 0.14, 7), "Steel")
+    for x, y in ((-8.6, 3.6), (-8.6, -3.6), (8.6, 3.6), (8.6, -3.6), (13.8, 0.0), (-13.8, 0.0)):
+        k = 1 if x > 0 else -1
+        m.add(tube([(x, y, 9.4), (x, y, 11.0), (x + 0.12 * k, y, 11.4), (x + 0.42 * k, y, 11.62), (x + 0.62 * k, y, 11.64)], 0.34, 10, (1, 1, 1.1, 1.5, 1.7)), CREAM_)
+        m.add(tube([(x + 0.60 * k, y, 11.64), (x + 0.66 * k, y, 11.642)], 0.50, 10), "PaintedMetal__7E2F26")
+    for x in (-15.5, 0.0, 15.5):
+        for sy in (-1, 1):
+            t = np.linspace(-1, 1, 11)
+            sec = [(-1.0, 0.92), (-0.86, 0.35), (-0.45, 0.04), (0.0, -0.05), (0.45, 0.04), (0.86, 0.35), (1.0, 0.92), (0.5, 1.12), (0.0, 1.2), (-0.5, 1.12)]
+            boat = [[(x + 3.5 * q, sy * 7.7 + 1.05 * max(0.05, 1 - abs(q) ** 2.6) * a, 10.35 + 0.35 * q * q + b * (0.75 + 0.25 * (1 - q * q))) for a, b in sec] for q in t]
+            m.add(outward(loft(np.array(boat))), lambda q, n: "Wood__B9A67E" if n[2] > 0.55 else CREAM_, angle=40)
+            for dx in (-2.4, 2.4):
+                m.add(tube([(x + dx, sy * 6.2, 9.4), (x + dx, sy * 6.2, 11.6), (x + dx, sy * 6.6, 12.5), (x + dx, sy * 7.7, 12.75)], 0.08, 6), TRIM)
+                m.add(rod((x + dx, sy * 7.7, 12.75), (x + dx, sy * 7.7, 11.2), 0.025, 4), IRON)
+                m.add(slab(x + dx - 0.12, x + dx + 0.12, *sorted((sy * 7.0, sy * 8.4)), 9.4, 10.5), TRIM)
+    for sy in (-1, 1):                                           # the name on both sides
+        m.add(slab(-6.4, 6.4, *sorted((sy * 9.70, sy * 9.80)), 6.25, 7.45), GREENHULL)
+        m.add(text("SANDPIPER", 0.86, 0.06, (0, sy * 9.85, 6.84), rot(0, 0, 0 if sy < 0 else 180)), CREAM_, angle=20)
+    coats = ("PaintedMetal__1B1C1E", "PaintedMetal__274B73", "PaintedMetal__7E2F26", "Wood__B9A67E", "Steel__3A3632", TRIM)
+    crowd = {c: [] for c in coats}
+    for line, z, n in ((oval(40.1, 9.2), 6.2, 170), (oval(37.6, 8.8), 9.42, 60)):     # people at the rails, looking back at the city
+        for R, at in walk(line, 0.8):
+            if m.rng.random() < n / 230 * (0.75 if abs(at[0]) > 30 else 0.45):
+                h = m.rng.uniform(0.88, 1.06)
+                at = at + R @ (m.rng.uniform(-0.25, 0.25), m.rng.uniform(0, 0.35), 0)
+                crowd[coats[m.rng.integers(len(coats))]].append(lathe([(0.17, 0), (0.24, 0.55 * h), (0.19, 1.0 * h), (0.24, 1.36 * h), (0.07, 1.5 * h), (0.11, 1.6 * h), (0.10, 1.72 * h), (0, 1.76 * h)], 6).move(at[0], at[1], z))
+    for c, s in crowd.items():
+        m.add(joined(s), c)
     return m
 
 

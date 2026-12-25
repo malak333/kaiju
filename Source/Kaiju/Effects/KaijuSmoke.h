@@ -6,6 +6,7 @@
 class ADestructibleBuilding;
 class UInstancedStaticMeshComponent;
 class UKaijuEffectsData;
+class UMaterialInterface;
 class UPointLightComponent;
 struct FCityEvent;
 
@@ -49,15 +50,20 @@ private:
 		/** 0 while a camera looks through the building */
 		double Seen = 1.0;
 		TWeakObjectPtr<UInstancedStaticMeshComponent> Puffs;
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Flames;
 		TWeakObjectPtr<UPointLightComponent> Fire;
 	};
 
 	void React(const FCityEvent& Event);
 	void Kindle(const ADestructibleBuilding& Building, const FVector& At);
+	void Light(FColumn& One, AActor& Actor);
 	void Draw(FColumn& One);
 
 	UPROPERTY()
 	TObjectPtr<UKaijuEffectsData> Look;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> FlameMaterial;
 
 	TArray<FColumn> Columns;
 	/** Where the last blow landed, which is where it burns if that was enough */

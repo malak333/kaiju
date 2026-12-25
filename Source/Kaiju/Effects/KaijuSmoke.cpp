@@ -7,16 +7,19 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "KaijuUnits.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Match/KaijuMatchSubsystem.h"
 
 namespace
 {
-	/** Every one of them is up to 24 big squares over one another, and a few small ones that burn. */
+	/** Every one of them is up to 30 squares over one another, and a few that burn. */
 	constexpr int32 MostColumns = 10;
 	constexpr double PuffLife = 17.0;
-	constexpr double PuffEvery = 0.5;
-	/** Every other puff goes this early: higher up the rest have grown enough to close the gaps. */
-	constexpr double ShortLife = 6.0;
+	constexpr double PuffEvery = 0.25;
+	/** Three out of four go early: higher up the rest have grown enough to close the gaps. */
+	constexpr double Lives[] = { PuffLife, 3.0, 7.0, 3.0 };
+	/** Seconds until a new fire smokes as much as it can */
+	constexpr double Starts = 3.0;
 	/** Metres across at the wall and at the end, of which the smoke itself fills a little more than half */
 	constexpr double FirstSize = 10.0;
 	constexpr double LastSize = 58.0;
@@ -36,11 +39,13 @@ namespace
 	constexpr double HighestFloor = 0.72;
 	/** Share of the way in one second that the wind needs to follow the storm, as slowly as the sky does */
 	constexpr double WindChange = 0.25;
-	/** Flames out of three windows: how long one lives, how fast it goes up and how large it is. Seconds and metres. */
-	constexpr double FlameLife = 0.6;
-	constexpr double FlameRise = 6.5;
-	constexpr double FlameSize = 6.5;
-	constexpr int32 FlamesEach = 4;
+	/** Flames side by side, and how wide and how high the tallest of them is. The smoke leaves them this high up. Metres. */
+	constexpr int32 FlamesEach = 5;
+	constexpr double FlameWide = 5.5;
+	constexpr double FlameHigh = 9.5;
+	constexpr double SmokeFrom = 3.5;
+	/** Metres that the tip of a flame leans for every metre that it is high and every m/s of wind */
+	constexpr double FlameLeans = 0.055;
 	/** Times a second it goes while its building is looked through, and comes back */
 	constexpr double GoesIn = 3.0;
 	/** Seconds until all of it has thinned out when the fire is out. Left alone, the last puffs would hang in the sky as balls. */
@@ -65,6 +70,7 @@ void UKaijuSmoke::OnWorldBeginPlay(UWorld& World)
 {
 	Super::OnWorldBeginPlay(World);
 	Look = LoadObject<UKaijuEffectsData>(nullptr, TEXT("/Game/Effects/DA_Effects.DA_Effects"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	FlameMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_Fire.M_Fire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (UKaijuCitySubsystem* City = World.GetSubsystem<UKaijuCitySubsystem>())
 	{
 		City->OnNews.AddUObject(this, &UKaijuSmoke::React);
@@ -171,11 +177,43 @@ void UKaijuSmoke::Kindle(const ADestructibleBuilding& Building, const FVector& A
 	Fire->SetAffectGlobalIllumination(false);
 	Fire->SetAttenuationRadius(17.f * Kaiju::Metre);
 	Fire->SetSourceRadius(1.5f * Kaiju::Metre);
+	// Window panes would show the lamp and not the flames.
+	Fire->SetSpecularScale(0.f);
 	Fire->SetLightColor(FLinearColor(1.f, 0.33f, 0.07f));
 	Fire->RegisterComponent();
 	Fire->SetWorldLocation((One.Foot + Out * 3.5 + FVector(0, 0, 1.0)) * Kaiju::Metre);
 	One.Puffs = Puffs;
 	One.Fire = Fire;
+	Light(One, *Actor);
+}
+
+void UKaijuSmoke::Light(FColumn& One, AActor& Actor)
+{
+	if (!FlameMaterial)
+	{
+		return;
+	}
+	UInstancedStaticMeshComponent* Layer = NewObject<UInstancedStaticMeshComponent>(&Actor);
+	Layer->SetupAttachment(Actor.GetRootComponent());
+	Layer->SetStaticMesh(Look->DustMesh);
+	Layer->CreateDynamicMaterialInstance(0, FlameMaterial);
+	Layer->NumCustomDataFloats = 3;
+	Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Layer->SetCastShadow(false);
+	Layer->SetBoundsScale(2.f);
+	// It shines in front of its own smoke, from wherever one looks at the two.
+	Layer->SetTranslucencySortDistanceOffset(-50.f * Kaiju::Metre);
+	Layer->RegisterComponent();
+	One.Flames = Layer;
+	const FVector Along(-One.Out.Y, One.Out.X, 0.0), Out(One.Out, 0.0);
+	for (int32 I = 0; I < FlamesEach; ++I)
+	{
+		// The middle one is the tallest, and every other one is nearer to the street.
+		const double Beside = 2.0 * I / (FlamesEach - 1) - 1.0, Size = (1.0 - 0.3 * FMath::Abs(Beside)) * Random.FRandRange(0.7f, 1.1f);
+		const float Data[] = { Random.FRand(), (float)(FlameWide * Size), (float)(FlameHigh * Size) };
+		const FVector Foot = One.Foot + Along * FireWide * (Beside * 0.8 + Random.FRandRange(-0.12f, 0.12f)) + Out * (I % 2 ? 1.8 : 1.0) - FVector(0, 0, Random.FRandRange(0.f, 2.f));
+		Layer->SetCustomData(Layer->AddInstance(FTransform(FQuat::Identity, Foot * Kaiju::Metre, FVector(FMath::Max(Data[1], Data[2]))), true), Data, false);
+	}
 }
 
 void UKaijuSmoke::Draw(FColumn& One)
@@ -193,32 +231,30 @@ void UKaijuSmoke::Draw(FColumn& One)
 		One.Fire->SetIntensity(FireLight * Flicker * Seen * Burns);
 		One.Fire->SetVisibility(Seen * Burns > 0.0);
 	}
+	const FVector2D Wind = WindIn(Storm);
+	if (UInstancedStaticMeshComponent* Flames = One.Flames.Get())
+	{
+		// Out of the wall and with the wind, but never into the wall
+		UMaterialInstanceDynamic* Paint = CastChecked<UMaterialInstanceDynamic>(Flames->GetMaterial(0));
+		Paint->SetVectorParameterValue(TEXT("Lean"), FVector((Wind - One.Out * FMath::Min(0.0, Wind | One.Out)) * FlameLeans + One.Out * 0.12, 0.0));
+		Paint->SetScalarParameterValue(TEXT("Burns"), (float)(Seen * Burns));
+		Flames->SetVisibility(Seen * Burns > 0.0);
+	}
 	Layer->SetVisibility(Seen > 0.0);
 	if (Seen <= 0.0)
 	{
 		return;
 	}
 
-	// Where a puff is follows from when it left, so there is nothing to simulate. The oldest are drawn first, and all of them over the flames.
-	const FVector2D Wind = WindIn(Storm);
+	// Where a puff is follows from when it left, so there is nothing to simulate. The oldest are drawn first.
 	const FVector Along(-One.Out.Y, One.Out.X, 0.0), Out(One.Out, 0.0);
 	const int32 First = FMath::FloorToInt(FMath::Max(0.0, One.Age - PuffLife) / PuffEvery) + 1, Last = FMath::FloorToInt(FMath::Min(One.Age, One.OutAt) / PuffEvery);
 	TArray<FTransform> Places;
 	TArray<TTuple<float, float, float, float, float>> Numbers;
-	for (int32 I = 0; I < 3 * FlamesEach && Burns > 0.0; ++I)
-	{
-		const double Clock = One.Age / FlameLife + (double)I / (3 * FlamesEach), Old = FMath::Frac(Clock);
-		FRandomStream Luck((I + 1) * 5113 + FMath::FloorToInt(Clock) * 97);
-		const double Size = FlameSize * Luck.FRandRange(0.7f, 1.3f) * (1.0 - 0.4 * Old) * Burns;
-		const double Beside = FireWide * (I % 3 - 1) * 0.8 + Luck.FRandRange(-1.f, 1.f);
-		Places.Emplace(FQuat::Identity, (One.Foot + Along * Beside + Out * (0.6 + Old) + FVector(0, 0, FlameRise * FlameLife * Old - 1.0)) * Kaiju::Metre, FVector(Size));
-		// Worn from the start: that leaves tongues instead of a ball.
-		Numbers.Emplace((float)(0.45 + 0.45 * Old), Luck.FRand(), (float)(1.7 * Seen), (float)Size, (float)(2.0 - 0.6 * Old));
-	}
 	for (int32 I = First; I <= Last; ++I)
 	{
 		FRandomStream Luck(I * 7919 + (int32)One.Foot.X * 31);
-		const double Time = One.Age - I * PuffEvery, Old = Time / PuffLife, Worn = FMath::Lerp(I % 2 ? Time / ShortLife : Old, 1.0, Gone);
+		const double Time = One.Age - I * PuffEvery, Old = Time / PuffLife, Worn = FMath::Lerp(Time / Lives[I % 4], 1.0, Gone);
 		if (Worn >= 1.0)
 		{
 			continue;
@@ -226,10 +262,10 @@ void UKaijuSmoke::Draw(FColumn& One)
 		const double Size = FMath::Lerp(FirstSize, LastSize, FMath::Pow(Old, 0.8)) * Luck.FRandRange(0.85f, 1.15f);
 		// Neighbours sway alike, so the column winds instead of shaking.
 		const FVector Sway = FVector(FMath::Sin(I * 0.42), FMath::Cos(I * 0.31), 0.0) * (0.6 + 4.0 * Old);
-		const FVector Start = Along * FireWide * Luck.FRandRange(-1.f, 1.f) + FVector(0, 0, Luck.FRandRange(0.f, 2.4f));
+		const FVector Start = Along * FireWide * Luck.FRandRange(-1.f, 1.f) + FVector(0, 0, SmokeFrom + Luck.FRandRange(0.f, 2.4f));
 		const FVector At = One.Foot + Start + Path(Time, One.Out, One.Wall, Wind) + Sway + Out * Size * 0.12;
 		Places.Emplace(FQuat::Identity, At * Kaiju::Metre, FVector(Size));
-		Numbers.Emplace((float)Worn, Luck.FRand(), (float)(Luck.FRandRange(1.3f, 1.6f) * Seen), (float)Size, (float)FMath::Lerp(0.9, 0.74, Old));
+		Numbers.Emplace((float)Worn, Luck.FRand(), (float)(Luck.FRandRange(1.3f, 1.6f) * Seen * FMath::Clamp(I * PuffEvery / Starts, 0.2, 1.0)), (float)Size, (float)FMath::Lerp(0.97, 0.78, Old));
 	}
 	// Those not needed are kept and shrunk to nothing: adding and removing them makes the engine set the layer up again.
 	const int32 Shown = Places.Num();
@@ -237,7 +273,7 @@ void UKaijuSmoke::Draw(FColumn& One)
 	if (Layer->GetInstanceCount() == 0)
 	{
 		TArray<FTransform> All;
-		All.Init(Hidden, FMath::CeilToInt(PuffLife / PuffEvery) + 1 + 3 * FlamesEach);
+		All.Init(Hidden, FMath::CeilToInt(PuffLife / PuffEvery) + 1);
 		Layer->AddInstances(All, false, true);
 	}
 	while (Places.Num() < Layer->GetInstanceCount())

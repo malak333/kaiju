@@ -572,6 +572,8 @@ struct KAIJU_API FMonsterFight
 
 	/** Out of health: down and helpless until Rise. Whoever is thrown or in the air flies on first, and lies where it comes to rest. */
 	void Fall(bool bOnGround);
+	/** Beaten, and its legs don't hold it any longer. It can still slide a long way like that. */
+	bool GivesWay() const;
 	void Rise(const FMonsterFightStats& Stats);
 	/** Drops whatever it is doing. Who is flying or lying down still lands and gets up. */
 	void Halt();

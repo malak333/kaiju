@@ -440,6 +440,19 @@ bool FBotSurvivesTest::RunTest(const FString&)
 			TestTrue(TEXT("It struggles free, as fast as a person could"), Presses >= 5 && Presses <= 14);
 			TestEqual(TEXT("But has to notice first"), Noticed, (double)Skill.Reaction, 0.06);
 		}
+
+		// Whoever beats the other one down gets a full ultimate for it, and should still have it when the fight goes on.
+		FBotSight Beaten = Sight;
+		Beaten.DangerId = 0;
+		Beaten.Me.Ultimate = 1.0;
+		Beaten.Rival.At = FVector2D(40.0, 0.0);
+		Beaten.Rival.Health = 0.0;
+		for (const EMonsterState State : { EMonsterState::Launched, EMonsterState::Fallen })
+		{
+			Beaten.Rival.State = State;
+			FBotMind Above;
+			TestEqual(TEXT("Nobody beaten is worth a move, not even while the last blow still carries it away"), (int32)Watch(Above, Skill, Beaten, bGolem, 3.0), 0);
+		}
 	}
 
 	// A button that does nothing is left alone for a while.

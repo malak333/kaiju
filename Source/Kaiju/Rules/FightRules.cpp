@@ -11,7 +11,7 @@ namespace
 	constexpr double SafePush = 10.0;
 	/** Nobody slides forever. */
 	constexpr double LongestSlide = 2.5;
-	/** Whoever is beaten lies still once it slides slower than this, and has been down for a moment. m/s and seconds */
+	/** Whoever is beaten lies still once it slides slower than this. Its legs give way a moment after they have touched down. m/s and seconds */
 	constexpr double RestSpeed = 2.0;
 	constexpr double SettleTime = 0.35;
 	constexpr double ShoveEnds = 1.0;
@@ -390,7 +390,7 @@ void FMonsterFight::Advance(const FMonsterFightStats& Stats, const FFightSenses&
 		if (bTouchedDown && Now.bOnGround)
 		{
 			StateTime += Dt;
-			const bool bSlidOut = bBeaten ? Now.Speed <= RestSpeed && StateTime >= SettleTime : Now.Speed <= Stats.StandUpSpeed;
+			const bool bSlidOut = bBeaten ? Now.Speed <= RestSpeed && GivesWay() : Now.Speed <= Stats.StandUpSpeed;
 			if (bSlidOut || StateTime >= LongestSlide)
 			{
 				State = bBeaten ? EMonsterState::Fallen : EMonsterState::GettingUp;
@@ -527,6 +527,11 @@ void FMonsterFight::Fall(bool bOnGround)
 		Pause = 0.0;
 		bTouchedDown = false;
 	}
+}
+
+bool FMonsterFight::GivesWay() const
+{
+	return State == EMonsterState::Fallen || (State == EMonsterState::Launched && bBeaten && bTouchedDown && StateTime >= SettleTime);
 }
 
 void FMonsterFight::Rise(const FMonsterFightStats& Stats)

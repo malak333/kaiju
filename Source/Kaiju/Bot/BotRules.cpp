@@ -426,7 +426,7 @@ bool FThought::Answer()
 void FThought::Golem()
 {
 	const bool bHurt = See.Me.Health < 0.5;
-	const bool bOut = See.Rival.State == EMonsterState::Fallen;
+	const bool bOut = See.Rival.IsOut();
 
 	if (Mind.bHadEnough && See.Me.State == EMonsterState::Free)
 	{
@@ -612,7 +612,7 @@ void FThought::KickOffWall(const FVector2D& Goal)
 void FThought::Fenrir()
 {
 	const double Speed = See.Me.Velocity.Size();
-	const bool bOut = See.Rival.State == EMonsterState::Fallen;
+	const bool bOut = See.Rival.IsOut();
 	// He plants himself for something that isn't a blow, or his biggest one has just missed: the best moment to be a nuisance. After a jab
 	// the next one is on its way before she is there.
 	const bool bBusy = See.Rival.Does(EMoveKind::Rebuild) || See.Rival.OpenFor > 0.4 || (See.Rival.State == EMonsterState::Attacking && See.Rival.bHeavy && See.Rival.ToBlow < 0.0 && See.Rival.Velocity.Size() < 4.0);

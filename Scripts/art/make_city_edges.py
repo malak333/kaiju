@@ -5,7 +5,7 @@ Run:  blender -b --factory-startup -P make_city_edges.py [-- --only Anchorage,Pi
 
 Writes Art/Generated/City/SM_<Name>.fbx, imports every file again into an empty scene, measures it and prints a table.
 Everything is modelled in metres; the kits turn it into centimetres. Fronts face +X where a maker says nothing else, and origins are
-where make_map.py wants them. Run the other make_city scripts first: the wreckage is made of their buildings and cars.
+where make_map.py wants them. Run the other make_city scripts first: the wreckage is made of their buildings, cars and broken pieces.
 """
 import math
 import os
@@ -604,7 +604,7 @@ def Anchorage():
 CAR = {"PaintedMetal__1B1C1E": IRON, "Steel__E9D27A": "Steel", "Light__FFE6BC": "Steel", "Light__FF9A2E": "Steel", "Light__C81E12": "PaintedMetal__7E2F26", "Light__FFF0C8": "Steel"}
 AMBER = "Light__FF7A2A"
 DARKGLASS = "Steel__15181C"                                     # no light burns in a fallen house
-QUAY = 25.0                                                     # along the shore the quay ends this far from the middle of the avenue
+QUAY = 25.0                                                     # along the shore the quay ends this far from the origin of a wreck
 
 
 def source(name):

@@ -43,12 +43,17 @@ private:
 
 	/** The street breaks this far around a place. Metres. Footprints have a limit of their own, so they never cost a crater. */
 	void Break(const FVector& At, double Radius, bool bStep);
+	/** While its shaders load, the engine draws something else instead of a crack: a dark square. So the first one hangs in the empty air before the camera, where it paints nothing. */
+	void WarmUp(double Dt);
+	UDecalComponent* Paint(UMaterialInterface* Look, const FVector& At, double Radius, double Yaw);
 
 	UPROPERTY()
 	TObjectPtr<UKaijuEffects> Effects;
 
 	TArray<FCrack> Cracks;
 	TArray<FComing> Coming;
+	TWeakObjectPtr<UDecalComponent> First;
+	double WarmTime = 1.0;
 	int32 Made = 0;
 	int32 Last = 0;
 	FRandomStream Random { 811 };

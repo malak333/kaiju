@@ -86,18 +86,12 @@ void UKaijuCracks::Break(const FVector& At, double Radius, bool bStep)
 
 	// Never the same picture twice in a row
 	Last = (Last + 1 + Random.RandHelper(FMath::Max(1, Looks.Num() - 1))) % Looks.Num();
-	AActor* Actor = GetWorld()->SpawnActor<AActor>();
-	UDecalComponent* Decal = NewObject<UDecalComponent>(Actor);
-	Actor->SetRootComponent(Decal);
-	Decal->SetDecalMaterial(Looks[Last]);
-	Decal->DecalSize = FVector(Deep, Radius / Painted, Radius / Painted) * Kaiju::Metre;
+	UDecalComponent* Decal = Paint(Looks[Last], FVector(Top.X, Top.Y, Street.ImpactPoint.Z), Radius, Random.FRandRange(0.f, 360.f));
 	Decal->SetSortOrder(++Made);
 	if (!bStep)
 	{
 		Decal->SetFadeScreenSize(0.f);
 	}
-	Decal->SetWorldLocationAndRotation(FVector(Top.X, Top.Y, Street.ImpactPoint.Z), FRotator(-90.0, Random.FRandRange(0.f, 360.f), 0.0));
-	Decal->RegisterComponent();
 	FCrack& One = Cracks.AddDefaulted_GetRef();
 	One.Decal = Decal;
 	One.Paint = Decal->CreateDynamicMaterialInstance();
@@ -105,9 +99,49 @@ void UKaijuCracks::Break(const FVector& At, double Radius, bool bStep)
 	One.bStep = bStep;
 }
 
+UDecalComponent* UKaijuCracks::Paint(UMaterialInterface* Look, const FVector& At, double Radius, double Yaw)
+{
+	AActor* Actor = GetWorld()->SpawnActor<AActor>();
+	UDecalComponent* Decal = NewObject<UDecalComponent>(Actor);
+	Actor->SetRootComponent(Decal);
+	Decal->SetDecalMaterial(Look);
+	Decal->DecalSize = FVector(Deep, Radius / Painted, Radius / Painted) * Kaiju::Metre;
+	Decal->SetWorldLocationAndRotation(At, FRotator(-90.0, Yaw, 0.0));
+	Decal->RegisterComponent();
+	return Decal;
+}
+
+void UKaijuCracks::WarmUp(double Dt)
+{
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (!Player || !Effects || Effects->GetData().Cracks.IsEmpty())
+	{
+		return;
+	}
+	FVector Eye;
+	FRotator Way;
+	Player->GetPlayerViewPoint(Eye, Way);
+	if (!First.IsValid())
+	{
+		First = Paint(Effects->GetData().Cracks[0], Eye, 0.01, 0.0);
+		First->DecalSize = FVector(1.0);
+		First->SetFadeScreenSize(0.f);
+	}
+	First->SetWorldLocation(Eye + Way.Vector() * Kaiju::Metre);
+	WarmTime -= Dt;
+	if (WarmTime <= 0.0)
+	{
+		First->GetOwner()->Destroy();
+	}
+}
+
 void UKaijuCracks::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (WarmTime > 0.0)
+	{
+		WarmUp(DeltaTime);
+	}
 	for (int32 I = Coming.Num() - 1; I >= 0; --I)
 	{
 		Coming[I].In -= DeltaTime;

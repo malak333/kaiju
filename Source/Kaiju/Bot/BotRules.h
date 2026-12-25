@@ -59,6 +59,10 @@ struct FBotBody
 	bool bHeavy = false;
 	/** Until its blow lands. Negative if none is on the way. */
 	double ToBlow = -1.0;
+	/** Its blow is over, and it only gets back to its feet */
+	bool bSpent = false;
+	/** How long it still can't answer, while it is open */
+	double OpenFor = 0.0;
 	int32 Gear = 0;
 	double Health = 1.0;
 	double Ultimate = 0.0;
@@ -80,11 +84,20 @@ struct FBotReach
 	double HeavyArc = 80.0;
 	double HeavyWindUp = 0.9;
 	double Grab = 32.0;
-	/** How far a Pounce goes at the gear she is in. 0 without one. */
+	double GrabWindUp = 0.5;
+	/** How far a Pounce goes at the gear she is in, and a hop. 0 without one. */
 	double Pounce = 0.0;
-	/** Its own size, for the rival: a blow lands on its nearest side */
+	double Hop = 0.0;
+	/** How far ahead of its middle a rolling boulder hits */
+	double Roll = 0.0;
+	/** Its own size, for the rival: a blow lands on its nearest side. A wolf is much longer than she is wide. */
 	double Radius = 9.0;
+	double Front = 0.0;
+	double Back = 0.0;
 };
+
+/** Directions it looks in for walls. The first is +X, the others follow at equal angles. */
+inline constexpr int32 BotWays = 16;
 
 /** Everything the brain is told. Places are in metres. */
 struct FBotSight
@@ -94,8 +107,12 @@ struct FBotSight
 	FBotBody Rival;
 	FBotReach MyReach;
 	FBotReach RivalReach;
+	/** Seconds until each of my buttons does something again */
+	double Cooldowns[MonsterMoves] = {};
 	/** No building stands between the two. */
 	bool bClear = true;
+	/** How much a wall is in the way in each direction: 0 with room to get away, 1 right in front of it */
+	double Walls[BotWays] = {};
 
 	/** A building comes down on me: which one, when, and the way out */
 	uint32 DangerId = 0;
@@ -174,6 +191,18 @@ struct KAIJU_API FBotMind
 	double NextPress = 0.0;
 	int32 Bites = 0;
 	double NextChance = 0.0;
+	/** Its health when it last looked, how long ago something hurt it, and whether it had enough of that */
+	double HealthThen = 1.0;
+	double HurtAgo = 100.0;
+	bool bHadEnough = false;
+	/** Fenrir: for how long still she stays out of reach of his fists, and leaps at him from afar instead */
+	double Wary = 0.0;
+	/** Fenrir: how long the fist that she has looked at is still on its way, and how long she is still on her way past it */
+	double JabSeen = 0.0;
+	double SlipsFor = 0.0;
+	/** The same for a boulder: whether she has seen it coming, and gets out of its way */
+	bool bBoulderSeen = false;
+	bool bDodgesBoulder = false;
 	/** How long it has been pinned or held */
 	double CaughtFor = 0.0;
 	/** How wrong its eye is at the moment, -1 to 1, and for how long still */
@@ -194,6 +223,9 @@ namespace KaijuBot
 
 	/** One thought. bGolem picks the way it fights. */
 	KAIJU_API FBotOrders Think(const FBotSkill& Skill, FBotMind& Mind, const FBotSight& Sight, bool bGolem);
+
+	/** Metres from a place to the nearest side of a body with its middle somewhere */
+	KAIJU_API double GapTo(const FBotReach& Size, const FVector2D& Middle, double Yaw, const FVector2D& From);
 
 	/** Whether a blow started now would still reach the rival when it lands. */
 	KAIJU_API bool WouldLand(const FBotSight& Sight, double Reach, double Arc, double After, double Misjudged);

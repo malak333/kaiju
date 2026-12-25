@@ -248,6 +248,23 @@ bool FBotMap::IsClear(const FVector2D& From, const FVector2D& To, bool bBare) co
 	return true;
 }
 
+double FBotMap::RoomTowards(const FVector2D& From, const FVector2D& Way, double Most) const
+{
+	// Whoever leans against a wall is in a blocked cell, but can still go along it.
+	const FVector2D Start = NearestFree(From);
+	const double Rubble = Walker.RubbleCost * Plain;
+	for (double Gone = 0.0; Gone < Most; Gone += Cell * 0.5)
+	{
+		const FVector2D Place = Start + Way * Gone;
+		const FIntPoint Here = CellOf(Place);
+		if (!IsFree(Place) || Cells[At(Here.X, Here.Y)] > FMath::Max(Rubble, Plain * 2.0) + 0.5)
+		{
+			return Gone;
+		}
+	}
+	return Most;
+}
+
 bool FBotMap::FindWay(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out) const
 {
 	Out.Reset();

@@ -5,6 +5,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Match/KaijuMatchSubsystem.h"
 #include "Match/KaijuSession.h"
 #include "Player/KaijuControls.h"
 #include "Player/KaijuPlayerController.h"
@@ -181,6 +182,63 @@ bool FKaijuLookTest::RunTest(const FString&)
 			const FMonsterCameraStats& Camera = Hands.Monster->GetData()->Camera;
 			TestEqual(TEXT("Up is up and down is down, however far"), FRotator::NormalizeAxis(Hands.Player->GetControlRotation().Pitch), Way > 0.0 ? (double)Camera.PitchMax : (double)Camera.PitchMin, 0.1);
 		}
+	}
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuNudgeTest, "Input.Nudge")
+bool FKaijuNudgeTest::RunTest(const FString&)
+{
+	for (const float Frame : { 1.f / 30.f, 1.f / 120.f })
+	{
+		FArena Arena;
+		Arena.Frame = Frame;
+		if (!Arena.Start(*this))
+		{
+			return false;
+		}
+		FHands Hands(Arena, EMonsterKind::Golem);
+		AMonsterCharacter* Rival = Arena.Add(EMonsterKind::Fenrir, FVector(120, 0, 0));
+		UKaijuMatchSubsystem* Match = Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+		Match->SetMonster(EMonsterKind::Golem, Hands.Monster);
+		Match->SetMonster(EMonsterKind::Fenrir, Rival);
+		// Degrees she is to the right of where he looks. The camera stands far behind him, so up to InView she is in the picture beside him.
+		constexpr double InView = 45.0;
+		const auto Off = [&]
+		{
+			const FVector To = Rival->GetActorLocation() - Hands.Monster->GetActorLocation();
+			return FMath::FindDeltaAngleDegrees(Hands.Player->GetControlRotation().Yaw, To.Rotation().Yaw);
+		};
+		const auto PutAt = [&](const FVector2D& Metres) { Rival->SetActorLocation(FVector(Metres * Kaiju::Metre, Rival->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); };
+		const FKey Lock = KaijuControls::KeysOf(EKaijuControl::LockOn).Keyboard;
+		Hands.Do(Lock, IE_Pressed);
+		Hands.Do(Lock, IE_Released);
+		Arena.Run(3.0);
+		TestTrue(TEXT("The lock-on keeps her in the picture"), FMath::Abs(Off()) < InView);
+
+		// Four clicks a second, and each one moves the mouse a little.
+		PutAt(FVector2D(0, 120));
+		double Clicks = 0.0, Way = 1.0;
+		Arena.Run(3.0, [&]
+		{
+			if ((Clicks += Frame) >= 0.25)
+			{
+				Clicks = 0.0;
+				Hands.Move(EKeys::MouseX, (Way *= -1.0) * 8.0);
+			}
+		});
+		TestTrue(TEXT("Not even a hand that clicks fast stops it"), FMath::Abs(Off()) < InView);
+
+		// Whoever looks somewhere else means it, and has time to see it.
+		const UKaijuSession* Session = Arena.Wrapper.GetTestWorld()->GetGameInstance()->GetSubsystem<UKaijuSession>();
+		Hands.Move(EKeys::MouseX, (Off() > 0.0 ? -1100.0 : 1100.0) / (Session ? Session->GetSave().LookSpeed : 1.0));
+		Arena.Run(0.1);
+		const double Looked = Off();
+		TestTrue(TEXT("The mouse looks away from her"), FMath::Abs(Looked) > InView + 20.0);
+		Arena.Run(1.5);
+		TestEqual(TEXT("And the view stays there"), Off(), Looked, 1.0);
+		Arena.Run(4.0);
+		TestTrue(TEXT("Until it comes back to her by itself"), FMath::Abs(Off()) < InView);
 	}
 	return true;
 }

@@ -29,6 +29,13 @@ namespace
 	/** Someone who comes to rest further from where it was awaited gets a picture of its own. Metres. */
 	constexpr double WrongPlace = 30.0;
 	constexpr double Lens = 52.0;
+	/** In a narrow street a picture of someone who stands gets wider instead, up to this much. */
+	constexpr double WidestLens = 1.5;
+	/** What the black bars of a scene leave of its height */
+	constexpr double BetweenBars = 0.86;
+	/** Degrees above its edge that a picture still takes in for someone's head. It tilts up for this share of them, and gets wider for the rest, so whoever lies in the street stays in it. */
+	constexpr double MostTakenIn = 14.0;
+	constexpr double TiltShare = 0.7;
 
 	/** How far the camera can go to both sides of a way, in degrees */
 	double Widest(const double (&Room)[Ways], int32 I)
@@ -103,7 +110,7 @@ void FMatchShots::Advance(double Dt)
 		const FVector Feet = Loser->GetFeet() / Kaiju::Metre;
 		if (FVector::Dist2D(Feet, Last.Awaits.GetValue()) > WrongPlace)
 		{
-			Last = FindFall(*Loser->GetWorld(), Loser, Feet, Last.Yaw, LastsRival.Get());
+			Last = FindFall(*Loser->GetWorld(), Loser, Feet, Last.Yaw, Winning.Get());
 		}
 	}
 }
@@ -111,7 +118,7 @@ void FMatchShots::Advance(double Dt)
 FMatchShots::FArc FMatchShots::FindFall(const UWorld& World, const AMonsterCharacter* Loser, const FVector& Rest, double Yaw, const AMonsterCharacter* Winner) const
 {
 	// From the side and from above, where houses don't hide someone who lies in the street.
-	FArc Arc = FindArc(World, Loser, Rest, 2.6, { Yaw }, 1.15, Winner);
+	FArc Arc = FindArc(World, Loser, Rest, 2.6, { Yaw }, 1.15, Winner, true);
 	Arc.Awaits = Rest;
 	return Arc;
 }
@@ -134,7 +141,7 @@ void FMatchShots::Start(const UWorld& World, EMatchView InView, const AMonsterCh
 		// Whoever goes down, and afterwards whoever stands.
 		const int32 Who = View == EMatchView::Knockout ? (Winner == 0 ? 1 : 0) : FMath::Max(0, Winner);
 		const FVector Between = Monsters[1 - Who]->GetFeet() - Monsters[Who]->GetFeet();
-		LastsRival = Monsters[1 - Who];
+		Winning = Monsters[1 - Who];
 		Last = View == EMatchView::Knockout ? FindFall(World, Monsters[Who], RestsAt(World, *Monsters[Who]), Between.Rotation().Yaw + 65.0, Monsters[1 - Who])
 			: FindArc(World, Monsters[Who], Monsters[Who]->GetFeet() / Kaiju::Metre, 2.1, BestSide(*Monsters[Who]), 0.16, Monsters[1 - Who]);
 		return;
@@ -152,7 +159,7 @@ FMatchShots::FSide FMatchShots::BestSide(const AMonsterCharacter& Who)
 	return { Who.GetActorRotation().Yaw, bLong ? 58.0 : 20.0, bLong ? 14.0 : 18.0 };
 }
 
-FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, const FVector& Feet, double Far, const FSide& Side, double Up, const AMonsterCharacter* Other) const
+FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharacter* Who, const FVector& Feet, double Far, const FSide& Side, double Up, const AMonsterCharacter* Other, bool bLies) const
 {
 	FArc Arc;
 	Arc.Who = Who;
@@ -161,11 +168,11 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	Arc.Distance = Size * Far;
 	Arc.Height = FMath::Max(6.0, Size * Up);
 	// Her head is well above her shoulders.
-	Arc.AimHeight = Up > 0.5 ? Who->GetData()->Height * 0.3 : Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
+	Arc.AimHeight = bLies ? Who->GetData()->Height * 0.3 : Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
 
 	const FVector Along = Who->GetActorForwardVector();
 	const UMonsterData& Body = *Who->GetData();
-	const bool bLong = Body.Front > Body.Radius && Up < 0.5;
+	const bool bLong = Body.Front > Body.Radius && !bLies;
 	Arc.AimAhead = bLong ? (Body.Front - Body.Back) * 0.5 : 0.0;
 	const FVector Head = Feet + Along * Body.Front * 1.1 + FVector(0, 0, Body.Height);
 	const FVector Tail = Feet - Along * Body.Back * 1.6 + FVector(0, 0, Body.Height * 0.7);
@@ -179,8 +186,8 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 		const FVector Low = Feet + FVector(0, 0, 4.0);
 		const FVector To = Feet + Way * Arc.Distance + FVector(0, 0, Arc.Height);
 		FHitResult Hit;
-		Room[I] = InTheWay(World, From, To, Up > 0.5 ? 0.5 : 3.0, Hit) ? Hit.Time : 1.0;
-		if (Up > 0.5 && InTheWay(World, Low, To, 0.5, Hit))
+		Room[I] = InTheWay(World, From, To, bLies ? 0.5 : 3.0, Hit) ? Hit.Time : 1.0;
+		if (bLies && InTheWay(World, Low, To, 0.5, Hit))
 		{
 			// A roof can hide someone who lies in the street although it wouldn't hide them standing.
 			Room[I] = FMath::Min<double>(Room[I], Hit.Time);
@@ -213,7 +220,7 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	{
 		const double Least = FMath::Min3(Room[I], Room[(I + 1) % Ways], Room[(I + Ways - 1) % Ways]);
 		const double Turned = FMath::Max(0.0, FMath::Abs(FMath::Abs(FMath::FindDeltaAngleDegrees(Side.Yaw, 360.0 * I / Ways)) - Side.Aside) - Side.Free);
-		const double Value = Least * (Up > 0.5 ? 8.0 : 3.0) - Turned / (Side.Aside > 0.0 ? 30.0 : 90.0) - Leaves[I] * 2.5;
+		const double Value = Least * (bLies ? 8.0 : 3.0) - Turned / (Side.Aside > 0.0 ? 30.0 : 90.0) - Leaves[I] * 2.5;
 		if (Value > Best)
 		{
 			Best = Value;
@@ -221,12 +228,13 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 			Arc.Yaw = 360.0 * I / Ways;
 			Arc.Swing = Least > 0.99 ? Widest(Room, I) : 3.0;
 			Arc.Distance = Size * Far * FMath::Clamp(Least, 0.45, 1.0);
+			Arc.Wider = bLies ? 1.0 : FMath::Clamp(Size * Far / Arc.Distance, 1.0, WidestLens);
 		}
 	}
 	if (Clear < TooClose && Up < 0.5)
 	{
 		// Walled in on every side: then from above the roofs.
-		return FindArc(World, Who, Feet, Far, Side, 1.0, Other);
+		return FindArc(World, Who, Feet, Far, Side, 1.0, Other, bLies);
 	}
 	for (int32 I = 0; I <= 4; ++I)
 	{
@@ -236,7 +244,7 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 			AStreetProps::ClearLens(World, Camera, LensRoom);
 		}
 		// Someone who went down lies there, and is not half as high.
-		AStreetProps::ClearView(World, Camera, Feet, Size, Body.Height * (Up < 0.5 ? 1.0 : 0.4));
+		AStreetProps::ClearView(World, Camera, Feet, Size, Body.Height * (bLies ? 0.4 : 1.0));
 	}
 	return Arc;
 }
@@ -298,6 +306,7 @@ void FMatchShots::LookAlong(const FArc& Arc, double Share, double Closer, double
 	Out.Rotation = Look;
 	// Someone who is still far away is drawn nearer.
 	Out.FOV = Lens * FMath::Clamp(Stands.Size() / FMath::Max(1.0, ToWho.Size()), 0.45, 1.0);
+	Out.FOV = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Out.FOV * 0.5)) * Arc.Wider)) * 2.0;
 }
 
 void FMatchShots::LookFromAbove(double Turn, FMinimalViewInfo& Out) const
@@ -311,6 +320,28 @@ void FMatchShots::LookFromAbove(double Turn, FMinimalViewInfo& Out) const
 	const FVector Aim(Center + FVector2D(Radius * 0.35, 0.0).GetRotated(360.0 * Turn + 120.0), Ground + 15.0);
 	Out.Rotation = (Aim - Camera).Rotation();
 	Out.FOV = 62.f;
+}
+
+void FMatchShots::TakeIn(const AMonsterCharacter* Who, double Share, FMinimalViewInfo& Out)
+{
+	if (!Who || Who->GetMonsterMovement()->GetFight().bBeaten)
+	{
+		return;
+	}
+	const UMonsterData& Body = *Who->GetData();
+	const FVector Head = Who->GetFeet() + (Who->GetActorForwardVector() * Body.Front + FVector(0, 0, Body.Height + 4.0)) * Kaiju::Metre;
+	const FVector Seen = Out.Rotation.UnrotateVector(Head - Out.Location);
+	if (Seen.X <= 0.0)
+	{
+		return;
+	}
+	const double Wide = FMath::Tan(FMath::DegreesToRadians(Out.FOV * 0.5));
+	const double Edge = FMath::Atan(Wide / Out.AspectRatio * BetweenBars);
+	// Someone at the side of the picture doesn't jerk it when they come into it.
+	const double InIt = FMath::GetMappedRangeValueClamped(FVector2D(0.85, 1.25), FVector2D(1.0, 0.0), FMath::Abs(Seen.Y) / Seen.X / Wide);
+	const double Missing = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Seen.Z / Seen.X) - Edge), 0.0, MostTakenIn) * InIt * Share;
+	Out.Rotation.Pitch += Missing * TiltShare;
+	Out.FOV = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(Edge + FMath::DegreesToRadians(Missing * (1.0 - TiltShare))) * Out.AspectRatio / BetweenBars)) * 2.0;
 }
 
 bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
@@ -360,9 +391,12 @@ bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
 	}
 	case EMatchView::Knockout:
 		LookAlong(Last, FMath::Min(1.0, Time / 6.0), 1.05 - 0.15 * Arrives, 0.0, Out);
+		// As long as the loser is still far away the picture is its alone.
+		TakeIn(Winning.Get(), FMath::GetMappedRangeValueClamped(FVector2D(0.7, 1.0), FVector2D(0.0, 1.0), Out.FOV / Lens), Out);
 		return true;
 	case EMatchView::Result:
 		LookAlong(Last, 0.5 + 0.5 * FMath::Sin(Time * 0.14), 1.1 - 0.1 * Arrives, -10.0, Out);
+		TakeIn(Last.Who.Get(), 1.0, Out);
 		return true;
 	default:
 		return false;

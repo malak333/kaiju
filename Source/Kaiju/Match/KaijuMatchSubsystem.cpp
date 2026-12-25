@@ -209,6 +209,14 @@ void UKaijuMatchSubsystem::Carry(const FMatchNews& One)
 		Play(Data->KnockedOut);
 		break;
 	case EMatchEvent::Decided:
+		// Nobody stops pressing buttons at this very moment, and the winner doesn't leap away over the roofs or bite whoever lies there.
+		for (const FSide& Side : Sides)
+		{
+			if (AMonsterCharacter* Monster = Side.Monster.Get())
+			{
+				Monster->GetMonsterMovement()->Finish();
+			}
+		}
 		Show(EMatchView::Knockout);
 		break;
 	case EMatchEvent::ResultShown:

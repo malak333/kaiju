@@ -34,6 +34,8 @@ public:
 	bool FindWay(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out) const;
 	/** Whether a monster can go straight from here to there. Bare also counts rubble and weak buildings as in the way. */
 	bool IsClear(const FVector2D& From, const FVector2D& To, bool bBare) const;
+	/** Metres from here in this direction until a wall is in the way, and at most so many. Rubble is no wall. */
+	double RoomTowards(const FVector2D& From, const FVector2D& Way, double Most) const;
 	bool IsFree(const FVector2D& At) const;
 	FVector2D NearestFree(const FVector2D& At) const;
 

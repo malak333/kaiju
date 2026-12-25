@@ -414,6 +414,47 @@ bool FKaijuSidestepTest::RunTest(const FString&)
 	return true;
 }
 
+KAIJU_WORLD_TEST(FKaijuGetAwayTest, "Move.GetsAway")
+
+bool FKaijuGetAwayTest::RunTest(const FString&)
+{
+	for (const float Frame : { 1.f / 30.f, 1.f / 60.f, 1.f / 120.f })
+	{
+		// She has turned her back on him to run. He comes after her and punches as fast as he can, and she only thinks of hopping when the
+		// second fist has knocked her back.
+		FDuel Duel;
+		Duel.Arena.Frame = Frame;
+		if (!Duel.Start(*this, FVector::ZeroVector, FVector(44, 0, 0))) { return false; }
+		Duel.Face(Duel.Fenrir, FVector(1, 0, 0));
+		Duel.Fenrir->GetMonsterMovement()->SetSprint(true);
+		double Health = Duel.Fenrir->GetHealth(), Time = 0.0, Presses = 0.0;
+		int32 Fists = 0;
+		Duel.Arena.Run(12.0, [&]
+		{
+			Time += Frame;
+			if (Time > Presses)
+			{
+				Presses += 0.12;
+				Tap(Duel.Golem, EMonsterMove::Light);
+				if (Fists >= 2)
+				{
+					Tap(Duel.Fenrir, EMonsterMove::Guard);
+				}
+			}
+			Duel.Golem->AddMovementInput(FVector(1, 0, 0));
+			if (Fists >= 2)
+			{
+				Duel.Fenrir->AddMovementInput(FVector(1, 0, 0));
+			}
+			Fists += Duel.Fenrir->GetHealth() < Health ? 1 : 0;
+			Health = Duel.Fenrir->GetHealth();
+		});
+		TestTrue(FString::Printf(TEXT("%.0f fps: he hits her until she wants to get away"), 1.f / Frame), Fists >= 2);
+		TestTrue(FString::Printf(TEXT("%.0f fps: then she does, after %d fists, and is %.0f m off"), 1.f / Frame, Fists, Duel.Between()), Fists <= 4 && Duel.Between() > 100.0);
+	}
+	return true;
+}
+
 KAIJU_WORLD_TEST(FKaijuWallKickTest, "Move.WallKick")
 
 bool FKaijuWallKickTest::RunTest(const FString&)

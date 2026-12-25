@@ -63,6 +63,8 @@ public:
 	void ReleaseAll() { Fight.ReleaseAll(); }
 	/** Nothing moves it and nothing it is told counts, before a fight and after it. It drops whatever it was doing. */
 	void SetHalted(bool bInHalted);
+	/** From now on nothing it is told counts either, but it ends what it has begun. */
+	void Finish();
 	bool IsHalted() const { return bHalted; }
 
 	/** Whom it has in its grip, and in whose grip it is */

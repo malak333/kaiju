@@ -60,13 +60,15 @@ private:
 		double Yaw = 0.0;
 		double Swing = 0.0;
 		double Distance = 100.0;
+		/** How much wider the lens has to be because there is no room to stand further back */
+		double Wider = 1.0;
 		double Height = 10.0;
 		double AimHeight = 25.0;
 		/** From the feet to the middle of the body, where it is heading */
 		double AimAhead = 0.0;
 	};
 
-	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, const FVector& Feet, double Far, const FSide& Side, double Up = 0.16, const AMonsterCharacter* Other = nullptr) const;
+	FArc FindArc(const UWorld& World, const AMonsterCharacter* Who, const FVector& Feet, double Far, const FSide& Side, double Up = 0.16, const AMonsterCharacter* Other = nullptr, bool bLies = false) const;
 	FArc FindFall(const UWorld& World, const AMonsterCharacter* Loser, const FVector& Rest, double Yaw, const AMonsterCharacter* Winner) const;
 	void FindFlight(const UWorld& World, const AMonsterCharacter* const (&Monsters)[2]);
 	/** Where the camera stands, seen from the feet it goes round. Share runs from 0 to 1 along the arc. */
@@ -74,12 +76,15 @@ private:
 	/** Aside turns the view, so that the monster stands beside the middle. */
 	void LookAlong(const FArc& Arc, double Share, double Closer, double Aside, FMinimalViewInfo& Out) const;
 	void LookFromAbove(double Turn, FMinimalViewInfo& Out) const;
+	/** Tilts and widens the view as far as it takes to have the head of someone who stands in the picture in it too. */
+	static void TakeIn(const AMonsterCharacter* Who, double Share, FMinimalViewInfo& Out);
 
 	EMatchView View = EMatchView::Own;
 	double Time = 0.0;
 	FArc Arcs[2];
 	FArc Last;
-	TWeakObjectPtr<const AMonsterCharacter> LastsRival;
+	/** Whoever is still standing when the other one goes down */
+	TWeakObjectPtr<const AMonsterCharacter> Winning;
 
 	static constexpr int32 FlightPoints = 48;
 	FVector2D Center = FVector2D::ZeroVector;

@@ -6,6 +6,7 @@
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Effects/KaijuEffectsData.h"
+#include "Effects/KaijuSpray.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -29,6 +30,8 @@ namespace
 	constexpr double PieceLife = 4.0;
 	constexpr double PieceGravity = 24.5;
 	constexpr double SlideStep = 5.0;
+	/** Seconds between two splashes that are heard */
+	constexpr double SplashEvery = 0.12;
 }
 
 FDustBurst FDustBurst::Make(int32 Puffs, float Size, float Growth, float Radius, float Speed, float Rise, float Life, float Thickness, int32 Pieces, float PieceSize, float PieceSpeed)
@@ -148,15 +151,7 @@ void UKaijuEffects::ReactToBody(const AMonsterCharacter& Monster, const FBodyEve
 	for (const FVector& Step : Events.Steps)
 	{
 		const double Strength = FMath::Lerp(0.45, 1.0, Fast);
-		const UCityData* Harbour = GetWorld()->GetSubsystem<UKaijuCitySubsystem>() ? &GetWorld()->GetSubsystem<UKaijuCitySubsystem>()->GetData() : nullptr;
-		if (Harbour && Step.Z < Harbour->WaterLevel)
-		{
-			Burst(Harbour->Splash, FVector(Step.X, Step.Y, Harbour->WaterLevel), Strength, Velocity * 0.2);
-		}
-		else
-		{
-			Burst(Body.StepDust, Step, Strength, Velocity * 0.15);
-		}
+		Burst(Body.StepDust, Step, Strength, Velocity * 0.15);
 		OnStep.Broadcast(Monster, Step, Strength);
 		Play(Body.StepSounds, Step, FMath::Lerp(0.6, 1.0, Fast) * Body.StepVolume);
 		OnShake.Broadcast(Step * Kaiju::Metre, Body.StepShake * Strength, 160.0);
@@ -233,8 +228,51 @@ void UKaijuEffects::ReactToWave(const FVector& Origin, double Radius)
 	OnShake.Broadcast(Origin, 0.6 * Size, Radius * 2.0);
 }
 
+void UKaijuEffects::Splash(const FVector& At, double Large, double Strength, const FVector& Drift)
+{
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	UKaijuSpray* Spray = GetWorld()->GetSubsystem<UKaijuSpray>();
+	if (!City || !Spray)
+	{
+		return;
+	}
+	const UCityData& Harbour = City->GetData();
+	const FWaterBurst& Water = Harbour.Splash;
+	const FVector Surface(At.X, At.Y, Harbour.WaterLevel);
+	Spray->Rise(Water, Surface, Large, Strength, FVector(Drift.X, Drift.Y, 0.0));
+	for (int32 I = FMath::CeilToInt(Water.Drops * Large * Strength); I > 0; --I)
+	{
+		const double Angle = Random.FRand() * UE_DOUBLE_TWO_PI;
+		const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
+		// As fast as it takes to get as high as the plumes, or a little higher.
+		const double Up = FMath::Sqrt(2.0 * PieceGravity * Water.Height * Large) * Random.FRandRange(0.5f, 1.15f) * FMath::Lerp(0.7, 1.0, Strength);
+		FPiece& Piece = Pieces.AddDefaulted_GetRef();
+		Piece.Size = Water.DropSize * FMath::Lerp(0.3f, 1.2f, FMath::Cube(Random.FRand()));
+		Piece.At = Surface + Out * Water.Radius * Large * Random.FRand();
+		Piece.Speed = Out * Up * Random.FRandRange(0.1f, 0.5f) + FVector(0, 0, Up) + FVector(Drift.X, Drift.Y, 0.0);
+		Piece.Axis = Random.VRand();
+		Piece.Spin = 0.f;
+		Piece.Turned = 0.f;
+		Piece.Age = 0.f;
+		Piece.Ground = Harbour.WaterLevel;
+		Piece.bWater = true;
+	}
+	if (GetWorld()->GetTimeSeconds() > LastSplash + SplashEvery)
+	{
+		LastSplash = GetWorld()->GetTimeSeconds();
+		Play(Harbour.SplashSounds.Sounds, Surface, FMath::Clamp(Large * Strength, 0.3, 1.5));
+	}
+}
+
 void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift)
 {
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	if (City && At.Z < City->GetData().WaterLevel - 0.5)
+	{
+		// Twelve puffs of five metres are a foot.
+		Splash(At, FMath::Clamp(FMath::Sqrt(Dust.Puffs * Dust.Size / 60.0), 0.5, 2.0), Strength, Drift * 0.6);
+		return;
+	}
 	const int32 Count = FMath::CeilToInt(Dust.Puffs * Strength);
 	for (int32 I = 0; I < Count; ++I)
 	{
@@ -273,6 +311,7 @@ void UKaijuEffects::Burst(const FDustBurst& Dust, const FVector& At, double Stre
 		Piece.Turned = 0.f;
 		Piece.Age = 0.f;
 		Piece.Ground = Street;
+		Piece.bWater = false;
 	}
 	// The oldest go first.
 	Puffs.RemoveAt(0, FMath::Max(0, Puffs.Num() - MostPuffs));
@@ -327,6 +366,11 @@ void UKaijuEffects::Tick(float DeltaTime)
 		const double Low = Piece.Ground + Piece.Size * 0.3;
 		if (Piece.At.Z < Low && Piece.Speed.Z < 0.0)
 		{
+			if (Piece.bWater)
+			{
+				Piece.Age = PieceLife;
+				continue;
+			}
 			Piece.At.Z = Low;
 			Piece.Speed = Piece.Speed.Z < -4.0 ? FVector(Piece.Speed.X * 0.5, Piece.Speed.Y * 0.5, -Piece.Speed.Z * 0.3) : FVector::ZeroVector;
 			Piece.Spin *= Piece.Speed.IsZero() ? 0.f : 0.5f;
@@ -368,7 +412,7 @@ void UKaijuEffects::Draw()
 		PuffLayer->SetCastShadow(false);
 		// The material turns each square to the camera, which can take it outside its own bounds.
 		PuffLayer->SetBoundsScale(2.f);
-		PieceLayer = MakeLayer(*Actor, Data->GritMesh, Data->GritMaterial, 0);
+		PieceLayer = MakeLayer(*Actor, Data->GritMesh, Data->GritMaterial, 1);
 	}
 
 	// Instances are kept and shrunk to nothing when not needed: adding and removing them makes the engine set the layer up again.
@@ -418,4 +462,9 @@ void UKaijuEffects::Draw()
 		Places.Emplace(FQuat(Piece.Axis, Piece.Turned), Piece.At * Kaiju::Metre, FVector(Piece.Size * FMath::Max(Left, 0.01)));
 	}
 	Fit(*PieceLayer, ShownPieces, Places);
+	for (int32 I = 0; I < Pieces.Num(); ++I)
+	{
+		const float Water = Pieces[I].bWater ? 1.f : 0.f;
+		PieceLayer->SetCustomData(I, MakeArrayView(&Water, 1), false);
+	}
 }

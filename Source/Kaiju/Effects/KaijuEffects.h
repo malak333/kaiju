@@ -36,6 +36,8 @@ public:
 
 	/** Places in metres. Drift is added to every puff. */
 	void Burst(const FDustBurst& Dust, const FVector& At, double Strength, const FVector& Drift = FVector::ZeroVector);
+	/** The same on the water of the harbour. A burst that starts under water turns into one of these by itself. Large is 1 for a foot. */
+	void Splash(const FVector& At, double Large, double Strength, const FVector& Drift = FVector::ZeroVector);
 	void Play(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume, double From = 0.0);
 	/** The same for a sound that has to be moved or cut off later */
 	UAudioComponent* Start(const TArray<TObjectPtr<USoundBase>>& Sounds, const FVector& At, double Volume);
@@ -79,6 +81,7 @@ private:
 		float Turned;
 		float Age;
 		float Ground;
+		bool bWater;
 	};
 
 	void ReactToHit(const FKaijuHitEvent& Event);
@@ -104,6 +107,7 @@ private:
 	TArray<FPiece> Pieces;
 	int32 ShownPuffs = 0;
 	int32 ShownPieces = 0;
+	double LastSplash = -1.0;
 	/** Where each sliding monster last left dust, in metres */
 	TMap<TWeakObjectPtr<const AMonsterCharacter>, FVector> Slides;
 	TMap<const void*, int32> LastPlayed;

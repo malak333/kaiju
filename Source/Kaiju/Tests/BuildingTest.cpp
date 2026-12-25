@@ -5,6 +5,8 @@
 #include "City/CityData.h"
 #include "City/MooredShip.h"
 #include "City/RubblePile.h"
+#include "Effects/KaijuEffects.h"
+#include "Effects/KaijuSpray.h"
 #include "Rules/HitRules.h"
 
 using namespace KaijuTest;
@@ -312,6 +314,25 @@ bool FKaijuShipTest::RunTest(const FString&)
 	Most = 0.0;
 	Arena.Run(3.0, [&] { Most = FMath::Max(Most, Ship->GetHeel()); });
 	TestTrue(TEXT("Being thrown into it hurts, and it feels that too"), Golem->GetHealth() < Before && Most > 0.7);
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuWaterTest, "Water")
+
+bool FKaijuWaterTest::RunTest(const FString&)
+{
+	FArena Arena;
+	if (!Arena.Start(*this)) { return false; }
+	UKaijuEffects& Effects = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuEffects>();
+	const UKaijuSpray& Spray = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuSpray>();
+	const FDustBurst Dust = FDustBurst::Make(10, 5.f, 3.f, 4.f, 10.f, 3.f, 2.f, 0.5f, 5, 0.5f, 10.f);
+	const double Water = City(Arena).GetData().WaterLevel;
+	Effects.Burst(Dust, FVector(0, 0, Water + 2.0), 1.0);
+	TestTrue(TEXT("The street raises dust"), Effects.CountPuffs() == 10 && Spray.Count() == 0);
+	Effects.Burst(Dust, FVector(0, 0, Water - 2.0), 1.0);
+	TestTrue(TEXT("The bed of the harbour throws up water instead"), Effects.CountPuffs() == 10 && Spray.Count() > 5);
+	Arena.Run(12.0);
+	TestEqual(TEXT("Which falls back, and its foam goes"), Spray.Count(), 0);
 	return true;
 }
 

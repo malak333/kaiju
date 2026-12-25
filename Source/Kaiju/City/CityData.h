@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Effects/DustBurst.h"
+#include "Effects/KaijuSpray.h"
 #include "Engine/DataAsset.h"
 #include "Rules/BuildingRules.h"
 #include "CityData.generated.h"
@@ -93,13 +94,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dust")
 	FDustBurst Steam;
 
-	/** A foot in the harbour */
-	UPROPERTY(EditAnywhere, Category = "Dust")
-	FDustBurst Splash;
-
 	/** Metres. Ground deeper than this is under water. */
 	UPROPERTY(EditAnywhere, Category = "Water")
 	float WaterLevel = -2.f;
+
+	/** A foot in the harbour. Whatever else would raise dust there makes a larger or a smaller one. */
+	UPROPERTY(EditAnywhere, Category = "Water", meta = (ShowOnlyInnerProperties))
+	FWaterBurst Splash;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
 	FSoundSet CarSounds;
@@ -130,6 +131,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
 	FSoundSet RebuildSounds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	FSoundSet SplashSounds;
 
 	const FBuildingToughness& Toughness(EBuildingClass Class) const
 	{

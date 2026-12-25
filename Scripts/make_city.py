@@ -438,7 +438,7 @@ def data():
     city.set_editor_property("rubble_meshes", [m for m in (assets.load_asset(f"/Game/City/Props/SM_Rubble_{i}") for i in range(1, 6) if assets.does_asset_exist(f"/Game/City/Props/SM_Rubble_{i}")) if m])
     city.set_editor_property("shadow_material", assets.load_asset("/Game/City/Materials/M_FallShadow"))
     for key, pattern in dict(light_wall="Wall_Light_\\d", heavy_wall="Wall_Heavy_\\d", glass="Glass_\\d", groan="Groan_\\d", fall="Fall_\\d",
-                             small_collapse="Collapse_Small_\\d", medium_collapse="Collapse_Medium_\\d", large_collapse="Collapse_Large_\\d", rebuild="Rebuild", car="Car_\\d").items():
+                             small_collapse="Collapse_Small_\\d", medium_collapse="Collapse_Medium_\\d", large_collapse="Collapse_Large_\\d", rebuild="Rebuild", car="Car_\\d", splash="Splash_\\d").items():
         city.set_editor_property(key + "_sounds", sound_set(pattern))
     save(city)
 

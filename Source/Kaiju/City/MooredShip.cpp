@@ -149,13 +149,12 @@ void AMooredShip::Rock(const FVector2D& From, const FVector2D& Way, double Push)
 	// The side that goes down throws the water up, all along the hull.
 	const FVector2D Along(GetActorForwardVector());
 	const double Hard = FMath::Clamp(FMath::Abs(Side) / 30.0, 0.0, 1.0);
-	const double Level = City->GetData().WaterLevel;
 	for (int32 I = -2; I <= 2 && Hard > 0.1; ++I)
 	{
 		const FVector2D Beside = Nearest(From) + Along * I * 14.0;
 		const FVector2D Out = Abeam * FMath::Sign(Side);
 		const FVector2D Edge = Nearest(Beside + Out * 60.0);
-		Effects->Burst(City->GetData().Splash, FVector(Edge, Level), Hard * (1.0 - FMath::Abs(I) * 0.2), FVector(Out * 5.0, 3.0));
+		Effects->Splash(FVector(Edge + Out * 2.0, 0.0), 0.7, Hard * (1.0 - FMath::Abs(I) * 0.2), FVector(Out * 3.0, 0.0));
 	}
 }
 

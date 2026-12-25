@@ -13,6 +13,7 @@ New here:
     snaps     rebar and bolts that tear: a hard crack and a short, impure ring
     slab      one storey landing on the next
     shards    glass: thousands of small bright splinters, first the panes, then the rain on the street
+    bubbles   water: every bubble that closes rings once, the smaller the higher and the shorter, and its pitch rises
     voice     a throat: one pulse of air per cycle, every cycle a little too early, too late, too weak or too strong
     ring_...  everything for the loops works on a circle, so that the end runs into the beginning by construction
 """
@@ -174,6 +175,18 @@ def glass(rng, n, panes, rain, rain_at, rain_long, bright=1.0):
         m.add(shards(rng, n, times, force * np.exp(0.8 * np.minimum(rng.standard_normal(len(times)), 2)), 1100 * 6.5 ** rng.uniform(0, 1, len(times)) ** 0.9), -0.5)
         m.add(crunch(rng, n, 0.8 * rate, 500, 4000, weight=0.5, ring=1.4), -10)
     return filt(m.x, ("low", 9500 * bright, 0.6), ("shelf", 4500, 0.7, -3))
+
+
+def bubbles(rng, n, times, amps, freqs, rise=0.12):
+    """Air caught under water. Radius, pitch and damping belong together: 1 mm rings at 3 kHz for 3 ms, 3 cm at 100 Hz for 0.2 s."""
+    out = np.zeros(n + SR)
+    for at, a, f in zip(times, amps, freqs):
+        k, r = int(at * SR), 3.0 / f
+        damp = 0.13 / r + 0.0072 * r ** -1.5
+        s = seconds(min(int(6 / damp * SR) + 1, SR))
+        if 0 <= k < n:
+            out[k:k + len(s)] += a * np.sin(2 * np.pi * f * (s + rise * damp * s * s / 2)) * np.exp(-damp * s) * np.minimum(s * f, 1)
+    return out[:n]
 
 
 def voice(rng, n, pitch, jitter, shimmer, split):
@@ -399,6 +412,28 @@ def debris(rng, n, v):
     m.add(painted_noise(rng, n, lambda s, f: band(f, 500, 2600, 1.4)) * hit_env(t, 0.1, 0.4), -29)
     m.add(rumble(rng, n, 30, 90, 0.35, 0.01), -14)
     return street(rng, m.x, 0.25, tail=0.45)
+
+
+def splash(rng, n, v):
+    """A leg like a tower goes into the harbour: the surface claps, a crown of water climbs, and then all of it comes down again."""
+    p = [dict(f0=62, crown=0.34, back=0.62, long=0.42, low=0), dict(f0=54, crown=0.42, back=0.78, long=0.5, low=2), dict(f0=72, crown=0.28, back=0.5, long=0.36, low=-3)][v]
+    t, m = seconds(n), Mix(n)
+    # the clap and the hollow behind it
+    m.add(thump(rng, n, p["f0"], 30, 0.06, 0.16, attack=0.006, drive=1.05, start=0.004), p["low"])
+    m.add(painted_noise(rng, n, lambda s, f: band(f, 160, 2600 * np.exp(-s / 0.25) + 500, 1.2)) * hit_env(t, 0.005, 0.1), 2)
+    m.add(painted_noise(rng, n, lambda s, f: band(f, 70, 420, 1.3)) * hit_env(t, 0.03, 0.26), 1)
+    # the crown: spray, brighter on its way up
+    climbs = hit_env(t, p["crown"] * 0.6, p["crown"], 0.02)
+    m.add(painted_noise(rng, n, lambda s, f: band(f, 500 + 900 * min(s / p["crown"], 1), 5200, 1.3)) * climbs * wander(rng, n, 24, 0.35), -7)
+    # what comes down: sheets of water, and drops by the thousand
+    falls = hit_env(t, 0.16, p["long"], p["back"] - 0.16)
+    m.add(painted_noise(rng, n, lambda s, f: band(f, 260, 3000 * np.exp(-max(s - p["back"], 0) / 1.2), 1.2)) * falls * wander(rng, n, 17, 0.6), 0)
+    drops = np.sort(p["back"] - 0.12 + rng.gamma(1.6, p["long"] * 0.5, 1500))
+    m.add(bubbles(rng, n, drops, np.exp(0.7 * rng.standard_normal(1500)), 700 * 5 ** rng.uniform(0, 1, 1500)), -9)
+    big = np.sort(np.append(rng.uniform(0.05, 0.4, 14), p["back"] + rng.exponential(p["long"] * 0.8, 40)))
+    m.add(bubbles(rng, n, big, np.exp(0.5 * rng.standard_normal(54)), 110 * 5 ** rng.uniform(0, 1, 54)), -5)
+    m.add(rumble(rng, n, 30, 90, 0.4, 0.02), -9)
+    return street(rng, m.x, 0.2, tail=0.5)
 
 
 def car(rng, n, v):
@@ -859,6 +894,7 @@ SOUNDS = {
     "Glass": (windows, (2.0, 2.5, 1.6), -26, 0.6, 11, 0.0005),
     "Debris": (debris, (2.0, 2.0, 2.0), -26, 0.7, 10, 0.0005),
     "Car": (car, (0.8, 1.0, 0.65), -25, 0.25, 10, 0.0005),
+    "Splash": (splash, (2.2, 2.6, 1.9), -25, 0.6, 10, 0.002),
     "Rebuild": (rebuild, (1.6,), -25, 0.25, 10, 0.02),
     "Golem_Roar": (golem_roar, (2.5, 2.5), -22.5, 0.5, 9, 0.02),
     "Fenrir_Roar": (fenrir_roar, (2.2, 2.2), -22.5, 0.4, 9, 0.01),
@@ -870,7 +906,7 @@ SOUNDS = {
 LOOPS = {"City_Loop": (city_loop, 40, -36), "Storm_Loop": (storm_loop, 30, -30), "Music_Loop": (music_loop, 96, -25)}
 
 LENGTHS = {"Groan": (1.6, 2.2), "Fall": (3.5, 4.5), "Collapse_Small": (4, 4), "Collapse_Medium": (6, 6), "Collapse_Large": (8, 9), "Wall_Light": (1.2, 1.2),
-           "Wall_Heavy": (2.5, 2.5), "Glass": (1.5, 2.5), "Debris": (2, 2), "Car": (0.6, 1), "Rebuild": (1.6, 1.6), "Golem_Roar": (2.5, 2.5), "Fenrir_Roar": (2.2, 2.2),
+           "Wall_Heavy": (2.5, 2.5), "Glass": (1.5, 2.5), "Debris": (2, 2), "Car": (0.6, 1), "Splash": (1.8, 2.7), "Rebuild": (1.6, 1.6), "Golem_Roar": (2.5, 2.5), "Fenrir_Roar": (2.2, 2.2),
            "Bell": (3, 3), "Tick": (0.1, 0.1), "Confirm": (0.4, 0.4), "City_Loop": (40, 40), "Storm_Loop": (30, 30), "Music_Loop": (80, 100)}
 BLOWS = ("Collapse", "Wall", "Glass", "Car")          # must begin with their loudest moment
 FREE = ("Bell", "Tick", "Confirm")                              # a bell is a tone, and the menu does not have to work outdoors
@@ -1022,7 +1058,7 @@ def check(families):
                     if family not in FREE:
                         rules += [(leap < 17, f"a lone burst of {leap:.0f} dB at {at:.2f} s"), (line < 17, f"a tone stands out by {line:.0f} dB"), (again < 0.6, "it repeats itself"),
                                   (share[2] > 4, "too little for small speakers"), (small > lufs - 14, "too quiet on small speakers"), (delay < (100 if family == "Fall" else 40), f"starts after {delay:.0f} ms")]
-                        if not family.endswith("Roar"):
+                        if not family.endswith("Roar") and family != "Splash":
                             rules.append((grain(x, 0, length * 0.7) > 3.3, "it hisses like surf"))
                     if family == "Fall":
                         s = steps(x)

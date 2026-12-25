@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "GenericPlatform/IInputInterface.h"
 #include "Rules/FightRules.h"
 #include "KaijuPlayerController.generated.h"
 
@@ -57,6 +58,9 @@ public:
 	/** The computer takes over the monster nobody plays: Easy, Normal or Hard. */
 	UFUNCTION(Exec)
 	void KaijuBot(const FString& Level);
+	/** Moves the mouse to a place in the menu, in shares of the screen, and clicks there. */
+	UFUNCTION(Exec)
+	void KaijuClick(float X, float Y);
 	/** Presses a key and lets it go again. */
 	UFUNCTION(Exec)
 	void KaijuTap(FName Key);
@@ -139,6 +143,7 @@ private:
 	void OnPress(EMonsterMove Move);
 	void OnRelease(EMonsterMove Move);
 	void OnLockOn();
+	virtual void UpdateForceFeedback(IInputInterface* Interface, const int32 ControllerId) override;
 	void OnPause();
 	/** Starts the level again. Only without a match, as is the next one. */
 	void OnReset();
@@ -177,6 +182,8 @@ private:
 	/** One bit for each move whose button is down */
 	uint8 Held = 0;
 	double Untouched = 100.0;
+	/** What the controller's motors were told last */
+	FForceFeedbackValues Told;
 	/** What the player chose with the button. Until then it is on for controllers and off for the mouse. */
 	TOptional<bool> bWantsLock;
 };

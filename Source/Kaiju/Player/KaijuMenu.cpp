@@ -481,7 +481,12 @@ void FKaijuMenu::Press(const FKey& Key, FInputDeviceId Pressing, bool bRepeat)
 			Selected = I;
 			if (Item.Slide >= 0.f)
 			{
-				Slide(Item.What, (Mouse.X / Scale - Item.Area.Max.X + SlideWidth + 70.f) / SlideWidth);
+				// A click on the name only selects it.
+				const float At = (Mouse.X / Scale - Item.Area.Max.X + SlideWidth + 70.f) / SlideWidth;
+				if (At > -0.08f)
+				{
+					Slide(Item.What, At);
+				}
 				return;
 			}
 			for (int32 J = 0; J < Item.OptionAreas.Num(); ++J)

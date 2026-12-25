@@ -16,7 +16,7 @@ namespace
 {
 	/** Metres and seconds. Going slower than this for so long is being stuck. */
 	constexpr double StuckWithin = 6.0;
-	constexpr double StuckAfter = 1.1;
+	constexpr double StuckAfter = 0.9;
 	constexpr double FreeingTime = 0.9;
 	constexpr double HittingTime = 0.6;
 	/** How far it looks for room, and in how many directions */
@@ -343,13 +343,16 @@ FVector2D AKaijuBotController::FindRoom(const AMonsterCharacter& Mine, const FVe
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(BotRoom), false, &Mine);
 	FVector2D Best = -Ahead;
 	double BestValue = -1e9;
+	const FVector2D Facing(Mine.GetActorForwardVector());
+	// Whoever turns slowly loses the time he needs to turn round.
+	const double TurnCost = 900.0 / FMath::Max(30.f, Mine.GetMonsterMovement()->GetMoveStats().TurnRateStanding);
 	for (int32 I = 0; I < RoomWays; ++I)
 	{
 		const FVector2D One = Way2D(I * 360.0 / RoomWays);
 		FHitResult Hit;
 		const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, From, From + FVector(One * RoomWithin * Kaiju::Metre, 0.0), FQuat::Identity, Types, Shape, Params);
 		// The way it tried last time didn't help.
-		const double Value = (bHit ? Hit.Time : 1.0) * RoomWithin + (One | Ahead) * 8.0 - FMath::Max(0.0, One | LastRoom) * 25.0;
+		const double Value = (bHit ? Hit.Time : 1.0) * RoomWithin + (One | Ahead) * 8.0 + (One | Facing) * TurnCost - FMath::Max(0.0, One | LastRoom) * 25.0;
 		if (Value > BestValue)
 		{
 			BestValue = Value;

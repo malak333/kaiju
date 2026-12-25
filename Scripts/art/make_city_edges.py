@@ -5,7 +5,7 @@ Run:  blender -b --factory-startup -P make_city_edges.py [-- --only Anchorage,Pi
 
 Writes Art/Generated/City/SM_<Name>.fbx, imports every file again into an empty scene, measures it and prints a table.
 Everything is modelled in metres; the kits turn it into centimetres. Fronts face +X where a maker says nothing else, and origins are
-where make_map.py wants them. Run the other make_city scripts first: the wreckage is made of their buildings and cars.
+where make_map.py wants them. Run the other make_city scripts first: the wreckage is made of their buildings, cars and broken pieces.
 """
 import math
 import os
@@ -20,10 +20,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import city_towers_kit as K  # noqa: E402
-from city_props_kit import Model, Shell, ball, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, text, tube, unit  # noqa: E402
-from city_edges_kit import (Arch, Mound, Piece, Side, bars, block, broken_slab, carved, crushed, dressed, finished, fragments, gathered, girder, joined, lay,  # noqa: E402
-                            moulding, onto, outward, painted, piece_of, quoin, ragged_ball, ragged_box, rugged,
-                            sides, solid, stone, together, turned)
+from city_props_kit import Model, Shell, Surface, ball, beam, box, catmull, cyl, lathe, loft, noise3, prism, rod, rot, slab, sweep, text, tube, unit  # noqa: E402
+from city_edges_kit import (Arch, Mound, Side, bar, bars, block, board, brick, broken_slab, carved, crushed, dressed, finished, gathered,  # noqa: E402
+                            girder, joined, lay, lump, moulding, onto, outward, painted, pebble, piece_of, plate, quoin, ragged_ball, ragged_box, rock, rugged,
+                            scored, seen_from_above, shard, sheet, sides, solid, stone, strewn, together, turned)
 
 T0 = time.time()
 OUT = os.path.normpath(os.path.join(HERE, "..", "..", "Art", "Generated", "City"))
@@ -163,7 +163,7 @@ def window(m, side, a, d, number, across=3, down=0.9):
         m.add(side.put(box((2 * w, 0.08, 0.07), (a.u, -d - 0.02, z))), IRON)
 
 
-def lump(size, rng, rough=0.28):
+def boulder(size, rng, rough=0.28):
     """A broken stone: a box whose corners have been knocked about."""
     s = box(size)
     return Shell(s.v + rng.uniform(-rough, rough, s.v.shape) * np.asarray(size) * 0.5, s.f)
@@ -208,7 +208,7 @@ def waterside(m, base):
         x, y = rng.uniform(-34.4, -30.2), rng.uniform(1.5, 12.8)
         c = rng.uniform(0.18, 0.55) if i > 5 else rng.uniform(0.7, 1.05)
         z = 1.2 if x > -34 else 1.2 + (x + 34) * 1.06
-        m.add(lump(c * np.array([1.5, 1.1, 0.8]), rng).put(rot(*rng.uniform(-20, 20, 2), rng.uniform(0, 180)), (x, y, z + 0.28 * c)), STONE if i % 4 else DARK)
+        m.add(boulder(c * np.array([1.5, 1.1, 0.8]), rng).put(rot(*rng.uniform(-20, 20, 2), rng.uniform(0, 180)), (x, y, z + 0.28 * c)), STONE if i % 4 else DARK)
 
 
 def torn_road(m, level, x0):
@@ -350,7 +350,7 @@ def Anchorage():
             for j in range(10):
                 z = low + j * high
                 c = quoin(s, q, turn(j, 1 - i % 2), turn(j, (i + 1) % 2), z + 0.02, z + high - 0.02, 0.14, 0.5, 0.09)
-                m.add(painted(c, high, low), WET if z + high < 0.2 else STONE, drift=False)
+                m.add(c, WET if z + high < 0.2 else STONE, drift=False)
     crown = [(-0.5, 10.4), (0.16, 10.45), (0.22, 10.6), (0.42, 10.75), (0.5, 11.0), (0.42, 11.25), (0.26, 11.36), (0.26, TOP + 0.05), (-0.5, TOP + 0.1)]
     m.add(joined(moulding(foot, crown, 2.6, without=(6,))), STONE, drift=False)
     m.add(carved(prism(K.offset(foot, -0.3), 0.3, at=TOP - 0.22), slab(X0 - 0.2, 40, 0.2 - Y, Y - 0.2, 5, 20)), "Sidewalk", drift=False)
@@ -386,7 +386,7 @@ def Anchorage():
         for u in pil:                                            # banded: every second course stands out a little
             for j, z in enumerate(np.arange(1.2 if i == west else BASE, HEAD - 1.05, 1.0)):
                 w = 1.25 if j % 2 else 1.18
-                m.add(s.put(painted(stone([(u - w, z + 0.015), (u + w, z + 0.015), (u + w, z + 0.985), (u - w, z + 0.985)], -0.4, 0.62 if j % 2 else 0.55, 0.06))),
+                m.add(s.put(stone([(u - w, z + 0.015), (u + w, z + 0.015), (u + w, z + 0.985), (u - w, z + 0.985)], -0.4, 0.62 if j % 2 else 0.55, 0.06)),
                       PALE if rng.random() < 0.03 else DIM if rng.random() < 0.12 else STONE, drift=False)
             for z0, z1, w, d in ((HEAD - 1.0, HEAD - 0.72, 1.42, 0.78), (HEAD - 0.74, HEAD - 0.3, 1.30, 0.66), (HEAD - 0.32, HEAD + 0.02, 1.62, 0.95)):
                 m.add(s.put(stone([(u - w, z0), (u + w, z0), (u + w, z1), (u - w, z1)], -0.4, d, 0.07)), STONE, drift=False)
@@ -398,7 +398,7 @@ def Anchorage():
             z = BASE + j
             la = min(turn(j + 13, 1 - i % 2), a.long)
             lb = min(turn(j + 13, (i + 1) % 2), c.long)
-            m.add(painted(quoin(a, c, la, lb, z + 0.012, z + 0.988, 0.07)), DIM if rng.random() < 0.15 else STONE, drift=False)
+            m.add(quoin(a, c, la, lb, z + 0.012, z + 0.988, 0.07), DIM if rng.random() < 0.15 else STONE, drift=False)
 
     # ---- arches: ring stones, sills, and the brick that closes them, with windows
     number = 0
@@ -507,7 +507,7 @@ def Anchorage():
     m.add(joined([q for q in moulding(plan, corona, 2.2, without=(3,)) if not gone(q.v.mean(0))]), STONE, drift=False)
     for i in range(26):
         c = (X0 + rng.uniform(-0.5, 0.35), rng.uniform(0.6, 8.8), rng.uniform(32.7, 34.3))
-        m.add(lump(rng.uniform(0.25, 0.6) * np.array([1.0, 1.5, 0.8]), rng).put(rot(*rng.uniform(-25, 25, 3)), c), STONE if i % 3 else DARK)
+        m.add(boulder(rng.uniform(0.25, 0.6) * np.array([1.0, 1.5, 0.8]), rng).put(rot(*rng.uniform(-25, 25, 3)), c), STONE if i % 3 else DARK)
     curl = [(0.3, 31.12), (0.0, 31.12), (-0.28, 31.2), (-0.46, 31.5), (-0.62, 31.95), (-0.95, 32.12), (-1.28, 32.2), (-1.3, 32.6), (0.3, 32.6)]
     for i, s in enumerate(wall):
         if s.long < 1 or i == 3:
@@ -579,7 +579,7 @@ def Anchorage():
                 m.add(t.put(box((2 * w, 0.62, 0.06)).put(rot(38), (3.9, 0.95, z))), GREEN)
             for j in range(9):
                 z = 35.4 + 0.8 * j
-                m.add(painted(quoin(t, ss[(k + 1) % 4], far(j, 1 - k % 2), far(j, (k + 1) % 2), z + 0.012, z + 0.788, 0.08), 0.8, 35.4), STONE, drift=False)
+                m.add(quoin(t, ss[(k + 1) % 4], far(j, 1 - k % 2), far(j, (k + 1) % 2), z + 0.012, z + 0.788, 0.08), STONE, drift=False)
         m.add(joined(moulding(body, [(-0.5, 42.6), (0.22, 42.6), (0.22, 43.0), (0.5, 43.2), (0.95, 43.35), (0.95, 43.85), (1.15, 44.0), (1.2, 44.25), (-0.5, 44.5)], 2.0)), STONE, drift=False)
         for t in ss:
             for u in np.arange(0.65, 7.8, 1.3):
@@ -604,6 +604,7 @@ def Anchorage():
 CAR = {"PaintedMetal__1B1C1E": IRON, "Steel__E9D27A": "Steel", "Light__FFE6BC": "Steel", "Light__FF9A2E": "Steel", "Light__C81E12": "PaintedMetal__7E2F26", "Light__FFF0C8": "Steel"}
 AMBER = "Light__FF7A2A"
 DARKGLASS = "Steel__15181C"                                     # no light burns in a fallen house
+QUAY = 25.0                                                     # along the shore the quay ends this far from the origin of a wreck
 
 
 def source(name):
@@ -611,8 +612,9 @@ def source(name):
     return finished(os.path.join(OUT, "SM_%s.fbx" % name))
 
 
-def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6):
-    """Rubble from house to house. crest: (y, height) along it, from end to end; line: (y, x) where the crest runs. deep: how far down it reaches."""
+def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6, river=0):
+    """Rubble from house to house. crest: (y, height) along it, from end to end; line: (y, x) where the crest runs. deep: how far down it reaches.
+    river: at this end there is no house, and it has slid down over the quay into the water."""
     (cy, cz), (ly, lx) = np.array(crest, float).T, np.array(line, float).T
 
     def height(X, Y):
@@ -622,26 +624,69 @@ def mound(seed, crest, line, front=11.5, back=-13.0, deep=0.6):
         toe = np.where(X > ridge, front + 2.4 * n(0.16, 1), back + 1.6 * n(0.16, 2))
         f = 1 - np.clip((X - ridge) / (toe - ridge), 0, 1.3) ** 1.2
         z = np.where(f > 0, top * (1 + 0.20 * n(0.2, 3)), 12.0) * f + np.clip(3 * f, 0, 1) * (0.9 * n(0.3, 4) + 0.55 * n(0.75, 5) + 0.3 * n(1.7, 6))
-        end = np.clip(np.minimum(Y - cy[0], cy[-1] - Y) / 2.6, 0, 1)
-        return z * end * (2 - end) - (deep - 0.1) * (1 - end)
+        for way, far in ((-1, Y - cy[0]), (1, cy[-1] - Y)):
+            end = np.clip(far / (9.0 if way == river else 2.6), 0, 1)
+            z = z * (end if way == river else end * (2 - end)) - (deep - 0.1) * (1 - end)
+        return z
     return Mound(height, back - 2.5, front + 3.0, cy[0], cy[-1], floor=-deep)
 
 
-def litter(m, heap, n, kinds, x, y=(-21.6, 21.6), size=(0.22, 1.25), loose=0.10, low=0.15):
-    """Lumps all over a mound as far down as `low`, and a few that rolled out onto the street. kinds: slot -> (share, length, width, height)."""
-    rng = m.rng
-    px, py = rng.uniform(*x, 4 * n), rng.uniform(*y, 4 * n)
-    z = heap.at(px, py)
-    ok = np.nonzero((z > low) | (rng.random(4 * n) < loose) & (px > 0))[0][:n]
-    px, py, z = px[ok], py[ok], np.maximum(z[ok], min(low, 0.0))
-    names = list(kinds)
-    share = np.array([kinds[k][0] for k in names], float)
-    pick = rng.choice(len(names), len(ok), p=share / share.sum())
-    s = size[0] * (size[1] / size[0]) ** (rng.random(len(ok)) ** 2.2)
-    dims = np.array([kinds[k][1:] for k in names], float)[pick] * s[:, None] * rng.uniform(0.75, 1.3, (len(ok), 3))
-    R = onto(heap.normal(px, py)) @ turned(len(ok), rng, 42)
-    at = np.stack([px, py, z + 0.22 * dims[:, 2]], 1)
-    fragments(at, dims, R, [names[k] for k in pick], rng).add(m, 30)
+def chunks(m, heap, n, kinds, slots=None, river=0):
+    """The larger pieces that make_city_low.py has made for the game, SM_Chunk_1 to 10, on the slopes of a mound where nothing else lies yet.
+    river: only at this end of it, down to the water."""
+    rng, top, done = np.random.default_rng(n), seen_from_above(m), []
+    low, steep = (-2.3, 0.55) if river else (0.3, 0.75)
+    for _ in range(200 * n):
+        x, y = rng.uniform(heap.x[0], heap.x[-1]), river * rng.uniform(QUAY, 33) if river else rng.uniform(heap.y[0], heap.y[-1])
+        px, py = x + np.array([0, 1.4, -1.4, 0, 0]), y + np.array([0, 0, 0, 1.4, -1.4])
+        z, up = heap.at(px, py), heap.normal(np.array([x]), np.array([y]))
+        balances = z[1:].mean() < z[0] - 0.4                     # on a peak
+        if z.min() < low or up[0][2] < steep or balances or (top(px, py) > z + 0.4).any() or any(math.hypot(x - a, y - b) < 2.9 for a, b in done):
+            continue
+        k = kinds[len(done) % len(kinds)]
+        lie = rot({3: 90, 9: 68}.get(k, 0), 0, 0)                # in their files the column stands, and a floor on its stump: these have fallen over
+        p = source("Chunk_%d" % k).recolour(slots or {}).put(onto(up)[0] @ rot(*rng.uniform(-16, 16, 2), rng.uniform(0, 360)) @ lie)
+        p.put(None, (x, y, z[0] + 0.18 * np.ptp(p.v @ up[0]))).add(m, 30)
+        done.append((x, y))
+        if len(done) == n:
+            return
+
+
+def litter(m, heap, kinds, river=0):
+    """Rubble falls from above and stays where it finds a hold: on the mound, on floors and fronts that lie flat enough, and a little of it on
+    the street. kinds: (slot, shape, pieces per square metre, smallest and largest length). river: at this end it lies thick down to the water."""
+    rng, top = np.random.default_rng(len(kinds)), seen_from_above(m)          # dice of its own: a change here leaves the rest of the wreck alone
+    foot = np.where(heap.y * river > QUAY, -2.3, 0)              # under water, or on the street
+    toe, back = (np.array([f(np.where(row > z, heap.x, -99 * way)) for row, z in zip(heap.z.T, foot)]) for f, way in ((np.max, 1), (np.min, -1)))
+    for k, (slot, shape, much, low, high) in enumerate(kinds):
+        n = int(2 * much * np.ptp(heap.x) * np.ptp(heap.y))
+        x, y = rng.uniform(heap.x[0], heap.x[-1], n), rng.uniform(heap.y[0], heap.y[-1], n)
+        s = low * (high / low) ** (rng.random(n) ** 2.2)
+        drift = 0.5 + 0.8 * noise3(np.stack([x, y, 0 * x], 1), 0.3, 3 + k)[:, 0]          # each kind lies in drifts of its own
+        out = x - np.interp(y, heap.y, toe)
+        wet = y * river > QUAY
+        drift *= np.exp(-np.clip(out, 0, 9) / 1.1) * np.where(np.abs(out) < 1.2, 1.6, 1.0) * np.where(x < 0.55 * np.interp(y, heap.y, back), 0.4, 1.0)   # few at the back, nobody gets there
+        drift *= np.where(wet, 2.0, 1.0)
+        ok = rng.random(n) < drift
+        x, y, s, wet = x[ok], y[ok], s[ok], wet[ok]
+        ground = heap.at(x, y)
+        start = np.where(rng.random(len(x)) < 0.4, np.maximum(ground, 0) + 1.4, 99)         # some of it rolled in under what hangs over the slope
+        d = np.maximum(0.12, 0.4 * s)
+        z, a, b, c, e = (top(x + i * d, y + j * d, start) for i, j in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)))
+        street = (np.abs(z - ground) < 0.05) & (z < 0.02) & (x > 0) & (y * river < 21.6)
+        z, a, b, c, e = (np.where(street & (q < 0.02), 0.0, q) for q in (z, a, b, c, e))
+        steep = np.where(z > ground + 0.3, 0.35, np.where(wet, 1.6, 0.9))         # what lies on the mound sinks in, on anything else it would slide
+        flat = np.abs(np.stack([a, b, c, e]) - z).max(0) < steep * d + 0.05
+        ok = np.nonzero(flat & (street | (z > 0.02) | wet & (z > -2.4)))[0]
+        normal = unit(np.stack([a - b, c - e, 2 * d], 1))
+        forms = [shape(rng, slot) for _ in range(9)]
+        which = rng.integers(0, len(forms), len(ok))
+        for i, p in enumerate(forms):
+            q = ok[which == i]
+            if len(q):
+                thick = np.ptp(p.v[:, 2])
+                R = onto(normal[q]) @ turned(len(q), rng, 12 + 60 * thick)
+                strewn(p, np.stack([x[q], y[q], z[q] + 0.28 * thick * s[q]], 1), R, s[q], rng).add(m, 25)
 
 
 def broken_off(name, lo, hi, seed, bites=(), rough=2.0, slots=None):
@@ -664,6 +709,17 @@ def set_down(m, p, R, at, heap=None):
         seen[p.shell[(p.v[p.t][..., 2] > heap.at(p.v[p.t][..., 0], p.v[p.t][..., 1]) + 0.03).any(1)]] = True
         p = p.only(seen)
     p.only(p.held()).add(m)
+
+
+def stand(m, heap, p, x, y, turn, base=2.8, track=1.5):
+    """Puts a car with its four wheels on whatever lies there already, leaning as the ground does."""
+    R = rot(0, 0, turn)
+    g = np.array([(i * base / 2, j * track / 2, 0) for i in (-1, 1) for j in (-1, 1)]) @ R.T + (x, y, 0)
+    low = np.maximum(heap.at(g[:, 0], g[:, 1]), 0)
+    z = np.maximum(seen_from_above(m)(g[:, 0], g[:, 1], low + 1.5), low)
+    a, b, c = np.linalg.lstsq(np.column_stack([g[:, :2] - (x, y), np.ones(4)]), z, rcond=None)[0]
+    over = (g[:, :2] - (x, y)) @ (a, b) + c - z
+    p.put(onto(unit(np.array([[-a, -b, 1.0]])))[0] @ R, (x, y, c - over.max() - 0.05)).add(m)
 
 
 def floor(m, w, l, R, at, t=0.34, torn=(1, 1, 1, 1), slot="Concrete", finish=None, every=0.42, long=(0.4, 1.8), ribs=0):
@@ -718,15 +774,12 @@ def StreetEnd_1():
     """A brick house has come down across the avenue: two corners of it lean over the floors that fell between them."""
     m = Model("SM_StreetEnd_1", 81)
     rng = m.rng
-    heap = mound(3, [(-34, -1.2), (-30, 2.2), (-26, 4.9), (-21, 6.3), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (21, 6.6), (27, 9.6), (31, 9.6)],
-                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=4.2)
+    heap = mound(3, [(-34, 6.0), (-26, 5.6), (-21, 6.3), (-16, 5.6), (-9, 4.6), (-3, 5.4), (3, 6.4), (8, 5.0), (15, 5.2), (21, 6.6), (27, 9.6), (31, 9.6)],
+                 [(-28, -4), (-22, -3), (-8, -5.5), (0, -4), (8, -6), (22, -3), (28, -4)], deep=4.2, river=-1)
     heap.piece().add(m, 60)
-    bits = {"BrickRed": (5, 1.2, 0.8, 0.6), "BrickBrown": (4, 1.2, 0.8, 0.6), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "Limestone__E3DACA": (0.5, 1.4, 0.7, 0.6),
-            "Wood": (2, 4.0, 0.35, 0.18), "Inside": (1.5, 1.6, 1.2, 0.25)}
-    litter(m, heap, 4200, bits, (-9, 14))
     # Two corners of the house: one shows its front, the other its rooms.
     paint = {"Limestone__BFB6A4": "Limestone__E3DACA", "PaintedMetal__4A5A50": "PaintedMetal__2F4A5C"}
-    a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5))])
+    a = broken_off("Tenement_C_Top", (7, -21, 14.5), (25, -6.5, 41), 5, [((7.5, -13, 28), (5, 6, 4.5)), ((24, -19, 16), (6, 5, 5)), ((6.6, -6.8, 29.8), (3.2, 2.8, 3.4))])
     set_down(m, a, rot(8, -15, 0) @ rot(0, 0, 108), (-2.0, -9.8, 0.2), heap)
     b = broken_off("Loft_A_Top", (-24, -19, 13), (-6, -7, 41), 9, [((-7, -14, 24), (5, 6, 5))], slots=paint)
     set_down(m, b, rot(-12, -11, 0) @ rot(0, 0, -103), (-3.5, 11.5, 0.6), heap)
@@ -743,22 +796,27 @@ def StreetEnd_1():
     f = broken_off("Tenement_C_Top", (18, -15, 22), (24, -7, 30), 35, rough=1.2)
     set_down(m, f, rot(-14, -66, -20), (6.5, 16.5, 1.2), heap)
     spikes(m, heap, ((-1, -3.5, 65, 48, 11, 0.7, 0.5), (0.5, 3.6, 25, 34, 9, 0.55, -0.7), (-3, 4.6, 110, 62, 10, 0.6, 0.6), (4, -7.5, -40, 26, 7.5, 0.5, 0.4), (-2, -1.0, 170, 70, 8, 0.45, -0.5)))
-    # The water tank of the roof.
+    # The water tank of the roof, without the beams it stood on: the boards of its bottom show, and one of them has broken out.
     p = source("Loft_A_Top")
     lo, hi = p.boxes()
-    tank = p.only((lo > (6.5, 2.0, 28.0)).all(1) & (hi < (11.5, 7.0, 36)).all(1)).put(None, (-9.0, -4.5, -31.3))
-    set_down(m, tank, rot(0, 0, 140) @ rot(0, 82, 0), (8.6, -1.2, 2.9), heap)
-    bus = source("Bus").recolour(CAR)
-    set_down(m, bus, rot(0, 0, 76) @ rot(94, 0, 0), (10.4, 9.4, 1.5), heap)
-    crushed(source("Cab").recolour(CAR), rng).put(rot(4, 6, 200), (11.4, -8.6, 0.05)).add(m)
-    crushed(source("Sedan").recolour({**CAR, "PaintedMetal__39424E": "PaintedMetal__7E2F26"}), rng, 0.8).put(rot(-6, 16, 118), (10.6, -16.4, 0.55)).add(m)
+    tank = p.only((lo > (6.5, 2.0, 28.0)).all(1) & (hi < (11.5, 7.0, 36)).all(1) & (hi[:, 2] > 28.45)).put(None, (-9.0, -4.5, -31.3))
+    end = Model("end", 1)
+    end.add(cyl(2.0, 0.02, 24).move(0, 0, -2.91), DARKGLASS)
+    end.add(lathe([(1.98, -2.88), (1.98, -3.07), (2.1, -3.07), (2.1, -2.88)], 24, closed=True), "Wood")
+    for i in (0, 1, 2, 3, 5, 6, 7, 8):
+        y = np.array([0.01, 0.43]) + 0.44 * i - 1.98
+        x = np.sqrt(1.985 ** 2 - y ** 2)
+        end.add(prism([(-x[0], y[0]), (x[0], y[0]), (x[1], y[1]), (-x[1], y[1])], 0.07, at=-2.97 - 0.01 * (i % 2)).bake(along=True), "Wood")
+    set_down(m, together([tank, gathered(end)]), rot(0, 0, 140) @ rot(0, 82, 0), (8.6, -1.2, 2.9), heap)
+    # The bus was thrown on its roof edge and leans on the slope with its windows up.
+    bus = crushed(source("Bus").recolour(CAR), rng, 0.22, 1.7, 0.13)
+    set_down(m, bus, rot(0, 0, 76) @ rot(118, 0, 0), (9.9, 9.4, 2.55), heap)
+    stand(m, heap, crushed(source("Cab").recolour(CAR), rng), 11.4, -8.6, 200)
+    stand(m, heap, crushed(source("Sedan").recolour({**CAR, "PaintedMetal__39424E": "PaintedMetal__7E2F26"}), rng, 0.8), 10.6, -16.4, 118)
     source("Lamp").put(rot(8, 26, 160), (12.2, 1.2, 0.0)).add(m)
     source("TrafficLight").recolour({"Light__FF2415": IRON, "Light__2EE57A": IRON, "Light__FF7A2A": AMBER, "Steel__9DA3A0": "Steel", "PaintedMetal__E4E4DE": "PaintedMetal__DCDDD8",
                                      "PaintedMetal__E2A90F": "PaintedMetal__F2B705"}).put(rot(0, 0, -62) @ rot(82, 0, 0), (13.6, -11.6, 0.35)).add(m)
     # The back, and the ends: a floor that leans on the house, a piece of the front under it, and on the other side what slid down to the water.
-    litter(m, heap, 900, bits, (-14.5, -9))
-    litter(m, heap, 1300, bits, (-15, 14), (-33.6, -21.6), loose=0, low=-2.2)
-    litter(m, heap, 850, bits, (-9, 14), (21.6, 30))
     floor(m, 8.4, 8.4, rot(57, 5, 8), (-2.4, 24.3, 9.6), 0.3, slot="Concrete__8E8F8D", ribs=3)
     f = broken_off("Loft_A_Top", (-6, -19, 8), (3.5, -14.8, 17.5), 37, rough=1.4, slots=paint)
     set_down(m, f, rot(7, -55, 11) @ rot(0, 0, 90), (6.9, 23.0, 3.7), heap)
@@ -766,6 +824,12 @@ def StreetEnd_1():
     spikes(m, heap, ((1.0, -24.5, -35, 44, 8.5, 0.55, 0.5), (3.5, 19.6, 25, 33, 7.5, 0.5, -0.5)))
     for x, y, t in ((14.0, -22.0, -10), (14.3, -13.5, 8), (14.9, -5.0, -6), (15.0, 3.0, 12), (14.2, 17.0, -9), (14.6, 24.5, 7)):
         warning(m, x, y, t)
+    chunks(m, heap, 34, (2, 5, 7, 8, 3, 2, 10, 5, 7, 1, 2, 4, 5, 9))
+    chunks(m, heap, 9, (5, 8, 2, 1, 3, 2, 9, 5, 2), river=-1)
+    litter(m, heap, [("BrickRed", rock, 0.14, 0.7, 1.7), ("BrickBrown", rock, 0.11, 0.7, 1.6), ("Concrete__8E8F8D", rock, 0.11, 0.7, 1.7), ("Limestone__E3DACA", rock, 0.03, 0.5, 1.1),
+                     ("BrickRed", lump, 0.5, 0.3, 0.75), ("BrickBrown", lump, 0.4, 0.3, 0.75), ("Concrete__8E8F8D", lump, 0.4, 0.3, 0.8),
+                     ("Inside", plate, 0.3, 0.4, 1.5), ("Wood", board, 0.22, 1.0, 4.2), ("Rust", bar, 0.10, 1.5, 4.0),
+                     ("BrickRed", brick, 1.9, 0.2, 0.3), ("BrickBrown", brick, 1.4, 0.2, 0.3), ("Inside", pebble, 1.6, 0.12, 0.42), ("Concrete__8E8F8D", pebble, 0.8, 0.15, 0.45)], river=-1)
     return at_the_edge(m)
 
 
@@ -782,9 +846,13 @@ def police(m, x, y, turn):
     """A police car with its lights on: the sedan in two colours, and a bar of lamps on its roof."""
     R, at = rot(0, 0, turn), np.array([x, y, 0.0])
     car = source("Sedan").recolour({**CAR, "Light__FFE6BC": LAMP, "Light__C81E12": RED, "PaintedMetal__39424E": "PaintedMetal__DCDDD8"})
+    car = scored(car, x=(-1.15, 0.95), z=(0.95,))
     p = car.v[car.t].mean(1)
-    door = (car.slot == "PaintedMetal__DCDDD8") & (np.abs(p[:, 0] + 0.1) < 1.05) & (p[:, 2] < 0.95)
-    car.slot[door] = "PaintedMetal__274B73"
+    body = np.bincount(car.shell[car.slot == "PaintedMetal__DCDDD8"]).argmax()
+    skin = Surface(Shell(car.v, car.t[car.shell == body]))
+    car.slot[(car.slot == "PaintedMetal__DCDDD8") & (np.abs(p[:, 0] + 0.1) < 1.05) & (p[:, 2] < 0.95)] = "PaintedMetal__274B73"
+    for side in ("y+", "y-"):
+        m.add(skin.letters(side, "POLICE", 0.21, (-0.1, 0.58)).put(R, at), "PaintedMetal__DCDDD8", angle=20)
     car.put(R, at).add(m)
     top = car.v[:, 2].max()
     m.add(slab(-0.32, 0.02, -0.62, 0.62, top - 0.05, top + 0.05, 0.02).put(R, at), IRON)
@@ -847,12 +915,9 @@ def StreetEnd_2():
     """An office tower has folded up over the avenue: its steel frame leans over the street with the floors sliding off it."""
     m = Model("SM_StreetEnd_2", 82)
     rng = m.rng
-    heap = mound(7, [(-31, 9.4), (-27, 9.4), (-21, 6.6), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (21, 8.2), (26, 5.4), (30, 2.4), (34, -1.2)],
-                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=4.2)
+    heap = mound(7, [(-31, 9.4), (-27, 9.4), (-21, 6.6), (-14, 5.6), (-6, 4.8), (3, 6.4), (9, 5.2), (16, 7.4), (21, 8.2), (26, 6.0), (34, 6.0)],
+                 [(-28, -4), (-22, -3), (-8, -5), (4, -4.5), (12, -5), (22, -3), (28, -4)], deep=4.2, river=1)
     heap.piece().add(m, 60)
-    bits = {"Concrete": (5, 1.3, 1.0, 0.55), "Concrete__8E8F8D": (4, 1.3, 1.0, 0.55), "Inside": (3, 1.7, 1.3, 0.22), "Steel": (1.2, 2.4, 1.1, 0.08),
-            DARKGLASS: (1.5, 1.1, 0.9, 0.05), "Rust": (1.2, 4.5, 0.16, 0.16)}
-    litter(m, heap, 3800, bits, (-9, 14))
 
     def folded(p):
         x, y, z = p.T
@@ -872,15 +937,16 @@ def StreetEnd_2():
     set_down(m, b, rot(-8, -57, -12) @ rot(0, 0, 90), (6.0, 10.2, 0.4), heap)
     spikes(m, heap, ((5.5, -5.0, 30, 30, 9, 0.6, 0.5), (4, 1.5, -20, 22, 8, 0.5, -0.5), (-3, -3.5, 75, 58, 11, 0.7, 0.5), (3.5, -16.5, -30, 38, 7.5, 0.5, 0.6), (1.5, 18.0, 40, 50, 9, 0.6, -0.6)))
     truck = source("Truck").recolour({**CAR, "PaintedMetal__D9D4C6": "PaintedMetal__D9D5C6", "PaintedMetal__3B6B7A": "PaintedMetal__274B73"})
-    set_down(m, crushed(truck, rng, 0.12, 1.9, 0.16), rot(0, 0, -64) @ rot(-86, 0, 0), (11.8, -4.4, 1.25), heap)
-    box_ = crushed(source("Container").recolour({"Corrugated": "Corrugated__2F5878", "PaintedMetal__1B1C1E": IRON, "PaintedMetal__C9C6BC": "PaintedMetal__D9D5C6"}), rng, 0.45, 1.2, 0.18)
+    bent = crushed(truck, rng, 0.12, 1.9, 0.18)
+    k = np.clip((1.45 - bent.v @ (0, 1, 0)) / 0.8, 0, 1)         # the side it lies on has stayed flat
+    bent.v[:, 1] += (1 - k) * (np.clip(bent.v[:, 1], None, 1.27) - bent.v[:, 1])
+    set_down(m, bent, rot(0, 0, -64) @ rot(-91.5, 0, 0), (11.8, -4.4, 1.32), heap)
+    box_ = source("Container").recolour({"Corrugated": "Corrugated__2F5878", "PaintedMetal__1B1C1E": IRON, "PaintedMetal__C9C6BC": "PaintedMetal__D9D5C6"})
+    box_ = crushed(box_, rng, 0.45, 1.2, 0.14)
     set_down(m, box_, rot(9, -11, 24), (9.6, -15.6, 1.3), heap)
-    crushed(source("Cab").recolour(CAR), rng, 0.8, 0.6).put(rot(-3, 5, -28), (13.4, 13.6, 0.1)).add(m)
+    stand(m, heap, crushed(source("Cab").recolour(CAR), rng, 0.8, 0.6), 13.2, 13.6, -28)
     source("Lamp").put(rot(0, 0, 0) @ rot(28, 0, 0) @ rot(0, 0, 150), (14.6, 2.6, 0.0)).add(m)
     # The back and the ends, as in the first wreck.
-    litter(m, heap, 900, bits, (-14.5, -9))
-    litter(m, heap, 800, bits, (-9, 14), (-30, -21.6))
-    litter(m, heap, 1250, bits, (-15, 14), (21.6, 33.6), loose=0, low=-2.2)
     floor(m, 7.8, 8.2, rot(-56, -4, -7), (-2.2, -24.3, 9.4), 0.34, every=0.4, long=(0.5, 2.2), ribs=3)
     floor(m, 7.0, 6.2, rot(9, 27, 15), (4.4, 22.8, 4.9), 0.34, slot="Concrete__8E8F8D", every=0.4, long=(0.5, 2.0), ribs=2)
     f = broken_off("Glass_A_Top", (-15, -24.2, 100), (-6, -20.4, 109), 19, rough=1.2)
@@ -888,6 +954,11 @@ def StreetEnd_2():
     spikes(m, heap, ((1.5, 25.0, 30, 42, 8, 0.55, -0.5),))
     for x, y, t in ((15.6, -23.0, 9), (15.6, -14.0, -8), (16.2, -7.0, 6), (16.4, 5.6, -5), (16.0, 17.0, 10), (15.4, 24.0, -7)):
         warning(m, x, y, t)
+    chunks(m, heap, 30, (1, 6, 3, 9, 4, 1, 6, 3))
+    chunks(m, heap, 9, (6, 1, 3, 9, 6, 4, 1, 6, 3), river=1)
+    litter(m, heap, [("Concrete", rock, 0.18, 0.7, 1.9), ("Concrete__8E8F8D", rock, 0.15, 0.7, 1.9), ("Concrete", lump, 0.6, 0.3, 0.8), ("Concrete__8E8F8D", lump, 0.5, 0.3, 0.8),
+                     ("Inside", plate, 0.4, 0.4, 1.7), ("Steel", sheet, 0.14, 0.8, 2.6), (DARKGLASS, shard, 0.35, 0.3, 1.3), ("Rust", bar, 0.28, 1.2, 4.5),
+                     ("Inside", pebble, 2.4, 0.12, 0.45), ("Concrete__8E8F8D", pebble, 1.8, 0.12, 0.45)], river=1)
     return at_the_edge(m)
 
 
@@ -903,10 +974,7 @@ def copper_crown(rng):
     for i, (c, r) in enumerate(holes):
         p = p.within(ragged_ball(c, r, 40 + i, 1.1, 0.6), inside=False)
     p = p.only(p.held())
-    lit = np.nonzero(p.slot == "Light__F0B060")[0]               # two windows of three have gone dark
-    pane = Piece(p.v, p.t[lit], p.uv[lit], p.slot[lit]).shell
-    out = rng.random(pane.max() + 1) < 0.6
-    p.slot[lit[out[pane]]] = DARKGLASS
+    p.recolour({"Light__F0B060": DARKGLASS})
 
     bones = Model("bones", 1)
     levels = [(-2.3, 200.8), (-2.3, 209.0)] + [(o - 0.95, z) for o, z in skin[1:]]
@@ -939,7 +1007,8 @@ def copper_crown(rng):
             L, w = rng.uniform(1.2, 2.6), rng.uniform(0.7, 1.6)
             path = [at + out_ * 0.7, at + away * 0.1, at + away * 0.45 * L - out_ * 0.25 * L, at + away * 0.9 * L - out_ * rng.uniform(-0.2, 0.3) * L]
             bones.add(sweep(np.array(path), [(-w / 2, -0.035), (w / 2, -0.035), (w / 2, 0.035), (-w / 2, 0.035)], scale=[1, 1, 0.85, rng.uniform(0.3, 0.7)], up=tuple(away * 0.9 + 0.01)), "PaintedMetal__8FA99C", angle=20)
-    p = together([p, gathered(bones)])
+    p = scored(together([p, gathered(bones)]), z=np.arange(201.5, 246, 1.9))
+    p.v = p.v + 0.17 * noise3(p.v, 0.35, 5) + 0.07 * noise3(p.v, 0.95, 6)                   # no sheet of it is flat any more
     t = np.clip((p.v[:, 2] - 218.2) / 6.6, 0, 1) * math.radians(9)  # the broken back
     d = p.v - (0, 0, 221.5)
     axis = np.array([0.88, 0.47, 0.0])                           # lies level when the crown lies down
@@ -950,31 +1019,30 @@ def copper_crown(rng):
 
 @edge((34.5, 58, 17.5), (100000, 300000))
 def StreetEnd_3():
-    """The copper crown of a skyscraper lies across the avenue. Some of its great windows still burn."""
+    """The copper crown of a skyscraper lies across the avenue, dented, torn open, and with its back broken."""
     m = Model("SM_StreetEnd_3", 83)
     rng = m.rng
     heap = mound(11, [(-29, 8.6), (-22, 7.4), (-15, 7.0), (-6, 5.6), (3, 4.8), (10, 6.0), (17, 8.4), (22, 9.4), (29, 10.6)], [(-22, -4), (-6, -3), (8, -4), (17, -6), (22, -6)], front=12.0)
     heap.piece().add(m, 60)
-    bits = {"BrickBrown": (5, 1.2, 0.8, 0.6), "Limestone__B9B4AC": (3, 1.5, 0.9, 0.7), "Concrete__8E8F8D": (3, 1.2, 1.0, 0.6), "PaintedMetal__8FA99C": (1.2, 2.2, 1.3, 0.10),
-            "Rust": (1.0, 4.5, 0.14, 0.14), "Inside": (1.5, 1.6, 1.2, 0.25)}
-    litter(m, heap, 4000, bits, (-10, 14))
     set_down(m, copper_crown(rng), rot(0, 0, -21) @ rot(-93.5, 0, 0) @ rot(0, 0, 28), (-6.0, -18.6, 4.2), heap)
     heaved(m, heap, [(10.2, -15.0, 4.6, 5.4, 24, 8), (11.6, -8.8, 4.2, 5.0, 17, -12), (11.4, -3.0, 4.4, 4.6, 27, 5), (13.4, 1.8, 3.6, 4.4, 15, -20), (12.4, 7.0, 4.0, 4.4, 21, 14),
                      (13.6, 12.4, 3.4, 4.6, 13, -6), (9.4, -19.6, 3.6, 3.6, 19, 20)], rng)
     spikes(m, heap, ((6.5, 14.5, 60, 42, 7, 0.45, 0.6), (-2, 16, 100, 55, 8, 0.6, -0.4), (6.0, -17.5, 10, 40, 7.0, 0.55, 0.5), (7.6, -5.5, 35, 24, 6.0, 0.4, 0.5)))
-    crushed(source("Cab").recolour(CAR), rng, 0.95, 0.5).put(rot(3, 9, 64), (9.6, 10.0, 0.5)).add(m)
-    crushed(source("Van").recolour({**CAR, "PaintedMetal__2F5D50": "PaintedMetal__C9C6BC", "Wood__C9A24A": "Wood"}), rng, 0.35, 1.3).put(rot(-7, -12, 150), (12.4, -12.6, 0.75)).add(m)
+    stand(m, heap, crushed(source("Cab").recolour(CAR), rng, 0.8, 0.65), 10.2, 10.0, 38)
+    stand(m, heap, crushed(source("Van").recolour({**CAR, "PaintedMetal__2F5D50": "PaintedMetal__C9C6BC", "Wood__C9A24A": "Wood"}), rng, 0.35, 1.3), 12.2, -12.6, 150, 3.4, 1.7)
     source("Lamp").put(rot(0, 0, 10) @ rot(-31, 0, 0) @ rot(0, 0, -70), (15.2, -4.6, 0.0)).add(m)
     police(m, 15.6, 9.2, 118)
     # The back, and against the houses a floor on one side and on the other a piece of the brick shaft that carried the crown.
-    litter(m, heap, 750, bits, (-14.5, -10))
-    for y in ((-28, -21.6), (21.6, 28)):
-        litter(m, heap, 620, bits, (-10, 14), y)
     floor(m, 7.2, 7.0, rot(-52, 7, 11), (1.6, -24.6, 7.6), 0.32, slot="Concrete__8E8F8D", ribs=2)
     f = broken_off("Spire_B_Top", (-6.5, -17.6, 141), (4.0, -13.0, 152.5), 51, rough=1.5)
     set_down(m, f, rot(-6, -50, -9) @ rot(0, 0, 90), (4.8, 22.0, 4.4), heap)
     for x, y, t in ((15.0, -22.6, -9), (15.8, -15.0, 6), (16.4, -8.0, -7), (16.6, -0.5, 9), (15.4, 16.8, -12), (14.8, 24.0, 8)):
         warning(m, x, y, t)
+    chunks(m, heap, 30, (2, 8, 5, 7, 8, 3, 10, 2, 1, 7, 8, 4), {"BrickRed": "BrickBrown", "Limestone": "Limestone__B9B4AC"})
+    litter(m, heap, [("BrickBrown", rock, 0.17, 0.7, 1.7), ("Limestone__B9B4AC", rock, 0.13, 0.6, 1.9), ("Concrete__8E8F8D", rock, 0.08, 0.7, 1.6),
+                     ("BrickBrown", lump, 0.65, 0.3, 0.75), ("Limestone__B9B4AC", lump, 0.4, 0.3, 0.8), ("Concrete__8E8F8D", lump, 0.3, 0.3, 0.8),
+                     ("Inside", plate, 0.3, 0.4, 1.5), ("PaintedMetal__8FA99C", sheet, 0.16, 0.8, 2.6), ("Rust", bar, 0.12, 1.2, 4.0),
+                     ("BrickBrown", brick, 3.0, 0.2, 0.3), ("Inside", pebble, 1.6, 0.12, 0.42), ("Limestone__B9B4AC", pebble, 1.0, 0.12, 0.45)])
     return at_the_edge(m)
 
 
@@ -1013,13 +1081,17 @@ def post(m, x, y, top, r=0.2, lean=(0.0, 0.0), sound=False, dung=False, deep=4.0
         split = 0.5 * (split + np.roll(split, 1))
         rings += [np.column_stack([head * 0.98, top + split]), np.column_stack([head * 0.70, top + 0.8 * split - 0.05]), np.column_stack([head * 0.45, np.full(n, top - rng.uniform(0.15, 0.4))])]
     tide = 0.33 + 0.14 * np.sin(2 * a + rng.uniform(0, 6))
-    white = top - rng.uniform(0.15, 0.5)
+    white = np.full(n, 99.0)
+    if dung:                                                    # it has run down one side of the pile further than down the other
+        own = np.random.default_rng(int(1e6 * a[0]))            # so that the dirt doesn't move the other piles
+        white = zs[-1] - min(0.9, zs[-1] - zs[-2] - 0.05) * (0.48 + 0.30 * np.cos(a - own.uniform(0, 6)) + own.uniform(-0.12, 0.12, n))
+        rings.insert(len(zs) - 1, np.column_stack([0.5 * (rings[len(zs) - 2][:, :2] + rings[len(zs) - 1][:, :2]), white]))
 
     def coat(c, normal):
-        i = int(round((math.atan2(c[1], c[0]) - a[0]) / (2 * math.pi) * n)) % n
+        i = math.floor((math.atan2(c[1], c[0]) - a[0]) / (2 * math.pi) * n) % n
         if not sound and np.hypot(*c[:2]) < 0.62 * r:
             return ROT
-        return CRUST if c[2] < tide[i] else DUNG if dung and c[2] > white else OLD
+        return CRUST if c[2] < tide[i] else DUNG if c[2] > 0.5 * (white[i] + white[(i + 1) % n]) else OLD
     R, foot = rot(*lean, 0), np.array([x, y, -deep])
     m.add(loft(rings, uv=True).move(0, 0, deep).put(R, foot), lambda c, normal: coat(R.T @ (c - foot) - (0, 0, deep), normal), angle=50)
     return R @ (0, 0, top + deep) + foot
@@ -1100,6 +1172,7 @@ def Pilings_2():
 COPPER, CREAM, IRONGREEN, SHEET, PLASTER = "PaintedMetal__8FA99C", "PaintedMetal__D9D5C6", "PaintedMetal__3A5A4A", "Corrugated__8FA39A", "Limestone__E3DACA"
 WARM = "Light__FFD9A0"
 HALL = "Light__1E140C"                                          # a wall inside that lamps shine on, seen from far away
+LIT, LIT2 = "Light__765B3D", "Light__8F6A40"                     # lit panes: the material shines nine times as bright as its colour, as a bare lamp should
 
 
 def pane(m, side, u0, u1, z0, z1, d, number, nu=0, nz=0, slot="Glass", frame=IRONGREEN, bar=0.08):
@@ -1291,7 +1364,7 @@ def head_house(m, x0, x1, Y):
     m.add(front.put(sweep(np.column_stack([top[:, 0], np.full(len(top), 0.5), top[:, 1] + 0.05]), [(-0.12, -0.62), (0.16, -0.62), (0.16, 0.62), (-0.12, 0.62)], up=(0, 1, 0))), COPPER)
     face = lambda s: front.put(s.put(rot(90), (mid, 0, 16.05)))
     m.add(face(lathe([(1.12, -0.1), (1.42, -0.1), (1.42, 0.18), (1.30, 0.26), (1.12, 0.2)], 28, closed=True)), COPPER)
-    m.add(face(cyl(1.15, 0.16, 28)), "Light__FFF0D8", angle=60)
+    m.add(face(cyl(1.15, 0.16, 28)), "Light__6E6658", angle=60)
     m.add(front.put(joined([box((0.07, 0.03, 0.2), (0, 0, 0.95)).put(rot(0, 30 * k, 0), (mid, -0.17, 16.05)) for k in range(12)]
                            + [box((0.10, 0.03, 0.95), (0, 0, 0.40)).put(rot(0, 128, 0), (mid, -0.18, 16.05)), box((0.13, 0.03, 0.68), (0, 0, 0.26)).put(rot(0, 215, 0), (mid, -0.18, 16.05))])), IRON)
     m.add(front.put(lathe([(0.45, 17.9), (0.45, 18.15), (0.2, 18.3), (0.12, 18.6), (0.3, 18.85), (0.3, 19.05), (0.06, 19.4), (0, 20.6)], 10).move(mid, 0.5)), COPPER)
@@ -1318,7 +1391,7 @@ def head_house(m, x0, x1, Y):
         railing(m, [(*q, 18.0) for q in (*K.rect(4.0, 4.0, *c), K.rect(4.0, 4.0, *c)[0])], IRON, 0.6, 1.0, 0.25)
         for t in sides(K.rect(2 * 2.62, 2 * 2.62, *c)):          # a round window in each slope
             m.add(t.put(lathe([(0.52, -0.5), (0.70, -0.5), (0.70, 0.12), (0.60, 0.2), (0.52, 0.12)], 14, closed=True).put(rot(90), (2.62, 0, 15.75))), COPPER)
-            m.add(t.put(cyl(0.55, 0.5, 14).put(rot(90), (2.62, 0.45, 15.75))), "Light__F0B060", angle=60)
+            m.add(t.put(cyl(0.55, 0.5, 14).put(rot(90), (2.62, 0.45, 15.75))), LIT2, angle=60)
         m.add(rod((*c, 18.0), (*c, 24.0), 0.08, 6), CREAM)
         m.add(ball(0.18, 8, 5).move(*c, 24.05), COPPER)
         flag(m, (*c, 23.7), 0, 3.0, 1.65)
@@ -1390,7 +1463,7 @@ def lit_row(m, line, step, z0, z1, w, trim, skip=lambda p: False):
             s.uv = [np.stack([600 + i + 0.5 + 0.99 * s.v[list(f), 0] / w, 0.005 + 0.99 * (s.v[list(f), 2] - z0) / (z1 - z0)], 1) for f in s.f]
             m.add(s.put(R, at), "Glass", drift=False)
         else:
-            panes.setdefault("Light__C99A62" if r < 0.8 else "Light__F0B060", []).append(slab(-w / 2, w / 2, -0.09, 0.2, z0, z1).put(R, at))
+            panes.setdefault(LIT if r < 0.8 else LIT2, []).append(slab(-w / 2, w / 2, -0.09, 0.2, z0, z1).put(R, at))
         frames.append(slab(-0.04, 0.04, -0.13, 0.1, z0, z1).put(R, at))
         frames.append(slab(-w / 2, w / 2, -0.12, 0.1, z0 + 0.62 * (z1 - z0) - 0.03, z0 + 0.62 * (z1 - z0) + 0.03).put(R, at))
     m.add(joined(frames), trim)
@@ -1448,7 +1521,7 @@ def Ferry():
         m.add(joined([beam((k * (E + f), y - 1.3 + 0.32 * (i + c), 2.0), (k * (E + f), y - 1.3 + 0.32 * (i + 1.4 - c), 3.4), 0.04, 0.05) for i in range(6) for f, c in ((0.08, 0), (0.10, 1.4))]), IRON)
         t = Side((k * (E - 5), y - 1.35 * k), (k * (E - 5), y + 1.35 * k))
         m.add(t.put(joined([slab(0.12 + 1.24 * i, 1.34 + 1.24 * i, -0.08, 0.1, 1.98, 4.4) for i in (0, 1)])), GREENHULL)
-        m.add(t.put(joined([slab(0.34 + 1.24 * i, 1.12 + 1.24 * i, -0.10, 0.1, 2.95, 4.2) for i in (0, 1)] + [slab(0.12, 2.58, -0.06, 0.1, 4.52, 4.88)])), "Light__C99A62")
+        m.add(t.put(joined([slab(0.34 + 1.24 * i, 1.12 + 1.24 * i, -0.10, 0.1, 2.95, 4.2) for i in (0, 1)] + [slab(0.12, 2.58, -0.06, 0.1, 4.52, 4.88)])), LIT2)
         m.add(ball(0.16, 8, 5).move(k * (E - 2), y, 4.92), WARM, angle=80)
     # Upper deck: a promenade round a second house, and the roof over both.
     m.add(prism(oval(41.0, 9.9), 0.32, at=5.92), lambda q, n: DECK if n[2] > 0.8 else TRIM, angle=40)
@@ -1487,7 +1560,7 @@ def Ferry():
         for sy in (-1, 1):
             for i, x in enumerate((18.7, 20.7, 22.7, 24.5)):
                 if m.rng.random() < 0.5:
-                    m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), "Light__C99A62")
+                    m.add(here(slab(x - 0.42, x + 0.42, *sorted((sy * 2.0, sy * 2.25)), 10.3, 11.2)), LIT)
                 else:
                     pane(m, Side((k * x, k * sy * 2.2), (k * (x - sy), k * sy * 2.2)), -0.42, 0.42, 10.3, 11.2, 0.05, 800 + 20 * (k > 0) + 10 * (sy > 0) + i)
             m.add(here(box((0.34, 0.5, 0.42), (28.6, sy * 2.72, 12.1))), IRON)

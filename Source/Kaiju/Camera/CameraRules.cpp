@@ -71,6 +71,36 @@ namespace KaijuCamera
 		return Yaw + FMath::Clamp(Turn, -Stats.FastestTurn * Dt, Stats.FastestTurn * Dt);
 	}
 
+	double HalfViewUp(double FieldOfView, double Aspect)
+	{
+		return FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5)) / Aspect));
+	}
+
+	FHeadRoom HeadRoom(TConstArrayView<FVector2D> Points, double Pitch, double HalfView)
+	{
+		/** Share of the picture's height that stays free above the head, where the rival's health is shown */
+		constexpr double Above = 0.08;
+		/** The street has to stay in the picture, and a monster has to stay big. */
+		constexpr double MostTilt = 8.0;
+		constexpr double MostBack = 45.0;
+		const double Edge = Pitch + FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(HalfView)) * (1.0 - 2.0 * Above)));
+		double Over = 0.0;
+		for (const FVector2D& Point : Points)
+		{
+			Over = FMath::Max(Over, FMath::RadiansToDegrees(FMath::Atan2(Point.Y, Point.X)) - Edge);
+		}
+		FHeadRoom Room;
+		Room.Tilt = FMath::Min(Over * 0.6, MostTilt);
+		// Below this it would take a mile, and somebody who looks so far down doesn't want to see a head.
+		const double Slope = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Edge + Room.Tilt, 8.0, 80.0)));
+		for (const FVector2D& Point : Points)
+		{
+			Room.Back = FMath::Max(Room.Back, Point.Y / Slope - Point.X);
+		}
+		Room.Back = FMath::Min(Room.Back, MostBack);
+		return Room;
+	}
+
 	double Level(const FMonsterCameraStats& Stats, double Pitch, double Untouched, double Dt)
 	{
 		const double Wanted = FMath::Clamp(Pitch, (double)(Stats.RestPitch - Stats.LockOn.LookDown), (double)(Stats.RestPitch + Stats.LockOn.LookUp));

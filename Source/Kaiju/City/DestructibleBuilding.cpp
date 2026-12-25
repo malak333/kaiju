@@ -9,8 +9,8 @@
 
 namespace
 {
-	/** What the city's materials read from a building. */
-	enum ENumber : int32 { FadeNumber, WindowsNumber, TintNumber };
+	/** What the city's materials read from a building, besides what FSeenThrough sets */
+	enum ENumber : int32 { WindowsNumber = 1, TintNumber };
 }
 
 ADestructibleBuilding::ADestructibleBuilding()
@@ -97,14 +97,6 @@ UStaticMeshComponent* ADestructibleBuilding::MakePart(const TCHAR* Name)
 	return Part;
 }
 
-void ADestructibleBuilding::LetLightThrough(UPrimitiveComponent& Part, double Fade)
-{
-	// Otherwise whoever is inside is a black shape in a black hole. The shadow on the street stays until the camera is inside, too.
-	Part.SetAffectDistanceFieldLighting(Fade <= 0.0);
-	Part.SetAffectDynamicIndirectLighting(Fade <= 0.0);
-	Part.SetCastShadow(Fade <= 0.86);
-}
-
 void ADestructibleBuilding::Show()
 {
 	const bool bParted = State == EBuildingState::Falling || State == EBuildingState::Leaning;
@@ -136,7 +128,6 @@ void ADestructibleBuilding::Show()
 		// Buildings stand still until something hits them.
 		Body->SetMobility(EComponentMobility::Movable);
 		Body->EmptyOverrideMaterials();
-		bShownFaded = false;
 		Body->SetStaticMesh(Wanted);
 	}
 
@@ -153,40 +144,12 @@ void ADestructibleBuilding::Show()
 		Walls[I]->SetCollisionEnabled(bWhole || (bLow && I == 0) ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	}
 
-	double Most = 0.0;
-	for (const TPair<const void*, double>& One : Fades)
+	for (UStaticMeshComponent* Part : { Body.Get(), Top.Get() })
 	{
-		Most = FMath::Max(Most, One.Value);
-	}
-	const bool bFaded = Most > 0.0;
-	if (bFaded != bShownFaded || (bFaded && Top))
-	{
-		if (UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>())
+		if (Part && Part->GetStaticMesh())
 		{
-			for (UStaticMeshComponent* Part : { Body.Get(), Top.Get() })
-			{
-				if (!Part || !Part->GetStaticMesh())
-				{
-					continue;
-				}
-				for (int32 Slot = 0; Slot < Part->GetStaticMesh()->GetStaticMaterials().Num(); ++Slot)
-				{
-					UMaterialInterface* Plain = Part->GetStaticMesh()->GetMaterial(Slot);
-					UMaterialInterface* Shown = bFaded ? City->SeeThrough(Plain) : Plain;
-					if (Part->GetMaterial(Slot) != Shown)
-					{
-						Part->SetMaterial(Slot, Shown);
-					}
-				}
-			}
+			Seen.Show(*Part, [Part](int32 Slot) { return Part->GetStaticMesh()->GetMaterial(Slot); });
 		}
-		bShownFaded = bFaded;
-	}
-	SetNumber(FadeNumber, Most);
-	LetLightThrough(*Body, Most);
-	if (Top)
-	{
-		LetLightThrough(*Top, Most);
 	}
 	SetNumber(WindowsNumber, Windows);
 	SetNumber(TintNumber, Tint.R);
@@ -218,17 +181,9 @@ void ADestructibleBuilding::SetNumber(int32 Slot, float Value)
 	}
 }
 
-void ADestructibleBuilding::SetFade(const void* Viewer, double Fade)
+void ADestructibleBuilding::SetFade(int32 Viewer, double Fade)
 {
-	const int32 Found = Fades.IndexOfByPredicate([Viewer](const TPair<const void*, double>& One) { return One.Key == Viewer; });
-	if (Found != INDEX_NONE)
-	{
-		Fades.RemoveAtSwap(Found);
-	}
-	if (Fade > 0.0)
-	{
-		Fades.Emplace(Viewer, Fade);
-	}
+	Seen.Fades[Viewer] = Fade;
 	Show();
 }
 

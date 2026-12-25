@@ -32,19 +32,20 @@ FLAT = unreal.TextureGroup.TEXTUREGROUP_WORLD
 
 
 def fade_mask(g, lens=False):
-    """Custom primitive data 0: how far the camera sees through it. Only the _Fade twins use this, and leaves, which give way to the lens."""
-    fade = g.node("ScalarParameter", parameter_name="Fade", use_custom_primitive_data=True, primitive_data_index=0)
-    seen = g.node("OneMinus")
-    g.join(fade, "", seen, "")
+    """Custom primitive data 0 and 5: how far the camera of the left (or only) and of the right half of the screen sees through it, see FSeenThrough.
+    Only the _Fade twins use this, and leaves, which give way to the lens."""
+    left, right = (g.node("ScalarParameter", parameter_name=name, use_custom_primitive_data=True, primitive_data_index=i) for name, i in (("Fade", 0), ("FadeRight", 5)))
+    seen = g.code("return 1.0 - (ResolvedView.ViewRectMin.x > 0.5 ? Right : Left);", 1, Left=left, Right=right)
     if lens:
         seen = g.code("float Away = distance(LWCToFloat(World), LWCToFloat(ResolvedView.WorldCameraOrigin)) * 0.01; return min(Seen, Room > 0.0 ? smoothstep(Room * 0.5, Room, Away) : 1.0);",
                       1, World=g.node("WorldPosition"), Seen=seen, Room=number(g, "LensRoom", 0.0))
     dither = g.node("MaterialFunctionCall")
     dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
     g.join(seen, "", dither, lib.get_material_expression_input_names(dither)[0])
-    # Gone means gone, without grain. Only the foot of the walls stays, to show where a building stands.
-    dither = g.code("float High = LWCToFloat(World).z * 0.01; return Seen < 0.02 ? (Foot > 0.0 && High < Foot ? 1.0 : 0.0) : (Foot > 0.0 && High < Foot ? 1.0 : Dither);",
-                    1, World=g.node("WorldPosition"), Seen=seen, Dither=dither, Foot=number(g, "Foot", 4.0))
+    # Gone means gone, without grain. Only the foot of the walls stays, to show where a building stands, and not right in front of the lens.
+    dither = g.code("float3 At = LWCToFloat(World); float Away = distance(At.xy, LWCToFloat(ResolvedView.WorldCameraOrigin).xy) * 0.01;\n"
+                    "return At.z * 0.01 < Foot * smoothstep(25.0, 60.0, Away) ? 1.0 : Seen < 0.02 ? 0.0 : Dither;",
+                    1, World=g.node("WorldPosition"), Seen=seen, Dither=dither, Foot=number(g, "Foot", 1.6))
     shadow = g.node("ShadowReplace")
     solid = g.node("Constant", r=1.0)
     g.join(dither, "", shadow, "Default")

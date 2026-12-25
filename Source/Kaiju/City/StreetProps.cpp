@@ -256,19 +256,19 @@ void AStreetProps::Tick(float DeltaTime)
 	Steam(DeltaTime);
 }
 
-double AStreetProps::Hides(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall)
+template <typename TDo>
+void AStreetProps::ForHiding(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall, TDo&& Do)
 {
 	/** Lamps and signs are too thin to hide anything. */
 	constexpr double Bulky = 2.0;
 	/** Leaves this near to the lens have dissolved. */
 	constexpr double Gone = 15.0;
-	double Side = 0.0, Up = 0.0;
 	const FVector2D From(Eye), Way = FVector2D(Feet) - From;
 	const double Long = Way.Size();
 	const FVector Across(-Way.Y / FMath::Max(1.0, Long), Way.X / FMath::Max(1.0, Long), 0.0);
 	for (TActorIterator<AStreetProps> It(&World); It && Long > 1.0; ++It)
 	{
-		for (const FThing& Thing : It->Things)
+		for (FThing& Thing : It->Things)
 		{
 			const FStreetPropKind& Kind = It->Kinds[Thing.Kind];
 			if (!Thing.bStands || !Kind.Mesh)
@@ -292,13 +292,35 @@ double AStreetProps::Hides(const UWorld& World, const FVector& Eye, const FVecto
 			const double Reaches = Eye.Z + (Top - Eye.Z) / Share - Feet.Z;
 			if (Aside < Radius + Wide * 0.5 * Share && Reaches > 0.0)
 			{
-				// One tree behind another hides nothing more.
-				Side += FMath::Min(1.0, Radius * 2.0 / (Wide * Share));
-				Up = FMath::Max(Up, FMath::Min(1.0, Reaches / Tall));
+				Do(**It, Thing, FMath::Min(1.0, Radius * 2.0 / (Wide * Share)), FMath::Min(1.0, Reaches / Tall));
 			}
 		}
 	}
+}
+
+double AStreetProps::Hides(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall)
+{
+	double Side = 0.0, Up = 0.0;
+	ForHiding(World, Eye, Feet, Wide, Tall, [&](AStreetProps&, FThing&, double Aside, double High)
+	{
+		// One tree behind another hides nothing more.
+		Side += Aside;
+		Up = FMath::Max(Up, High);
+	});
 	return FMath::Min(Side, 1.0) * Up;
+}
+
+void AStreetProps::ClearView(const UWorld& World, const FVector& Eye, const FVector& Feet, double Wide, double Tall)
+{
+	/** What only covers the feet stands there naturally. */
+	constexpr double Low = 0.16;
+	ForHiding(World, Eye, Feet, Wide, Tall, [&](AStreetProps& Street, FThing& Thing, double, double High)
+	{
+		if (High > Low)
+		{
+			Street.Hide(Thing);
+		}
+	});
 }
 
 void AStreetProps::ClearLens(const UWorld& World, const FVector& Eye, double Radius)

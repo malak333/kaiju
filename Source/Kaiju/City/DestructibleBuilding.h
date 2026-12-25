@@ -1,5 +1,6 @@
 #pragma once
 
+#include "City/SeenThrough.h"
 #include "GameFramework/Actor.h"
 #include "Rules/BuildingRules.h"
 #include "DestructibleBuilding.generated.h"
@@ -59,10 +60,9 @@ public:
 	/** Whether the part that is coming down is between two places, in centimetres. Its walls no longer stop anything. */
 	bool TopIsBetween(const FVector& From, const FVector& To) const;
 
-	/** The same goes for light when something is seen through, 0 to 1. */
-	static void LetLightThrough(UPrimitiveComponent& Part, double Fade);
-	/** 0 is solid, 1 is gone */
-	void SetFade(const void* Viewer, double Fade);
+	/** For one of the two players: 0 is solid, 1 is gone */
+	void SetFade(int32 Viewer, double Fade);
+	bool IsSeenThrough() const { return Seen.Any(); }
 	/** 0 to 1 of its windows */
 	void BreakWindows(double Share);
 	double GetWindows() const { return Windows; }
@@ -91,8 +91,7 @@ private:
 	bool bStump = false;
 
 	double Windows = 0.0;
-	TArray<TPair<const void*, double>> Fades;
-	bool bShownFaded = false;
+	FSeenThrough Seen;
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Base;

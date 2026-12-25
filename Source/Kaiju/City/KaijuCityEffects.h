@@ -78,6 +78,8 @@ private:
 	void Prepare(UWorld& World);
 	static UGeometryCollectionComponent* Lay(UWorld& World, const UBuildingData& Kind, const FTransform& Where, const FVector& Speed, const FVector& Spin, const FLinearColor& Tint);
 	void RattleWindows();
+	/** Loads what the buildings near a monster, or in the way of a falling one, can turn into. Too late, and they show as a few huge triangles. */
+	void LoadAhead(double Dt);
 	/** Cars under a foot are flat, and those beside it are kicked aside. */
 	void StepOnCars(const AMonsterCharacter& Monster, const FVector& Step, double Strength);
 	/** Nothing is left to see of cars under a fallen building. */
@@ -93,5 +95,6 @@ private:
 	TArray<FSmoke> Smokes;
 	TArray<FCloud> Clouds;
 	double GlassRest = 0.0;
+	double NextLoad = 0.0;
 	FRandomStream Random { 1933 };
 };

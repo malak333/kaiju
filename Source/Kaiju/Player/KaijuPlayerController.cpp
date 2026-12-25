@@ -189,7 +189,8 @@ FMonsterCameraStats AKaijuPlayerController::Framing(const AMonsterCharacter& Mon
 
 int32 AKaijuPlayerController::GetIndex() const
 {
-	return GetLocalPlayer() && GetLocalPlayer()->GetGameInstance()->GetFirstGamePlayer() != GetLocalPlayer() ? 1 : 0;
+	const UGameInstance* Game = GetLocalPlayer() ? GetLocalPlayer()->GetGameInstance() : nullptr;
+	return Game && Game->GetFirstGamePlayer() != GetLocalPlayer() ? 1 : 0;
 }
 
 bool AKaijuPlayerController::IsInMatch() const

@@ -91,6 +91,13 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 	// Her head is well above her shoulders.
 	Arc.AimHeight = Up > 0.5 ? Who->GetData()->Height * 0.3 : Who->GetData()->Height * (Who->GetData()->Front > Who->GetData()->Radius ? 0.68 : 0.54);
 
+	const FVector Along = Who->GetActorForwardVector();
+	const UMonsterData& Body = *Who->GetData();
+	const bool bLong = Body.Front > Body.Radius && Up < 0.5;
+	Arc.AimAhead = bLong ? (Body.Front - Body.Back) * 0.5 : 0.0;
+	const FVector Head = Feet + Along * Body.Front * 1.1 + FVector(0, 0, Body.Height);
+	const FVector Tail = Feet - Along * Body.Back * 1.6 + FVector(0, 0, Body.Height * 0.7);
+
 	double Room[Ways], Leaves[Ways];
 	for (int32 I = 0; I < Ways; ++I)
 	{
@@ -106,7 +113,11 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 			// A roof can hide someone who lies in the street although it wouldn't hide them standing.
 			Room[I] = FMath::Min<double>(Room[I], Hit.Time);
 		}
-		Leaves[I] = AStreetProps::Hides(World, To, Feet, Size, Who->GetData()->Height);
+		// A wolf whose head is behind a corner is no picture. Her tail may be, if there is nothing better.
+		const bool bHead = !bLong || !InTheWay(World, Head, To, 2.0, Hit) || Hit.bStartPenetrating;
+		Room[I] = bHead ? Room[I] : FMath::Min<double>(Room[I], Hit.Time);
+		const bool bTail = !bLong || !InTheWay(World, Tail, To, 1.0, Hit) || Hit.bStartPenetrating;
+		Leaves[I] = AStreetProps::Hides(World, To, Feet, Size, Body.Height) + (bTail ? 0.0 : 0.3);
 		if (Leaves[I] > 0.25)
 		{
 			// Fine to look from, but not to swing to.
@@ -145,11 +156,16 @@ FMatchShots::FArc FMatchShots::FindArc(const UWorld& World, const AMonsterCharac
 		// Walled in on every side: then from above the roofs.
 		return FindArc(World, Who, Far, Side, 1.0, Other);
 	}
-	for (int32 I = 0; I <= 4 && Up < 0.5; ++I)
+	for (int32 I = 0; I <= 4; ++I)
 	{
 		FMinimalViewInfo Lens;
 		LookAlong(Arc, I * 0.25, 1.05, 0.0, Lens);
-		AStreetProps::ClearLens(World, Lens.Location / Kaiju::Metre, LensRoom);
+		if (Up < 0.5)
+		{
+			AStreetProps::ClearLens(World, Lens.Location / Kaiju::Metre, LensRoom);
+		}
+		// Someone who went down lies there, and is not half as high.
+		AStreetProps::ClearView(World, Lens.Location / Kaiju::Metre, Feet, Size, Body.Height * (Up < 0.5 ? 1.0 : 0.4));
 	}
 	return Arc;
 }
@@ -198,7 +214,7 @@ void FMatchShots::LookAlong(const FArc& Arc, double Share, double Closer, double
 	const FVector Feet = Who->GetFeet() / Kaiju::Metre;
 	const double Yaw = Arc.Yaw + Arc.Swing * (Share * 2.0 - 1.0);
 	const FVector Camera = Feet + FRotator(0.0, Yaw, 0.0).Vector() * Arc.Distance * Closer + FVector(0, 0, Arc.Height);
-	FRotator Look = (Feet + FVector(0, 0, Arc.AimHeight) - Camera).Rotation();
+	FRotator Look = (Feet + Who->GetActorForwardVector() * Arc.AimAhead + FVector(0, 0, Arc.AimHeight) - Camera).Rotation();
 	Look.Yaw += Aside;
 	Out.Location = Camera * Kaiju::Metre;
 	Out.Rotation = Look;

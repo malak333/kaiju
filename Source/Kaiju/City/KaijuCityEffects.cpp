@@ -7,7 +7,9 @@
 #include "Components/DecalComponent.h"
 #include "Effects/KaijuEffects.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineModule.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -15,6 +17,10 @@
 #include "KaijuUnits.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PBDRigidsSolver.h"
+#include "Rendering/NaniteResources.h"
+#include "RenderingThread.h"
+#include "RendererInterface.h"
+#include "StaticMeshResources.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
@@ -39,6 +45,11 @@ namespace
 	/** A run this fast blows out windows this near. */
 	constexpr double GlassSpeed = 45.0;
 	constexpr double GlassReach = 20.0;
+	/** Metres from a monster within which buildings can be hit before their next state is loaded, and how often that is looked at */
+	constexpr double LoadWithin = 45.0;
+	constexpr double LoadEvery = 0.25;
+	/** The most the engine keeps a request for */
+	constexpr uint32 LoadFrames = 30;
 
 	double SizeOf(EBuildingClass Class) { return Class == EBuildingClass::Weak ? 0.45 : Class == EBuildingClass::Medium ? 0.75 : 1.0; }
 }
@@ -377,6 +388,7 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 	}
 	GlassRest -= DeltaTime;
 	RattleWindows();
+	LoadAhead(DeltaTime);
 
 	for (FMark& One : Marks)
 	{
@@ -473,6 +485,54 @@ void UKaijuCityEffects::Tick(float DeltaTime)
 			Pieces->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 	}
+}
+
+void UKaijuCityEffects::LoadAhead(double Dt)
+{
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	NextLoad -= Dt;
+	if (NextLoad > 0.0 || !City)
+	{
+		return;
+	}
+	NextLoad = LoadEvery;
+	TArray<TPair<FVector2D, double>, TInlineAllocator<8>> Near;
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		// Where it is, and where it will be in a moment.
+		const FVector2D At = FVector2D(It->GetFeet()) / Kaiju::Metre;
+		Near.Emplace(At, LoadWithin);
+		Near.Emplace(At + FVector2D(It->GetVelocity()) / Kaiju::Metre * 0.7, LoadWithin);
+	}
+	for (const ADestructibleBuilding* Building : City->GetBuildings())
+	{
+		if (Building && !Building->IsStanding() && Building->GetState() != EBuildingState::Rubble)
+		{
+			const FFallingPiece& Piece = Building->GetPiece();
+			Near.Emplace(Piece.Hinge + Piece.Direction * Piece.Length * 0.5, Piece.Length * 0.5 + 10.0);
+		}
+	}
+	TArray<const Nanite::FResources*> Wanted;
+	for (const ADestructibleBuilding* Building : City->GetBuildings())
+	{
+		if (Building && Building->IsStanding() && Near.ContainsByPredicate([Building](const TPair<FVector2D, double>& One) { return Building->GetFootprint().Distance(One.Key) < One.Value; }))
+		{
+			for (const UStaticMesh* Mesh : { Building->Data->Damaged.Get(), Building->Data->Top.Get(), Building->Data->Stump.Get() })
+			{
+				if (Mesh && Mesh->HasValidNaniteData())
+				{
+					Wanted.AddUnique(Mesh->GetRenderData()->NaniteResourcesPtr.Get());
+				}
+			}
+		}
+	}
+	ENQUEUE_RENDER_COMMAND(KaijuLoadAhead)([Wanted = MoveTemp(Wanted)](FRHICommandListImmediate&)
+	{
+		for (const Nanite::FResources* One : Wanted)
+		{
+			GetRendererModule().PrefetchNaniteResource(One, LoadFrames);
+		}
+	});
 }
 
 void UKaijuCityEffects::ForEachDebris(TFunctionRef<void(UGeometryCollectionComponent&)> Do) const

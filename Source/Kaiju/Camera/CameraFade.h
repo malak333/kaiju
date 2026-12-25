@@ -8,7 +8,8 @@ class AMonsterCharacter;
 class FCameraFade
 {
 public:
-	void Update(const AMonsterCharacter& Monster, const FVector& Camera, double Dt);
+	/** Viewer is the player who looks through this camera, 0 or 1. Rival is somebody else who should be seen too, or null. */
+	void Update(const AMonsterCharacter& Monster, const FVector& Camera, double Dt, int32 Viewer = 0, const AMonsterCharacter* Rival = nullptr);
 	void Clear();
 
 	/** How far a building has faded, 0 to 1 */
@@ -24,4 +25,5 @@ private:
 	};
 
 	TArray<FFaded> Faded;
+	int32 Player = 0;
 };

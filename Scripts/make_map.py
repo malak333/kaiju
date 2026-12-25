@@ -1,4 +1,4 @@
-"""Builds L_NewYork: a compact waterfront, 4 blocks across and 6 deep, with docks to the south and a river to the east.
+"""Builds L_NewYork: a compact waterfront, 4 blocks across and 6 deep, with docks to the south, a river on either side, and the city going on to the north.
 
 Run make_city.py first. It builds the level again from nothing, losing changes made in the editor; move things here instead.
 Metres. X is east and Y is south, so the harbour lies at large Y and the towers stand at small Y.
@@ -23,7 +23,9 @@ COLUMNS = [-270, -90, 90, 270]
 ROWS = [-275, -165, -55, 55, 165, 275]
 # Towers furthest from the water, low streets next to it: every street down to the docks shows the whole skyline.
 PLAN = ["MTTT", "MTTM", "MMPM", "MMMM", "LLLL", "LLLL"]
-WEST, EAST, NORTH, SHORE = -380, 392, -345, 437
+WEST, EAST, NORTH, SHORE = -388, 392, -345, 437
+# The island goes on this far to the north, where nobody can go.
+FAR_NORTH = NORTH - 700
 WATER = -2.0
 
 
@@ -65,7 +67,12 @@ def slab(label, x0, y0, x1, y1, top, thick, paint, solid=False, pitch=0.0, roll=
     return actor
 
 
+MISSING = {n for n in ("PierShed", "Ferry", "Pilings", "Pilings_2", "Anchorage", "StreetEnd_1", "StreetEnd_2", "StreetEnd_3") if not assets.does_asset_exist(f"/Game/City/Props/SM_{n}")}
+
+
 def thing(name, x, y, z=0, yaw=0, label=None):
+    if name in MISSING:
+        return None
     """Something that never moves and nobody touches."""
     actor = spawn(unreal.StaticMeshActor, x, y, z, yaw=yaw, label=label or name)
     mesh = actor.static_mesh_component
@@ -337,6 +344,7 @@ def docks():
         thing("Quay", x, SHORE - 1.75, 0, label=f"Quay_S{i}")
     for i, y in enumerate(range(NORTH + 10, SHORE, 20)):
         thing("Quay", EAST - 1.75, y, 0, -90, label=f"Quay_E{i}")
+        thing("Quay", WEST + 1.75, y, 0, 90, label=f"Quay_W{i}")
     building("Crane", -210, 415, 90, 0.0, (1, 1, 1))
     building("Crane", -95, 415, 90, 0.0, (1, 1, 1))
     building("Shed", 95, 395, 0, 0.0, (1, 1, 1))
@@ -370,14 +378,16 @@ def linear(hexed):
 
 
 def ground():
-    slab("Street", WEST - 300, NORTH - 300, EAST, SHORE, 0, 10, "MI_Ground_Asphalt", True)
+    slab("Street", WEST, FAR_NORTH, EAST, SHORE, 0, 10, "MI_Ground_Asphalt", True)
     for c, cx in enumerate(COLUMNS):
         for r, cy in enumerate(ROWS):
             slab(f"Walk_{c}{r}", cx - 70 - WALK, cy - 40 - WALK, cx + 70 + WALK, cy + 40 + WALK, 0.18, 0.3, "MI_Ground_Sidewalk")
-    slab("Promenade", 380, NORTH, EAST, 345, 0.18, 0.3, "MI_Ground_Sidewalk")
+    slab("Promenade_E", 380, FAR_NORTH, EAST, 345, 0.18, 0.3, "MI_Ground_Sidewalk")
+    slab("Promenade_W", WEST, FAR_NORTH, -380, 345, 0.18, 0.3, "MI_Ground_Sidewalk")
     # Giants can wade out a little way. The bed is low enough to be wet and high enough to climb out of again.
-    slab("Bed_South", WEST - 300, SHORE, EAST + 400, SHORE + 400, -4.0, 10, "MI_Ground_Dirt", True)
-    slab("Bed_East", EAST, NORTH - 300, EAST + 400, SHORE, -4.0, 10, "MI_Ground_Dirt", True)
+    slab("Bed_South", WEST - 400, SHORE, EAST + 400, SHORE + 400, -4.0, 10, "MI_Ground_Dirt", True)
+    slab("Bed_East", EAST, FAR_NORTH, EAST + 400, SHORE, -4.0, 10, "MI_Ground_Dirt", True)
+    slab("Bed_West", WEST - 400, FAR_NORTH, WEST, SHORE, -4.0, 10, "MI_Ground_Dirt", True)
     water = spawn(unreal.StaticMeshActor, 0, 0, WATER, label="Water")
     mesh = water.static_mesh_component
     mesh.set_static_mesh(PLANE)
@@ -385,40 +395,66 @@ def ground():
     mesh.set_collision_profile_name("NoCollision")
     mesh.set_editor_property("cast_shadow", False)
     water.set_actor_scale3d(unreal.Vector(12000, 12000, 1))
-    # The end of the arena: house fronts on land, open water at sea.
-    for label, box in dict(West=(WEST - 20, NORTH - 20, WEST, SHORE + 90), North=(WEST - 20, NORTH - 20, EAST + 90, NORTH), South=(WEST - 20, SHORE + 70, EAST + 90, SHORE + 90),
+    # The end of the arena: house fronts and wreckage on land, open water at sea.
+    for label, box in dict(West=(WEST - 80, NORTH - 20, WEST - 60, SHORE + 90), North=(WEST - 80, NORTH - 20, EAST + 80, NORTH), South=(WEST - 80, SHORE + 70, EAST + 80, SHORE + 90),
                            East=(EAST + 60, NORTH - 20, EAST + 80, SHORE + 90)).items():
         slab(f"Edge_{label}", *box, 300, 320, None, True, hidden=True, profile="Building")
 
 
+def backdrop(mesh, x, y, yaw=0.0, stretch=1.0, shade=(1, 1, 1), label=None):
+    """Something nobody reaches, but behind which the camera can end up."""
+    actor = spawn(unreal.BackdropPiece, x, y, yaw=yaw, label=label or f"Beyond_{x:.0f}_{y:.0f}")
+    actor.set_editor_property("mesh", mesh)
+    actor.set_editor_property("tint", unreal.LinearColor(*shade, 1))
+    actor.set_actor_scale3d(unreal.Vector(1, 1, stretch))
+    return actor
+
+
 def beyond():
-    """The city goes on where nobody can go. The streets stay open to the horizon and to the low sun."""
-    def row(name, x, y, yaw, stretch):
-        data = DATA.get(name) or assets.load_asset(f"/Game/City/Buildings/{name}/DA_{name}")
-        fixed.add(name, x, y, 0, yaw, (1, 1, stretch), mesh=data.get_editor_property("intact"), use="FIXED")
-    for depth, base in ((0, 24), (1, 64), (2, 130), (3, 175)):
-        for cx in [-270 - 180] + COLUMNS:
+    """Water on three sides. To the north the city goes on, but wreckage closes the avenues."""
+    def house(name):
+        return (DATA.get(name) or assets.load_asset(f"/Game/City/Buildings/{name}/DA_{name}")).get_editor_property("intact")
+    for depth, base in enumerate((24, 67, 136, 184)):
+        for cx in COLUMNS:
             for i in (-1, 1):
-                names = MID if depth < 2 else HIGH + MID
-                row(dice.choice(names), cx + i * 33, NORTH - base - depth * 3, dice.choice((0, 180)), dice.uniform(0.85, 1.2))
-        for cy in ROWS:
-            for i in (-1, 1):
-                names = (LOW[:6] if cy > 100 else MID)
-                row(dice.choice(names), WEST - base - depth * 3, cy + i * 17.5 + (0 if cy > 100 else 0), 0, dice.uniform(0.85, 1.25))
+                name = dice.choice(MID if depth < 2 else HIGH + MID)
+                backdrop(house(name), cx + i * 33, NORTH - base, dice.choice((0, 180)), dice.uniform(0.85, 1.2), dice.choice(SHADES))
+    for cx in COLUMNS:
+        for i, (y0, y1) in enumerate(((NORTH - 90, NORTH - 5), (NORTH - 210, NORTH - 112))):
+            slab(f"Walk_N{i}_{cx}", cx - 75, y0, cx + 75, y1, 0.18, 0.3, "MI_Ground_Sidewalk")
+    for i, ax in enumerate(AVENUES):
+        backdrop(prop(f"StreetEnd_{i % 3 + 1}" if not MISSING else f"Rubble_{i + 1}"), ax + (-3 if i == 0 else 3 if i == 4 else 0), NORTH - 15, 90, label=f"StreetEnd_{ax}")
+    # Seen along the shore only
+    for y in range(NORTH - 235, FAR_NORTH, -46):
+        for x in (-330, -262, 270, 335):
+            name = dice.choice(MID + HIGH[:2])
+            fixed.add(name, x, y, 0, dice.choice((0, 180)), (1, 1, dice.uniform(0.8, 1.2)), mesh=house(name), use="FIXED")
+    for y in range(NORTH - 10, FAR_NORTH, -20):
+        fixed.add("Quay", EAST - 1.75, y, 0, -90, use="FIXED")
+        fixed.add("Quay", WEST + 1.75, y, 0, 90, use="FIXED")
+    for y in range(NORTH - 75, FAR_NORTH, -125):
+        thing("PierShed", WEST - 64, y, 0, 180, label=f"PierShed_{y}")
+
     strips = ["Skyline_1", "Skyline_2", "Skyline_3"]
+    for x, name in ((-100, strips[0]), (500, strips[1])):
+        fixed.add(name, x, FAR_NORTH - 20, 0, 0, (1, 1, 1.0), use="FIXED")
     for i in range(-3, 4):
-        fixed.add(strips[i % 3], i * 600 - 100, -900 - 60 * (i % 2), 0, 0, (1, 1, 1.0), use="FIXED")
-        fixed.add(strips[(i + 1) % 3], -1000 - 60 * (i % 2), i * 600, 0, -90, (1, 1, 0.8), use="FIXED")
+        fixed.add(strips[(i + 1) % 3], -1650 - 50 * (i % 2), i * 600 + 100, WATER, -90, (1, 1, 0.45), use="FIXED")
         fixed.add(strips[(i + 2) % 3], 1750 + 50 * (i % 2), i * 600 - 200, WATER, 90, (1, 1, 0.42), use="FIXED")
         fixed.add(strips[i % 3], i * 600 + 300, 2600 + 80 * (i % 2), WATER, 180, (1, 1, 0.5), use="FIXED")
-    for x, y, half in ((1750, 0, 1), (0, 2600, 0)):
-        slab(f"Far_shore_{x}", x if half else -3200, y - 2600 if half else y, x + 600 if half else 3200, y + 2600 if half else y + 600, 1.5, 6, "MI_Ground_Concrete")
+    for label, box in dict(E=(1750, -2600, 2350, 2600), S=(-3200, 2600, 3200, 3200), W=(-2250, -2600, -1650, 2600)).items():
+        slab(f"Far_shore_{label}", *box, 1.5, 6, "MI_Ground_Concrete")
     thing("Bridge", 480 + 550, -110, WATER, 0)
     # Its near end lies in a stone anchorage on the shore.
-    for label, box in dict(Anchorage=(462, -132, 520, -88, 41, 48), Anchorage_foot=(456, -138, 526, -82, 14, 20)).items():
-        slab(label, *box[:4], box[4], box[5], "MI_Limestone")
+    thing("Anchorage", 491, -110)
     thing("Ship", 1000, 1300, WATER, 12, label="Ship_far")
     thing("Tug", 330, SHORE + 170, WATER, -20, label="Tug_far")
+    thing("Ferry", -760, 150, WATER, 78)
+    thing("Ship", -1150, 820, WATER, -35, label="Ship_west")
+    thing("Tug", -540, -30, WATER, 115, label="Tug_west")
+    # All that is left of older piers
+    for i, (x, y, name) in enumerate(((-502, -235, "Pilings"), (-496, -20, "Pilings_2"), (-505, 215, "Pilings"), (-490, 330, "Pilings_2"))):
+        thing(name, x, y, WATER, 90 + (i % 2) * 180, label=f"Pilings_{i}")
 
 
 def sky():

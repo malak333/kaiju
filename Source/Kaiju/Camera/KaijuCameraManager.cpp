@@ -1,4 +1,5 @@
 #include "Camera/KaijuCameraManager.h"
+#include "Body/MonsterBodyComponent.h"
 #include "Effects/KaijuEffects.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -10,6 +11,7 @@
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
+#include "Player/KaijuPlayerController.h"
 
 namespace
 {
@@ -35,11 +37,18 @@ namespace
 	constexpr double GripRate = 7.0;
 	/** Two bodies need more room than one: the share it steps back by while gripped. */
 	constexpr double GripRoom = 0.4;
-	/** Metres back for each metre a body reaches ahead of its feet, when it comes at the camera at full speed. */
-	constexpr double ComingRoom = 0.9;
-	/** The share it steps back by for arms or a head raised as high as they go. */
-	constexpr double ReachRoom = 0.3;
-	constexpr double RoomRate = 5.0;
+	/** Metres of rock or fur round a joint, and from a wolf's head to the tip of her nose */
+	constexpr double Flesh = 4.0;
+	constexpr double Muzzle = 11.0;
+	/** Room for a head is made quickly and given back slowly, or the picture would nod with every step. Per second. */
+	constexpr double RoomRate = 9.0;
+	constexpr double RoomReturns = 1.2;
+	/** Metres between two monsters within which a rival the view is locked on to is kept whole, too */
+	constexpr double Together = 90.0;
+	/** Degrees it looks down for someone in front of the own monster, and how quickly */
+	constexpr double MostClimb = 22.0;
+	constexpr double ClimbRate = 3.0;
+	constexpr double ClimbReturns = 1.5;
 	/** A body is this much wider than its radius for a camera that goes through it: arms, and the lens itself. */
 	constexpr double LensRoom = 1.6;
 	/** Seconds. After a cut walls in the way are gone at once: nobody wants to watch them fade. */
@@ -77,6 +86,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 {
 	// Before and after a fight everyone sees the same scene.
 	const UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
+	const AKaijuPlayerController* Player = Cast<AKaijuPlayerController>(PCOwner);
 	double Black = 0.0;
 	if (Match && Match->GetShots().Look(OutVT.POV, Black))
 	{
@@ -94,7 +104,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 		}
 		if (const AMonsterCharacter* Focus = Match->GetShots().GetFocus())
 		{
-			Fade.Update(*Focus, OutVT.POV.Location, bCut ? LongAgo : DeltaTime);
+			Fade.Update(*Focus, OutVT.POV.Location, bCut ? LongAgo : DeltaTime, Player ? Player->GetIndex() : 0);
 		}
 		return;
 	}
@@ -114,7 +124,8 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 		Following = Monster;
 		Pivot = LastFeet = Feet;
 		Lift = 0.0;
-		Room = 0.0;
+		Room = FHeadRoom();
+		Climb = 0.0;
 		Fov = Stats.FieldOfView;
 		ViewPitchMin = Stats.PitchMin;
 		ViewPitchMax = Stats.PitchMax;
@@ -133,10 +144,18 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 
 	FRotator Control = PCOwner->GetControlRotation();
 	Control.Yaw += TestYaw;
-	const double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
-	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * (TestDistance * (1.0 + GripRoom * Gripped)) * Kaiju::Metre;
+	const double Far = TestDistance * (1.0 + GripRoom * Gripped) * Kaiju::Metre;
+	double Pitch = FMath::Clamp<double>(FRotator::NormalizeAxis(Control.Pitch), Stats.PitchMin, Stats.PitchMax);
+	Pitch -= LookOver(*Monster, Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * Far, DeltaTime);
+	FVector Camera = Pivot + KaijuCamera::Offset(Stats, Control.Yaw, Pitch, Fov) * Far;
 
-	Camera -= FRotator(0.0, Control.Yaw, 0.0).Vector() * StepBack(*Monster, Feet, Control.Yaw, DeltaTime);
+	const FVector Away = FRotator(0.0, Control.Yaw, 0.0).Vector();
+	const AMonsterCharacter* Rival = Match && Player && Player->IsLockedOn() ? Match->RivalOf(Monster) : nullptr;
+	// Trailing behind is weight when a monster runs away from the camera. When it comes closer it would only cut off its head.
+	Camera -= Away * FMath::Max(0.0, (Pivot - Feet) | Away);
+	KeepWhole(*Monster, Rival, Camera, FRotator(Pitch, Control.Yaw, 0.0), bCut ? LongAgo : DeltaTime);
+	Camera -= Away * Room.Back * Kaiju::Metre;
+	Pitch += Room.Tilt;
 
 	const double Ground = GroundBelow(*Monster, Camera);
 	const double WantedLift = FMath::Max(0.0, Ground + SoftClearance * Kaiju::Metre - Camera.Z);
@@ -153,7 +172,7 @@ void AKaijuCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float De
 	Jolt.Step(0.0, 2.6, 0.5, DeltaTime);
 	Camera.Z += FMath::Max(Jolt.At * Kaiju::Metre, Ground + HardClearance * Kaiju::Metre - Camera.Z);
 
-	Fade.Update(*Monster, Camera, bCut ? LongAgo : DeltaTime);
+	Fade.Update(*Monster, Camera, bCut ? LongAgo : DeltaTime, Player ? Player->GetIndex() : 0, Rival);
 	HideAround(*Monster, Camera);
 
 	OutVT.POV.Location = Camera;
@@ -196,17 +215,73 @@ FVector AKaijuCameraManager::FeetToFollow(const AMonsterCharacter& Monster, floa
 	return Gripped > 0.001 ? FMath::Lerp(Monster.GetFeet(), LastHolder, Gripped) : Monster.GetFeet();
 }
 
-double AKaijuCameraManager::StepBack(const AMonsterCharacter& Monster, const FVector& Feet, double Yaw, float DeltaTime)
+double AKaijuCameraManager::LookOver(const AMonsterCharacter& Monster, const FVector& Camera, float DeltaTime)
 {
-	const UMonsterData& Body = *Monster.GetData();
-	const UMonsterMovementComponent& Movement = *Monster.GetMonsterMovement();
-	const FVector Away = FRotator(0.0, Yaw, 0.0).Vector();
-	const double Coming = Movement.GetHolder() ? 0.0 : FMath::Clamp(-(Monster.GetVelocity() | Away) / Kaiju::Metre / Body.Camera.FullSpeed, 0.0, 1.0);
-	const bool bReaches = Movement.GetFight().Doing(Movement.GetFightStats(), EMoveKind::Landslide) || Movement.GetFight().Doing(Movement.GetFightStats(), EMoveKind::Unchained);
-	const double Wanted = (Coming * Body.Front * ComingRoom + (bReaches ? Body.Camera.Distance * ReachRoom : 0.0)) * Kaiju::Metre;
-	Room = FMath::Lerp(Wanted, Room, FMath::Exp(-RoomRate * DeltaTime));
-	// Trailing behind is weight when a monster runs away from the camera. When it comes closer it would only cut off its head.
-	return Room + FMath::Max(0.0, (Pivot - Feet) | Away);
+	double Wanted = 0.0;
+	const FVector Feet = Monster.GetFeet();
+	const FVector Eye(Camera.X, Camera.Y, Feet.Z);
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		// Whoever is taller can't be looked over, and in a grip the two belong together.
+		if (*It == &Monster || !It->GetData() || It->GetData()->Height > Monster.GetData()->Height || Gripped > 0.1 || It->GetMonsterMovement()->GetHolder() == &Monster)
+		{
+			continue;
+		}
+		const FVector Along = It->GetActorForwardVector() * Kaiju::Metre;
+		const FVector At(FVector2D(It->GetFeet()), Feet.Z);
+		FVector OnLine, OnBody;
+		FMath::SegmentDistToSegment(Eye, Feet, At - Along * It->GetData()->Back, At + Along * It->GetData()->Front, OnLine, OnBody);
+		const double Gap = FVector::Dist(OnLine, OnBody) / Kaiju::Metre - It->GetData()->Radius - Monster.GetData()->Radius * 0.5;
+		const double Share = FVector::Dist(Eye, OnLine) / FMath::Max(1.0, FVector::Dist(Eye, Feet));
+		Wanted = FMath::Max(Wanted, (1.0 - FMath::SmoothStep(0.0, 8.0, Gap)) * (1.0 - FMath::SmoothStep(0.84, 0.97, Share)));
+	}
+	Climb = FMath::Lerp(Wanted, Climb, FMath::Exp(-(Wanted > Climb ? ClimbRate : ClimbReturns) * DeltaTime));
+	return Climb * MostClimb;
+}
+
+void AKaijuCameraManager::KeepWhole(const AMonsterCharacter& Monster, const AMonsterCharacter* Rival, const FVector& Camera, const FRotator& View, float DeltaTime)
+{
+	const FVector Away = FRotator(0.0, View.Yaw, 0.0).Vector();
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Away);
+	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Fov * 0.5));
+	TArray<FVector2D, TInlineAllocator<64>> Points;
+	const auto Add = [&](const AMonsterCharacter& One)
+	{
+		const FTransform Place(FRotator(0.0, One.GetActorRotation().Yaw, 0.0), One.GetFeet());
+		const auto Point = [&](const FVector& Spot, double Round)
+		{
+			const FVector At = (Place.TransformPosition(Spot * Kaiju::Metre) - Camera) / Kaiju::Metre;
+			const double Ahead = At | Away;
+			// What is out of the picture at the side doesn't come in by looking up.
+			if (Ahead > 5.0 && FMath::Abs(At | Side) < Ahead * HalfWidth * 1.1)
+			{
+				Points.Emplace(Ahead, At.Z + Round);
+			}
+		};
+		const FMonsterStance& Stance = One.GetBody()->GetMotion().GetStance();
+		for (const FVector& Joint : Stance.Joints)
+		{
+			Point(Joint, Flesh);
+		}
+		const int32 Head = One.GetBody()->GetMotion().GetRig().Find(TEXT("head"));
+		if (Stance.Joints.IsValidIndex(Head) && One.GetData()->Front > One.GetData()->Radius)
+		{
+			Point(Stance.Joints[Head] + Stance.Turns[Head].RotateVector(FVector(Muzzle, 0, 0)), 1.0);
+		}
+	};
+	Add(Monster);
+	const auto Holds = [](const AMonsterCharacter& One, const AMonsterCharacter& Other) { return Other.GetMonsterMovement()->GetHolder() == &One; };
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It != &Monster && It->GetBody() && (Holds(Monster, **It) || Holds(**It, Monster) || (*It == Rival && FVector::Dist2D(It->GetFeet(), Monster.GetFeet()) < Together * Kaiju::Metre)))
+		{
+			Add(**It);
+		}
+	}
+	const FHeadRoom Wanted = KaijuCamera::HeadRoom(Points, View.Pitch, KaijuCamera::HalfViewUp(Fov, FMath::Min(Aspect(), FullScreen)));
+	const auto Go = [DeltaTime](double& Now, double Goal) { Now = FMath::Lerp(Goal, Now, FMath::Exp(-(Goal > Now ? RoomRate : RoomReturns) * DeltaTime)); };
+	Go(Room.Tilt, Wanted.Tilt);
+	Go(Room.Back, Wanted.Back);
 }
 
 void AKaijuCameraManager::HideAround(const AMonsterCharacter& Monster, const FVector& Camera)

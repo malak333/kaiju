@@ -75,7 +75,13 @@ void FMatchOverlay::Hear(EMatchEvent What, const AMonsterCharacter* Who)
 	case EMatchEvent::StormWarning: Announce(TEXT("STORM WARNING"), TEXT("It will be here at 3:33."), 3.2f, Fog); break;
 	case EMatchEvent::FinalFall: Announce(TEXT("FINAL FALL"), TEXT("Whoever goes down now stays down."), 4.f, Flame); break;
 	case EMatchEvent::Falls: Announce(NameOf(Who) + TEXT(" FALLS"), TEXT("Not for long."), 2.4f, Paper); break;
-	case EMatchEvent::Rises: Announce(TEXT("ENRAGED"), NameOf(Who) + TEXT(" is back. The rival's ultimate is ready."), 2.6f, Ember); break;
+	case EMatchEvent::Rises:
+	{
+		// Both players read this, so "the rival" would be somebody else for each of them.
+		const UKaijuMatchSubsystem* Match = Who ? Who->GetWorld()->GetSubsystem<UKaijuMatchSubsystem>() : nullptr;
+		Announce(TEXT("ENRAGED"), NameOf(Who) + TEXT(" is back. ") + NameOf(Match ? Match->RivalOf(Who) : nullptr) + TEXT("'s ultimate is ready."), 2.6f, Ember);
+		break;
+	}
 	case EMatchEvent::KnockedOut: Announce(TEXT("K.O."), FString(), 3.4f, Paper); break;
 	default: break;
 	}

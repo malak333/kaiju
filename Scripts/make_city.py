@@ -42,6 +42,9 @@ def fade_mask(g, lens=False):
     dither = g.node("MaterialFunctionCall")
     dither.set_material_function(unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
     g.join(seen, "", dither, lib.get_material_expression_input_names(dither)[0])
+    # Gone means gone, without grain. Only the foot of the walls stays, to show where a building stands.
+    dither = g.code("float High = LWCToFloat(World).z * 0.01; return Seen < 0.02 ? (Foot > 0.0 && High < Foot ? 1.0 : 0.0) : (Foot > 0.0 && High < Foot ? 1.0 : Dither);",
+                    1, World=g.node("WorldPosition"), Seen=seen, Dither=dither, Foot=number(g, "Foot", 4.0))
     shadow = g.node("ShadowReplace")
     solid = g.node("Constant", r=1.0)
     g.join(dither, "", shadow, "Default")
@@ -289,7 +292,7 @@ def materials():
     for name, images in sets.items():
         numbers = {"Tile": TILES[name], "Grime": GRIME.get(name, 1.0), "TintByBuilding": 1.0 if name in WALLS else 0.0}
         if name in LENS:
-            numbers["LensRoom"] = LENS[name]
+            numbers["LensRoom"], numbers["Foot"] = LENS[name], 0.0
         instance(name, city, numbers, pictures=images, masked=name in LENS)
         if name in ("Asphalt", "Sidewalk", "Cobble", "Dirt", "Grass", "Concrete"):
             instance(f"Ground_{name}", city, {**numbers, "IsGround": 1.0, "TintByBuilding": 0.0}, pictures=images, flat=True, twin=False)

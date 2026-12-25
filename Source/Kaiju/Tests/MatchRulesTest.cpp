@@ -170,7 +170,7 @@ bool FLockOnTest::RunTest(const FString&)
 	TestTrue(TEXT("Who is then in the picture"), Seen.X > 0.0 && FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Seen.Y), Seen.X)) < 25.0);
 	TestEqual(TEXT("The same at 30 and 120 frames"), Settle(0.0, Behind, 1.0, 1.0 / 30.0), Settle(0.0, Behind, 1.0, 1.0 / 120.0), 1.5);
 	TestEqual(TEXT("It leaves the stick alone"), Settle(0.0, Behind, 1.0, 1.0 / 60.0, 0.1), 0.0);
-	TestEqual(TEXT("And two that stand in each other's way"), Settle(0.0, FVector2D(-10.0, 3.0), 1.0, 1.0 / 60.0), 0.0);
+	TestEqual(TEXT("And two that stand in each other's way"), Settle(0.0, FVector2D(-4.0, 1.0), 1.0, 1.0 / 60.0), 0.0);
 	double Fastest = 0.0;
 	double Now = 0.0;
 	for (int32 I = 0; I < 240; ++I)
@@ -182,7 +182,7 @@ bool FLockOnTest::RunTest(const FString&)
 	}
 	TestEqual(TEXT("Straight ahead leads to the rival, not past it"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(100.0, 0.0), 10.0), 0.0, 0.01);
 	TestEqual(TEXT("But where the player looks, if they just did"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(100.0, 0.0), 0.1), -20.0, 0.01);
-	TestEqual(TEXT("And past someone right here"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(12.0, 0.0), 10.0), -20.0, 0.01);
+	TestEqual(TEXT("And past someone right here"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(4.0, 0.0), 10.0), -20.0, 0.01);
 	TestTrue(TEXT("It never swings wildly"), Fastest <= Stats.FastestTurn + 0.1);
 	return true;
 }

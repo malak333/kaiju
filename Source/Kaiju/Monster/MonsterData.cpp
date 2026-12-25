@@ -32,6 +32,8 @@ void UMonsterData::FillStartingNumbers(EMonsterKind Kind)
 		StepShake = 0.55f;
 		StepVolume = 1.f;
 		Camera = FMonsterCameraStats();
+		// He is so wide that a rival has to stand further to the side to be seen past him.
+		Camera.LockOn.Aside = 23.f;
 	}
 	else
 	{

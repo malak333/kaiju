@@ -12,8 +12,8 @@
 
 namespace
 {
-	/** Enough to read the fight through it, and still see that a building is there. */
-	constexpr double MostFade = 0.85;
+	/** Completely: grain over the fight is worse than a missing wall. The material leaves the foot of the building. */
+	constexpr double MostFade = 1.0;
 	constexpr double FadeOutTime = 0.2;
 	/** Nobody wants to see the inside of a wall: around the lens it goes away completely, and at once. */
 	constexpr double GoneTime = 0.06;

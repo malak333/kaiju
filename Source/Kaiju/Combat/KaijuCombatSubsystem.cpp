@@ -2,13 +2,10 @@
 #include "City/DestructibleBuilding.h"
 #include "City/KaijuCitySubsystem.h"
 #include "City/MooredShip.h"
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "KaijuUnits.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/MonsterCharacter.h"
 #include "Monster/MonsterData.h"
 #include "Monster/MonsterMovementComponent.h"
@@ -20,7 +17,6 @@ namespace
 	constexpr double WaveSpeed = 150.0;
 	/** Anything heavier than a car is thrown less. */
 	constexpr double CarMass = 1500.0;
-	constexpr int32 MostCracks = 16;
 	/** How fast two bodies that overlap part, in m/s */
 	constexpr double FastestPush = 30.0;
 	/** Two grabs at once: both are open this long, and part this fast. */
@@ -475,7 +471,6 @@ void UKaijuCombatSubsystem::StartWave(const AMonsterCharacter& Monster, const FM
 			Wave.Ahead.AddUnique(Overlap.GetComponent());
 		}
 	}
-	CrackStreet(Wave.Origin, Wave.Radius * 0.25);
 	OnWave.Broadcast(Wave.Origin, Wave.Radius);
 	Waves.Add(MoveTemp(Wave));
 }
@@ -507,41 +502,4 @@ void UKaijuCombatSubsystem::RunWaves(double Dt)
 		}
 	}
 	Waves.RemoveAll([](const FWave& Wave) { return Wave.Ahead.IsEmpty(); });
-}
-
-void UKaijuCombatSubsystem::CrackStreet(const FVector& Origin, double Radius)
-{
-	if (IsRunningDedicatedServer())
-	{
-		return;
-	}
-	if (Cracks.Num() >= MostCracks)
-	{
-		if (AActor* Oldest = Cracks[0].Get())
-		{
-			Oldest->Destroy();
-		}
-		Cracks.RemoveAt(0);
-	}
-
-	// Dark splinters running outwards: a stand-in until there are real street materials.
-	AActor* Actor = GetWorld()->SpawnActor<AActor>();
-	UInstancedStaticMeshComponent* Lines = NewObject<UInstancedStaticMeshComponent>(Actor);
-	Actor->SetRootComponent(Lines);
-	Lines->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
-	UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), Lines);
-	Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.01f, 0.01f, 0.01f));
-	Lines->SetMaterial(0, Paint);
-	Lines->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Lines->SetWorldLocation(Origin);
-	Lines->RegisterComponent();
-
-	FRandomStream Random(NextSeed++);
-	for (int32 I = 0; I < 14; ++I)
-	{
-		const FRotator Way(0.0, I * 360.0 / 14.0 + Random.FRandRange(-10.f, 10.f), 0.0);
-		const double Length = Radius * Random.FRandRange(0.5f, 1.f);
-		Lines->AddInstance(FTransform(Way, Way.Vector() * Length * 0.5 * Kaiju::Metre, FVector(Length, Random.FRandRange(0.3f, 0.9f), 0.04)));
-	}
-	Cracks.Add(Actor);
 }

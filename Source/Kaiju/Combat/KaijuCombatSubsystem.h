@@ -77,9 +77,7 @@ private:
 	void KeepApart(TConstArrayView<AMonsterCharacter*> Monsters, double Dt);
 	void StartWave(const AMonsterCharacter& Monster, const FMonsterStrike& Strike, double Force);
 	void RunWaves(double Dt);
-	void CrackStreet(const FVector& Origin, double Radius);
 
 	TArray<FWave> Waves;
-	TArray<TWeakObjectPtr<AActor>> Cracks;
 	int32 NextSeed = 1;
 };

@@ -1,7 +1,7 @@
 """Brings the models, textures and sounds from Art/Generated into Unreal and hands them to the monsters and the effects.
 
 Run the scripts in Scripts/art first, and make_content.py. Needs a renderer: -AllowCommandletRendering and no -nullrhi.
-KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray does only those parts. A part whose files are missing is skipped and said so.
+KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray,Cracks does only those parts. A part whose files are missing is skipped and said so.
 KAIJU_ART_FROM=<folder> takes the files from somewhere else.
 """
 import glob
@@ -12,7 +12,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
-PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray,Cracks").split(",") if p]
 
 
 def body_material():
@@ -126,10 +126,11 @@ def dust():
     age, seed, thick, size, shade = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.3, 0.2, 0.6, 1.0, 0.0)))
     uv = g.node("TextureCoordinate")
 
-    # Turns each square to face the camera.
+    # Turns each square to face the camera. A shade above 1 means fire, and fire is taller than it is wide.
     local = g.node("PreSkinnedPosition")
-    face = g.code("return ((ResolvedView.ViewRight * (UV.x - 0.5) + ResolvedView.ViewUp * (0.5 - UV.y)) * 100.0 - Local) * Size;",
-                  3, UV=uv, Local=local, Size=size)
+    face = g.code("float2 Shape = Shade > 1.0 ? float2(0.62, 1.55) : 1.0;\n"
+                  "return ((ResolvedView.ViewRight * (UV.x - 0.5) * Shape.x + ResolvedView.ViewUp * (0.5 - UV.y) * Shape.y) * 100.0 - Local) * Size;",
+                  3, UV=uv, Local=local, Size=size, Shade=shade)
     g.finish(face, "", P.MP_WORLD_POSITION_OFFSET)
 
     # Seed picks one of the four puffs and turns it, slowly turning on.
@@ -146,8 +147,13 @@ def dust():
     g.finish(normal, "", P.MP_NORMAL)
 
     color = g.node("VectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.40, 0.35, 0.29, 1))
-    tint = g.code("return lerp(Color.rgb, Shade > 0 ? float3(0.035, 0.033, 0.032) : float3(0.80, 0.80, 0.79), abs(Shade)) * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"), Shade=shade)
+    tint = g.code("return lerp(Color.rgb, Shade > 0 ? float3(0.035, 0.033, 0.032) : float3(0.80, 0.80, 0.79), min(1.0, abs(Shade))) * (0.55 + 0.6 * Puff.z);", 3, Color=color, Puff=(puff, "RGB"), Shade=shade)
     g.finish(tint, "", P.MP_BASE_COLOR)
+    # Yellow inside and red at the edges
+    fire = g.code("float Hot = smoothstep(0.35, 0.95, Alpha * Puff.z) * saturate(Shade - 1.0);\n"
+                  "return lerp(float3(0.75, 0.085, 0.008), float3(1.0, 0.36, 0.06), Hot) * max(0.0, Shade - 1.0) * Fire;", 3, Shade=shade, Puff=(puff, "RGB"), Alpha=(puff, "A"),
+                  Fire=g.node("ScalarParameter", parameter_name="Fire", default_value=1.0))
+    g.finish(fire, "", P.MP_EMISSIVE_COLOR)
     rough = g.node("Constant", r=1.0)
     g.finish(rough, "", P.MP_ROUGHNESS)
     shine = g.node("Constant", r=0.0)
@@ -255,6 +261,52 @@ def spray():
     save(data)
 
 
+def cracks():
+    """Broken asphalt, laid on the street from above: craters, and the footprints of giants."""
+    kinds = sorted(os.path.basename(f)[:-len("_Color.png")] for what in ("Crack", "Step") for f in glob.glob(f"{SOURCE}/T_{what}_*_Color.png"))
+    if not kinds:
+        unreal.log_warning("KAIJU skipped the cracks: none painted")
+        return
+    looks = []
+    for kind in kinds:
+        maps = {}
+        for name in ("Color", "Normal", "ORM"):
+            maps[name] = texture(f"{kind}_{name}.png", "/Game/Effects", name)
+            # Nothing else would load it in time: a blow shows it from one frame to the next.
+            maps[name].set_editor_property("never_stream", True)
+            save(maps[name])
+        looks.append(maps)
+
+    g = Graph("/Game/Effects/M_Cracks", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, material_domain=unreal.MaterialDomain.MD_DEFERRED_DECAL)
+    samples = {}
+    for name, sampler in (("Color", "SAMPLERTYPE_COLOR"), ("Normal", "SAMPLERTYPE_NORMAL"), ("ORM", "SAMPLERTYPE_MASKS")):
+        samples[name] = g.node("TextureSampleParameter2D", parameter_name=name, texture=looks[0][name])
+        samples[name].set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, sampler))
+    # It runs outwards while the blow lands.
+    hides = g.code("return Hides * Strength * saturate((Grown * 1.3 - length(UV - 0.5) * 2.0) / 0.3);", 1, UV=g.node("TextureCoordinate"), Hides=(samples["Color"], "A"),
+                   Strength=g.node("ScalarParameter", parameter_name="Strength", default_value=1.0), Grown=g.node("ScalarParameter", parameter_name="Grown", default_value=1.0))
+    g.finish(hides, "", P.MP_OPACITY)
+    g.finish(samples["Color"], "RGB", P.MP_BASE_COLOR)
+    g.finish(samples["Normal"], "RGB", P.MP_NORMAL)
+    g.finish(samples["ORM"], "G", P.MP_ROUGHNESS)
+    parent = g.save()
+
+    made = {"Crack": [], "Step": []}
+    for kind, maps in zip(kinds, looks):
+        name = "MI_" + kind[2:]
+        path = f"/Game/Effects/{name}"
+        one = assets.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(name, "/Game/Effects", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        lib.set_material_instance_parent(one, parent)
+        for key, image in maps.items():
+            lib.set_material_instance_texture_parameter_value(one, key, image)
+        lib.update_material_instance(one)
+        made[kind.split("_")[1]].append(save(one))
+    data = effects()
+    data.set_editor_property("cracks", made["Crack"])
+    data.set_editor_property("footprints", made["Step"])
+    save(data)
+
+
 for part in PARTS:
-    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray}[part]()
+    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray, "Cracks": cracks}[part]()
 unreal.log("KAIJU art ready")

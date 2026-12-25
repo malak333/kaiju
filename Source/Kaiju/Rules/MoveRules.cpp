@@ -12,6 +12,8 @@ namespace
 	constexpr double UnchainedPush = 2.0;
 	/** m/s lost each second by a boulder that is pulled back */
 	constexpr double RollBrake = 16.0;
+	/** Times its turn rate, when it swings clear of a wall */
+	constexpr double SwingShare = 1.25;
 	/** Share of the way off a wall that leads straight away from it, at the least */
 	constexpr double ClearOfWall = 0.35;
 
@@ -114,9 +116,17 @@ namespace KaijuRules
 	{
 		const double Push = FMath::Min(Input.Stick.Size(), 1.0);
 		const bool bPushing = Push > StickDeadZone;
-		const double Wanted = bPushing ? FMath::RadiansToDegrees(FMath::Atan2(Input.Stick.Y, Input.Stick.X)) : State.Yaw;
+		const bool bSwings = !Input.Swing.IsZero();
+		const FVector2D& Goal = bSwings ? Input.Swing : Input.Stick;
+		const double Wanted = bPushing || bSwings ? FMath::RadiansToDegrees(FMath::Atan2(Goal.Y, Goal.X)) : State.Yaw;
 		const double Off = FMath::FindDeltaAngleDegrees(State.Yaw, Wanted);
-		if (bPushing)
+		if (bSwings)
+		{
+			const double Before = State.Yaw;
+			StepTurn(State, Stats, Off, SwingShare, Dt);
+			State.Velocity = State.Velocity.GetRotated(FMath::FindDeltaAngleDegrees(Before, State.Yaw));
+		}
+		else if (bPushing)
 		{
 			StepTurn(State, Stats, Off, FMath::Max(Input.TurnShare, 0.001), Dt);
 		}
@@ -132,7 +142,7 @@ namespace KaijuRules
 		double Side = State.Velocity | Right;
 
 		// Facing away from where it wants to go, it has to slow down and come round first.
-		const double Facing = FMath::Cos(FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(State.Yaw, Wanted)));
+		const double Facing = bSwings ? 1.0 : FMath::Cos(FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(State.Yaw, Wanted)));
 		const double Aligned = FMath::Clamp((Facing + 0.35) / 1.35, 0.0, 1.0);
 		const double Top = Input.bSprint ? Stats.GearSpeeds[State.Gear] : Stats.WalkSpeed;
 		const double Target = bPushing ? Top * Push * Aligned * Input.SpeedShare : 0.0;
@@ -171,6 +181,29 @@ namespace KaijuRules
 			Way = Along + Normal * ClearOfWall;
 		}
 		return Way.GetSafeNormal();
+	}
+
+	double SwingRoom(const FMonsterMoveStats& Stats, double Speed, double In)
+	{
+		const double Radius = Speed / FMath::DegreesToRadians(TurnRate(Stats, Speed) * SwingShare);
+		return Radius * (1.0 - FMath::Sqrt(FMath::Max(0.0, 1.0 - In * In))) + Speed * In * Stats.TurnEase * 0.5;
+	}
+
+	FVector2D AlongWall(const FVector2D& Going, const FVector2D& Stick, const FVector2D& Normal)
+	{
+		const FVector2D Along(-Normal.Y, Normal.X);
+		const double Side = Going | Along;
+		return (FMath::Abs(Side) > 0.05 ? Side : Stick | Along) < 0.0 ? -Along : Along;
+	}
+
+	FVector2D StickBesideWall(const FVector2D& Stick, const FVector2D& Going, const FVector2D& Normal)
+	{
+		const double Push = Stick.Size(), In = -(Stick | Normal);
+		if (In <= 0.0)
+		{
+			return Stick;
+		}
+		return (Stick | Going) < -0.3 * Push ? Stick + Normal * In * 2.0 : AlongWall(Going, Stick, Normal) * Push;
 	}
 
 	double HelpAim(double Yaw, const FVector2D& ToTarget, double Help)

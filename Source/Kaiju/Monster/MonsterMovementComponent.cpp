@@ -162,6 +162,7 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 		Fight.Advance(FightStats, Sense(), Step / Parts);
 		ActOnFight(Step / Parts);
 		BreakThrough(Step / Parts);
+		GlanceOff();
 		LeaveBuildings();
 		Super::PerformMovement(Step / Parts);
 		if (bStoppedDead)
@@ -170,6 +171,7 @@ void UMonsterMovementComponent::PerformMovement(float DeltaTime)
 			bStoppedDead = false;
 		}
 	}
+	LieClear(Step);
 	StopIgnoringLeftBuildings();
 	PartFromMonsters();
 	TellNews();
@@ -201,10 +203,11 @@ void UMonsterMovementComponent::BreakThrough(double Dt)
 			continue;
 		}
 		const FBuildingToughness& Toughness = City->ToughnessOf(*Building);
+		const double Speed = Velocity.Size2D() / Kaiju::Metre, In = FMath::Clamp(-(Way | Hit.ImpactNormal.GetSafeNormal2D()), 0.0, 1.0);
 		FMonsterCrash Crash;
 		Crash.Building = Building;
 		Crash.Thing = Building;
-		Crash.Speed = Velocity.Size2D() / Kaiju::Metre * FMath::Clamp(-(Way | Hit.ImpactNormal.GetSafeNormal2D()), 0.0, 1.0);
+		Crash.Speed = Speed * In;
 		Crash.Direction = FVector2D(Way);
 		Crash.bThrown = bThrown;
 		Crash.bThrough = true;
@@ -215,10 +218,9 @@ void UMonsterMovementComponent::BreakThrough(double Dt)
 		}
 		else
 		{
-			// Nothing small stops them, and hardly anything a boulder.
-			Crash.bThrough = Building->GetClassOf() == EBuildingClass::Weak ? Crash.Speed >= City->GetData().WadeSpeed
-				: IsRolling() && KaijuRules::GoesThrough(Toughness, Crash.Speed);
+			Crash.bThrough = WadesThrough(*Building, Speed, In);
 			Loss *= City->GetData().WadeLoss / FMath::Sqrt(CastChecked<AMonsterCharacter>(CharacterOwner)->GetData()->Mass);
+			Loss = FMath::Min(Loss, Speed * 0.5);
 		}
 		if (!Crash.bThrough)
 		{
@@ -232,6 +234,19 @@ void UMonsterMovementComponent::BreakThrough(double Dt)
 		Velocity.X = Way.X * Left;
 		Velocity.Y = Way.Y * Left;
 	}
+}
+
+bool UMonsterMovementComponent::WadesThrough(const ADestructibleBuilding& Building, double Speed, double In) const
+{
+	const UKaijuCitySubsystem& City = *GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	if (Building.GetClassOf() == EBuildingClass::Weak || Speed * In < City.GetData().WadeSpeed)
+	{
+		// Nothing small stops them.
+		return Speed * In >= City.GetData().WadeSpeed;
+	}
+	// The bigger ones only give way to a boulder at speed, and to a wolf unchained, who has the force of her last gear from the first step.
+	const double Drive = Fight.Unchained > 0.0 ? Stats.TopSpeed() : IsRolling() ? Speed : 0.0;
+	return KaijuRules::GoesThrough(City.ToughnessOf(Building), Drive * In);
 }
 
 void UMonsterMovementComponent::StopIgnoringLeftBuildings()

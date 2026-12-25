@@ -149,6 +149,8 @@ private:
 	void LoseGears();
 	/** Looks where this step leads and breaks through whatever gives way, before the engine stops the monster at the wall. */
 	void BreakThrough(double Dt);
+	/** Whether a building lets it through on its own feet: m/s, and how steeply it comes, from 0 to 1 */
+	bool WadesThrough(const ADestructibleBuilding& Building, double Speed, double In) const;
 	void StopIgnoringLeftBuildings();
 
 	/** What this launch already crashed into */
@@ -172,12 +174,27 @@ private:
 	void Rebuild(const FMonsterSpecial& Special);
 	/** What a move leaves of its speed and turning */
 	void LimitInput(FMonsterMoveInput& Input) const;
+	/** The way it is moving, or facing when it stands */
+	FVector2D Going() const;
+	/** Unchained, not even a tower stops her: she comes round along it in time and keeps running. */
+	void GlanceOff();
+	/** A wall that won't give way, how steeply a way leads into it, from 0 to 1, and how far off it is, in metres */
+	struct FStop
+	{
+		ADestructibleBuilding* Building = nullptr;
+		FVector2D Normal = FVector2D(1.0, 0.0);
+		double In = 0.0;
+		double Off = 0.0;
+	};
+	bool FindStop(const FVector2D& Way, double Within, FStop& Out) const;
 	void DropFromGrip();
 	/** Where its holder wants it, in metres */
 	FVector HeldAt() const;
 	double HeldYaw() const;
 	/** Speed that a body inside a building keeps until it is out, and the way out for one that stopped in there. */
 	void LeaveBuildings();
+	/** The visible body lies far beyond its capsule: small houses under it break, and it comes out of every wall that stands. In flight it comes round, to hit a wall with its flank. */
+	void LieClear(double Dt);
 	void PartFromMonsters();
 
 	TWeakObjectPtr<AMonsterCharacter> Rival;
@@ -190,6 +207,13 @@ private:
 	/** Speed when the move began, and speed to run on with after a hop. Below 0 there is none. */
 	double RunIn = 0.0;
 	double RunOn = -1.0;
+	/** Degrees that a lying body still has to come round to get out of a wall, and how fast it does and slides, in degrees/s and m/s */
+	double LieTurn = 0.0;
+	double LieSpin = 0.0;
+	double LieSlide = 0.0;
+	/** Where she swings to instead of running into a wall, and which way a wall right beside her faces. Zero for none. */
+	FVector2D Swing = FVector2D::ZeroVector;
+	FVector2D WallBeside = FVector2D::ZeroVector;
 	bool bWall = false;
 	FVector WallPoint = FVector::ZeroVector;
 	FVector2D WallNormal = FVector2D(1.0, 0.0);

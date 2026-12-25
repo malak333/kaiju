@@ -79,6 +79,8 @@ struct FMonsterMoveInput
 	double Firmness = 1.0;
 	/** The last gear, whatever happens, and twice the push to get there */
 	bool bUnchained = false;
+	/** Not zero: it comes round to this way as fast as it can and takes all its speed along, wherever the stick points. */
+	FVector2D Swing = FVector2D::ZeroVector;
 };
 
 struct FMonsterMoveState
@@ -111,6 +113,15 @@ namespace KaijuRules
 
 	/** Where something that bounces off a wall goes. Normal points away from the wall; the way out always leads clear of it. */
 	KAIJU_API FVector2D KickWay(const FVector2D& Coming, const FVector2D& Stick, const FVector2D& Normal);
+
+	/** How far off a wall it has to begin to swing to end up running along it, in metres. In is how steeply it comes, from 0 to 1. */
+	KAIJU_API double SwingRoom(const FMonsterMoveStats& Stats, double Speed, double In);
+
+	/** The way along a wall, on the side where it is going already. Going straight at the wall, the stick decides. */
+	KAIJU_API FVector2D AlongWall(const FVector2D& Going, const FVector2D& Stick, const FVector2D& Normal);
+
+	/** What a wall right beside a runner leaves of the stick: never the way into it. Whoever wants to go back turns round on the open side. */
+	KAIJU_API FVector2D StickBesideWall(const FVector2D& Stick, const FVector2D& Going, const FVector2D& Normal);
 
 	/** Turns a leap towards a target close to its way: by up to Help degrees, and not at all if it is further off than that. */
 	KAIJU_API double HelpAim(double Yaw, const FVector2D& ToTarget, double Help);

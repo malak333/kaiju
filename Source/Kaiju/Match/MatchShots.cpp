@@ -17,6 +17,8 @@ namespace
 	constexpr double RoundTime = 150.0;
 	/** Seconds the intro stays with each monster */
 	constexpr double IntroShot = 1.2;
+	/** It starts from black, because light needs a moment to spread in a city that was just loaded. */
+	constexpr double IntroFade = 0.6;
 	/** Share of the wanted distance that has to be free for a picture from the street */
 	constexpr double TooClose = 0.6;
 	/** Nothing thin stands this near to a scene's camera. Metres. */
@@ -257,6 +259,7 @@ bool FMatchShots::Look(FMinimalViewInfo& Out, double& Fade) const
 		{
 			return false;
 		}
+		Fade = FMath::Clamp(1.0 - Time / IntroFade, 0.0, 1.0);
 		LookAlong(Arcs[Who], In / IntroShot * 0.5, 1.16 - In * 0.07, 0.0, Out);
 		return true;
 	}

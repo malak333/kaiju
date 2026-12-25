@@ -37,6 +37,8 @@ private:
 	AActor* FindStart(EMonsterKind Kind) const;
 	UMonsterData* LoadData(EMonsterKind Kind) const;
 	AMonsterCharacter* SpawnMonster(EMonsterKind Kind, const FTransform& Where);
+	/** The first picture is a monster as big as the screen. Without its textures it would be a lump of clay for a second. */
+	void WaitForTextures() const;
 	void Hear(EMatchEvent What, const AMonsterCharacter* Who);
 	/** One line in Saved/Logs/Matches.csv and one in the log */
 	void Write() const;

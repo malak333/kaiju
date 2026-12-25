@@ -17,15 +17,15 @@ namespace KaijuCamera
 		return Stats.FieldOfView + Stats.Widen * FMath::Square(FMath::Clamp(Speed / Stats.FullSpeed, 0.0, 1.0));
 	}
 
-	double FitDistance(double Aspect)
+	FMonsterCameraStats Fit(const FMonsterCameraStats& Stats, double Aspect)
 	{
-		return FMath::Clamp(FMath::Pow((16.0 / 9.0) / FMath::Max(Aspect, 0.1), 0.62), 1.0, 1.6);
-	}
-
-	double FitFieldOfView(double FieldOfView, double Aspect)
-	{
-		const double Narrower = Aspect / (16.0 / 9.0);
-		return Narrower >= 0.99 ? FieldOfView : FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5)) * FMath::Sqrt(Narrower)));
+		FMonsterCameraStats Result = Stats;
+		const double Narrower = FMath::Clamp(Aspect / (16.0 / 9.0), 0.2, 1.0);
+		const auto Shrink = [Narrower](double Degrees) { return FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Degrees)) * FMath::Sqrt(Narrower))); };
+		Result.FieldOfView = 2.0 * Shrink(Stats.FieldOfView * 0.5);
+		Result.Distance = Stats.Distance * FMath::Pow(Narrower, -0.3);
+		Result.LockOn.Aside = Shrink(Stats.LockOn.Aside);
+		return Result;
 	}
 
 	double PastRival(const FLockOnStats& Stats, double Distance, double Behind)

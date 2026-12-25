@@ -2,6 +2,7 @@
 
 #include "Body/BodyMotion.h"
 #include "Camera/CameraFade.h"
+#include "Camera/CameraRules.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Match/MatchShots.h"
 #include "KaijuCameraManager.generated.h"
@@ -17,6 +18,9 @@ class KAIJU_API AKaijuCameraManager : public APlayerCameraManager
 public:
 	/** 0 to 1. Shakes die down by themselves, and a stronger one replaces a weaker one. */
 	void Shake(double Strength);
+
+	/** How it frames a monster in the part of the screen that this player has */
+	FMonsterCameraStats Framing(const AMonsterCharacter& Monster) const;
 
 	/** The player's own setting, 0 to 1 */
 	double ShakeShare = 1.0;

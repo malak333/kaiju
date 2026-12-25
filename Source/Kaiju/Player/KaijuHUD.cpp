@@ -27,6 +27,7 @@ namespace
 	constexpr float RecentRuns = 0.45f;
 	constexpr float LowHealth = 0.25f;
 	constexpr float NoteStays = 1.3f;
+	constexpr float RebuildToldFor = 5.f;
 	constexpr float ReminderFor = 20.f;
 	constexpr int32 ReminderFights = 3;
 	constexpr float Edge = 64.f;
@@ -200,9 +201,28 @@ void AKaijuHUD::DrawMine(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt
 	}
 	DrawHealth(Ink, MyHealth, X, Y, Wide, 16.f);
 	DrawUltimate(Ink, Mine, X, Y + 38.f, Wide, Dt);
-	if (!IsGolem(Mine))
+	if (IsGolem(Mine))
+	{
+		DrawRebuild(Ink, Mine, X + Wide + 26.f, Y - 14.f, Dt);
+	}
+	else
 	{
 		DrawGears(Ink, Mine, X + Wide, Y - 34.f);
+	}
+}
+
+void AKaijuHUD::DrawRebuild(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y, float Dt)
+{
+	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
+	const UMonsterMovementComponent& Movement = *Mine.GetMonsterMovement();
+	const EMonsterState State = Movement.GetFight().State;
+	bCanRebuild = Mine.GetHealthShare() < 0.85 && State != EMonsterState::Fallen && State != EMonsterState::Pinned && State != EMonsterState::Held && City
+		&& City->NearestPile(FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, Movement.GetFightStats().Signature.Within);
+	RebuildSeen = FMath::FInterpConstantTo(RebuildSeen, bCanRebuild ? 1.f : 0.f, Dt, 5.f);
+	if (RebuildSeen > 0.f)
+	{
+		const float Button = Ink.Button(EKaijuControl::Signature, GetDevice(), X, Y, 42.f, RebuildSeen);
+		Ink.Write(TEXT("REBUILD"), X + Button + 14.f, Y + 9.f, Text(EInkFace::Bold, 25.f, Fade(Paper, RebuildSeen), EInkAlign::Left, 110));
 	}
 }
 
@@ -422,13 +442,13 @@ void AKaijuHUD::DrawDanger(FKaijuInk& Ink, const AMonsterCharacter& Mine)
 
 void AKaijuHUD::DrawHint(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt)
 {
-	const UKaijuCitySubsystem* City = GetWorld()->GetSubsystem<UKaijuCitySubsystem>();
 	const EMonsterState State = Mine.GetMonsterMovement()->GetFight().State;
 	const bool bPinned = State == EMonsterState::Pinned || State == EMonsterState::Held;
-	const bool bRubble = !bPinned && IsGolem(Mine) && Mine.GetHealthShare() < 0.85 && State != EMonsterState::Fallen && City
-		&& City->NearestPile(FVector2D(Mine.GetActorLocation()) / Kaiju::Metre, Mine.GetMonsterMovement()->GetFightStats().Signature.Within);
+	// The middle belongs to the fight, so this is explained there only until it is known.
+	const bool bRubble = !bPinned && bCanRebuild && RebuildTold < RebuildToldFor && IsNew();
 	const bool bShow = bPinned || bRubble;
 	HintSeen = FMath::FInterpConstantTo(HintSeen, bShow ? 1.f : 0.f, Dt, 5.f);
+	RebuildTold += bRubble ? Dt : 0.f;
 	NoteAge += Dt;
 	if (bPinned)
 	{
@@ -456,11 +476,16 @@ void AKaijuHUD::DrawWords(FKaijuInk& Ink, EKaijuControl Control, const TCHAR* Wo
 	Ink.Write(Words, X + Button + 16.f, Y + 10.f, Style);
 }
 
-void AKaijuHUD::DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const
+bool AKaijuHUD::IsNew() const
 {
 	const UKaijuSession* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKaijuSession>() : nullptr;
+	return Session && !Session->AreBots() && Session->GetSave().Fights < ReminderFights;
+}
+
+void AKaijuHUD::DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const
+{
 	const float Time = Match.GetClock();
-	if (!Session || Session->AreBots() || Session->GetSave().Fights >= ReminderFights || Time > ReminderFor)
+	if (!IsNew() || Time > ReminderFor)
 	{
 		return;
 	}

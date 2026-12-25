@@ -168,12 +168,18 @@ void AKaijuPlayerController::LookAt(const AMonsterCharacter& Rival)
 	const AMonsterCharacter* Mine = GetWatched();
 	if (Mine && Mine->GetData())
 	{
-		const FMonsterCameraStats& Camera = Mine->GetData()->Camera;
+		const FMonsterCameraStats Camera = Framing(*Mine);
 		const FVector To = Rival.GetActorLocation() - Mine->GetActorLocation();
 		// Without the lock-on, ahead is where the view looks, and that shouldn't be the next house.
 		const double Past = IsLockedOn() ? KaijuCamera::PastRival(Camera.LockOn, To.Size2D() / Kaiju::Metre, Camera.Distance) : SlightlyPast;
 		SetControlRotation(FRotator(Camera.RestPitch, To.Rotation().Yaw - Past, 0.0));
 	}
+}
+
+FMonsterCameraStats AKaijuPlayerController::Framing(const AMonsterCharacter& Monster) const
+{
+	const AKaijuCameraManager* Camera = Cast<AKaijuCameraManager>(PlayerCameraManager);
+	return Camera ? Camera->Framing(Monster) : Monster.GetData()->Camera;
 }
 
 int32 AKaijuPlayerController::GetIndex() const
@@ -210,7 +216,7 @@ void AKaijuPlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 	const auto Flies = [](const AMonsterCharacter* One) { return One->GetMonsterMovement()->GetFight().State == EMonsterState::Launched; };
-	const FMonsterCameraStats& Camera = Mine->GetData()->Camera;
+	const FMonsterCameraStats Camera = Framing(*Mine);
 	FRotator View = GetControlRotation();
 	View.Yaw = KaijuCamera::LockOn(Camera.LockOn, View.Yaw, FVector2D(Rival->GetActorLocation() - Mine->GetActorLocation()) / Kaiju::Metre, Camera.Distance, Untouched,
 		Flies(Mine) || Flies(Rival), DeltaTime);

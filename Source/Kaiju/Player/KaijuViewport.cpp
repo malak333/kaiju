@@ -267,6 +267,10 @@ void UKaijuViewport::ApplySettings()
 		{
 			Audio->SetTransientPrimaryVolume(Session->GetSave().Volume);
 		}
+		if (IConsoleVariable* Most = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.MaxScreenPercentage")))
+		{
+			Most->Set(Session->GetSave().Sharpness * 100.f, ECVF_SetByCode);
+		}
 		for (int32 I = 0; I < 2; ++I)
 		{
 			const AKaijuPlayerController* Player = GetPlayer(I);

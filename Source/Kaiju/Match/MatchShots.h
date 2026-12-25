@@ -42,7 +42,6 @@ public:
 	double IntroShare() const;
 
 private:
-	/** A slow walk along a part of a circle round someone. Metres and degrees. */
 	/** Where a camera would like to be: this far to either side of a way, and this much more or less doesn't matter. Degrees. */
 	struct FSide
 	{
@@ -52,6 +51,7 @@ private:
 	};
 	static FSide BestSide(const AMonsterCharacter& Who);
 
+	/** A slow walk along a part of a circle round someone. Metres and degrees. */
 	struct FArc
 	{
 		TWeakObjectPtr<const AMonsterCharacter> Who;

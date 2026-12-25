@@ -1,5 +1,6 @@
 #include "Player/KaijuGameMode.h"
 #include "Bot/KaijuBotController.h"
+#include "ContentStreaming.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
@@ -25,6 +26,8 @@ namespace
 	constexpr int32 MonsterCount = 2;
 	/** Two computers that can't finish each other are stopped here, in seconds. */
 	constexpr float LongestBotFight = 900.f;
+	/** Seconds. On a slow disk the fight starts anyway. */
+	constexpr float LongestWait = 3.f;
 
 	FString KindName(EMonsterKind Kind)
 	{
@@ -81,6 +84,8 @@ void AKaijuGameMode::StartPlay()
 		}
 	}
 
+	WaitForTextures();
+
 	UKaijuMatchSubsystem* Match = GetWorld()->GetSubsystem<UKaijuMatchSubsystem>();
 	Match->OnMatchEvent.AddUObject(this, &AKaijuGameMode::Hear);
 	UKaijuViewport* Screen = UKaijuViewport::Of(this);
@@ -97,6 +102,18 @@ void AKaijuGameMode::StartPlay()
 		Match->Halt(true);
 		Screen->GetMenu().Open(Start == EKaijuStart::Title ? EMenuPage::Title : Start == EKaijuStart::Fight ? EMenuPage::Join : EMenuPage::Choose);
 	}
+}
+
+void AKaijuGameMode::WaitForTextures() const
+{
+	for (TActorIterator<AMonsterCharacter> It(GetWorld()); It; ++It)
+	{
+		// 0 stands for always: they are never far away.
+		It->PrestreamTextures(0.f, true);
+	}
+	const double Before = FPlatformTime::Seconds();
+	const int32 Missing = IStreamingManager::Get().StreamAllResources(LongestWait);
+	UE_LOG(LogKaiju, Log, TEXT("Textures were ready after %.2f s, %d are missing"), FPlatformTime::Seconds() - Before, Missing);
 }
 
 bool AKaijuGameMode::NeedsSecond(UKaijuViewport& Screen) const

@@ -29,6 +29,7 @@ namespace
 	constexpr float SlideStep = 0.1f;
 	constexpr float SlowestLook = 0.3f;
 	constexpr float FastestLook = 2.3f;
+	constexpr float LeastSharp = 0.5f;
 
 	FInkText Text(EInkFace Face, float Size, const FLinearColor& Color, EInkAlign Align = EInkAlign::Left, int32 Spacing = 0)
 	{
@@ -256,12 +257,8 @@ void FKaijuMenu::Build()
 		AddOptions(EItem::Vibration, TEXT("VIBRATION"), { TEXT("Off"), TEXT("On") }, Save.bVibration ? 1 : 0);
 		if (UGameUserSettings* Screen = GEngine->GetGameUserSettings())
 		{
-			float Share, Value, Least, Most;
-			Screen->GetResolutionScaleInformationEx(Share, Value, Least, Most);
 			AddOptions(EItem::FullScreen, TEXT("FULL SCREEN"), { TEXT("Off"), TEXT("On") }, Screen->GetFullscreenMode() == EWindowMode::Windowed ? 0 : 1);
-			// 0 lets the engine choose.
-			Value = Value <= 0.f ? 100.f : Value;
-			AddSlide(EItem::Sharpness, TEXT("SHARPNESS"), (Value - 50.f) / 50.f, FString::Printf(TEXT("%d"), FMath::RoundToInt(Value)));
+			AddSlide(EItem::Sharpness, TEXT("SHARPNESS"), (Save.Sharpness - LeastSharp) / (1.f - LeastSharp), Percent(Save.Sharpness));
 			AddOptions(EItem::Detail, TEXT("DETAIL"), { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") }, Screen->GetOverallScalabilityLevel() < 0 ? 3 : Screen->GetOverallScalabilityLevel());
 		}
 		Add(EItem::Back, TEXT("BACK"));
@@ -361,10 +358,7 @@ void FKaijuMenu::Slide(EItem What, float To)
 	case EItem::LookSpeed: Save.LookSpeed = FMath::Lerp(SlowestLook, FastestLook, To); break;
 	case EItem::Volume: Save.Volume = To; break;
 	case EItem::Shake: Save.Shake = To; break;
-	case EItem::Sharpness:
-		GEngine->GetGameUserSettings()->SetResolutionScaleValueEx(50.f + 50.f * To);
-		GEngine->GetGameUserSettings()->ApplySettings(false);
-		break;
+	case EItem::Sharpness: Save.Sharpness = FMath::Lerp(LeastSharp, 1.f, To); break;
 	default: break;
 	}
 	Owner.ApplySettings();

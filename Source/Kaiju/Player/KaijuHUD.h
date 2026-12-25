@@ -41,6 +41,8 @@ private:
 	void DrawMine(FKaijuInk& Ink, const AMonsterCharacter& Mine, float Dt);
 	void DrawUltimate(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y, float Wide, float Dt);
 	void DrawGears(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y) const;
+	/** Golem's button for healing, while there is rubble to do it with */
+	void DrawRebuild(FKaijuInk& Ink, const AMonsterCharacter& Mine, float X, float Y, float Dt);
 	void DrawRival(FKaijuInk& Ink, const AMonsterCharacter& Rival, float Dt);
 	void DrawWhereRival(FKaijuInk& Ink, const AMonsterCharacter& Mine, const AMonsterCharacter& Rival, float Dt);
 	/** Buildings hide it from this player. */
@@ -52,6 +54,8 @@ private:
 	/** A button and a few words, low in the middle */
 	void DrawWords(FKaijuInk& Ink, EKaijuControl Control, const TCHAR* Words, const FLinearColor& Color, float Seen, float Grown) const;
 	void DrawReminder(FKaijuInk& Ink, const AMonsterCharacter& Mine, const UKaijuMatchSubsystem& Match) const;
+	/** The first few fights explain more. */
+	bool IsNew() const;
 	void DrawNumbers(const AMonsterCharacter& Mine);
 	void Write(const FString& Text, float X, float Y);
 	EKaijuDevice GetDevice() const;
@@ -65,6 +69,11 @@ private:
 	float ReadyFor = 0.f;
 	bool bReadyTold = false;
 	float HintSeen = 0.f;
+	bool bCanRebuild = false;
+	/** 0 to 1 */
+	float RebuildSeen = 0.f;
+	/** Seconds it was explained in the middle of the screen */
+	float RebuildTold = 0.f;
 	/** 0 to 1: how much the mark over a hidden rival shows */
 	float Covered = 0.f;
 	const TCHAR* NoteWords = TEXT("");

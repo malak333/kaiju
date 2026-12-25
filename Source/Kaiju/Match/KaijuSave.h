@@ -55,4 +55,8 @@ public:
 
 	UPROPERTY()
 	bool bVibration = true;
+
+	/** The most of the screen's own resolution that is drawn, 0.5 to 1. It goes lower by itself where that keeps the game smooth. */
+	UPROPERTY()
+	float Sharpness = 0.85f;
 };

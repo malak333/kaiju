@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Camera/CameraRules.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "Rules/FightRules.h"
@@ -138,6 +139,8 @@ protected:
 private:
 	/** The first monster nobody plays, for the commands above */
 	AMonsterCharacter* FindRival() const;
+	/** How this player's camera frames a monster */
+	FMonsterCameraStats Framing(const AMonsterCharacter& Monster) const;
 	void BuildInput();
 	void OnMove(const FInputActionValue& Value);
 	void OnLookStick(const FInputActionValue& Value);

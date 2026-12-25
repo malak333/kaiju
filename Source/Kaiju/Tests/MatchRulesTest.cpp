@@ -184,6 +184,27 @@ bool FLockOnTest::RunTest(const FString&)
 	TestEqual(TEXT("But where the player looks, if they just did"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(100.0, 0.0), 0.1), -20.0, 0.01);
 	TestEqual(TEXT("And past someone right here"), KaijuCamera::Ahead(Stats, -20.0, FVector2D(4.0, 0.0), 10.0), -20.0, 0.01);
 	TestTrue(TEXT("It never swings wildly"), Fastest <= Stats.FastestTurn + 0.1);
+
+	FMonsterCameraStats Camera;
+	TestEqual(TEXT("A full screen is what the numbers are meant for"), KaijuCamera::Fit(Camera, 16.0 / 9.0).Distance, Camera.Distance, 0.01f);
+	TestEqual(TEXT("A wider one keeps the monster as big"), KaijuCamera::Fit(Camera, 21.0 / 9.0).FieldOfView, Camera.FieldOfView, 0.01f);
+	for (const double Aside : { 17.0, 23.0 })
+	{
+		Camera.LockOn.Aside = Aside;
+		const FMonsterCameraStats Half = KaijuCamera::Fit(Camera, 8.0 / 9.0);
+		TestTrue(TEXT("Half a screen still shows what is beside a monster"), Half.FieldOfView > 50.0);
+		for (const double Distance : { 30.0, 80.0, 350.0 })
+		{
+			double View = 0.0;
+			for (int32 I = 0; I < 300; ++I)
+			{
+				View = KaijuCamera::LockOn(Half.LockOn, View, FVector2D(Distance, 0.0), Half.Distance, 10.0, false, 1.0 / 60.0);
+			}
+			const FVector2D From = FVector2D(Distance, 0.0).GetRotated(-View) + FVector2D(Half.Distance, 0.0);
+			const double At = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(From.Y), From.X));
+			TestTrue(TEXT("And the rival well inside it"), At > Half.LockOn.Aside * 0.4 && At < Half.FieldOfView * 0.5 * 0.7);
+		}
+	}
 	return true;
 }
 

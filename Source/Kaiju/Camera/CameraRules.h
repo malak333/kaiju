@@ -106,10 +106,11 @@ namespace KaijuCamera
 	/** Where the view heads for at a speed in m/s. */
 	KAIJU_API double WantedFieldOfView(const FMonsterCameraStats& Stats, double Speed);
 
-	/** The same picture for a part of the screen: a narrower one shows less to the sides and more above and below. */
-	KAIJU_API double FitFieldOfView(double FieldOfView, double Aspect);
-	/** How many times as far away the camera has to stand to keep a whole monster and some street in a narrower picture */
-	KAIJU_API double FitDistance(double Aspect);
+	/**
+	 * The same picture for a part of the screen, Aspect being its width over its height. A narrower one shows less to the sides
+	 * and more above and below, from a little further away, and the rival stands closer to its middle.
+	 */
+	KAIJU_API FMonsterCameraStats Fit(const FMonsterCameraStats& Stats, double Aspect);
 
 	/**
 	 * The view's new yaw. ToRival goes from the own monster to the other one. Untouched is how long ago the player last turned

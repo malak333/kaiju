@@ -29,6 +29,8 @@ public:
 	TArray<FVector> GetJoints() const;
 	/** Where the visible body really is: lying it is far outside of the space it stands in. */
 	FLyingBody GetLying() const;
+	/** The tip of its nose in the world, in metres. Only someone with a snout has one that is worth asking for. */
+	TOptional<FVector> GetMuzzle() const;
 
 	/** Puts it on top of something that appeared under it. */
 	void StandOn(const AActor& Thing);

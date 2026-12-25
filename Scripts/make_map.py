@@ -101,12 +101,25 @@ class Crowd:
 
 
 street, fixed = Crowd(), Crowd()
+# StreetProps takes whatever is lower than 8.9 m away as soon as it comes near a lens. Trees dissolve there leaf by leaf, so none of them may be lower.
 HEIGHTS = dict(Lamp=8.5, TrafficLight=7.0, Hydrant=0.9, Bin=1.0, Bench=1.0, Mailbox=1.3, Newsstand=3.0, Subway=3.9, Steam=3.1, BusStop=2.9, Barrier=1.1,
-               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Lawnfence=1.0, Fountain=6.0, Billboard=13)
+               Scaffold=4.2, Tree_1=12, Tree_2=10, Tree_3=14, Tree_4=9, Tree_5=12, Tree_6=9, Shrub_1=1.5, Shrub_2=1.3, Lawnfence=1.0, Fountain=6.0, Billboard=13)
+# How far the leaves of each kind of tree reach from its trunk, and the bed of earth and fallen leaves under it.
+CROWNS, BEDS = {1: 4.3, 2: 3.4, 3: 6.0, 4: 2.0}, {1: 4.8, 2: 4.3, 3: 6.7, 4: 2.9}
 
 
 def stand(name, x, y, yaw=0.0, scale=1.0, z=None):
-    street.add(name, x, y, 0.18 if z is None else z, yaw, scale, height=HEIGHTS[name], use="STEAMS" if name == "Steam" else "TIPS")
+    # What is built into the ground doesn't go over in one piece.
+    rooted = name in ("Fountain", "Subway")
+    (fixed if rooted else street).add(name, x, y, 0.18 if z is None else z, yaw, scale, height=HEIGHTS[name], use="FIXED" if rooted else "STEAMS" if name == "Steam" else "TIPS")
+
+
+def tree(kind, x, y, yaw, scale=1.0, z=None):
+    """One of four kinds. Of planes and pears there are two different ones, so that a row of them doesn't look cast. On a sidewalk it gets a pit."""
+    odd = int(x * 7 + y * 3) % 2
+    stand(f"Tree_{ {1: 5, 4: 6}.get(kind, kind) if odd else kind}", x, y, yaw, scale, z)
+    if z is None:
+        fixed.add("Treepit", x, y, 0.18, 180 * odd, use="FIXED")
 
 
 # ---- buildings
@@ -160,7 +173,7 @@ def high_block(cx, cy):
     for x in range(-60, 61, 15):
         for side in (-1, 1):
             if dice.random() < 0.6:
-                stand(f"Tree_{dice.choice((2, 4))}", cx + x + dice.uniform(-2, 2), cy + side * 36, dice.uniform(0, 360), dice.uniform(0.6, 0.8))
+                tree(dice.choice((2, 4)), cx + x + dice.uniform(-2, 2), cy + side * 36, dice.uniform(0, 360), dice.uniform(0.6, 0.8))
             elif dice.random() < 0.5:
                 stand("Bench", cx + x, cy + side * 34.5, 90 * side)
 
@@ -211,30 +224,36 @@ AVENUES = [-360, -180, 0, 180, 360]
 STREETS = [-330, -220, -110, 0, 110, 220, 330]
 
 
+def lanes(ax, y0, y1):
+    for dx in (-0.25, 0.25):
+        paint(ax + dx, (y0 + y1) / 2, 0.18, y1 - y0, True)
+    for dx in (-7.5, 7.5):
+        for i in range(int((y1 - y0) // 9)):
+            paint(ax + dx, y0 + 3 + i * 9, 0.2, 3.2)
+
+
+def crossing(ax, sy):
+    for side in (-1, 1):
+        # Zebra bars run along the traffic.
+        for i in range(-11, 12):
+            paint(ax + i * 1.25, sy + side * 12.7, 0.6, 3.4)
+        for i in range(-7, 8):
+            paint(ax + side * 17.6, sy + i * 1.25, 3.4, 0.6)
+        paint(ax + side * 7.3, sy + side * 16.0, 14.0, 0.45)
+        paint(ax + side * 21.0, sy - side * 4.9, 0.45, 9.4)
+
+
 def markings():
     for ax in AVENUES:
         for sy0, sy1 in zip(STREETS, STREETS[1:]):
-            y0, y1 = sy0 + 24, sy1 - 24
-            for dx in (-0.25, 0.25):
-                paint(ax + dx, (y0 + y1) / 2, 0.18, y1 - y0, True)
-            for dx in (-7.5, 7.5):
-                for i in range(int((y1 - y0) // 9)):
-                    paint(ax + dx, y0 + 3 + i * 9, 0.2, 3.2)
+            lanes(ax, sy0 + 24, sy1 - 24)
+        for sy in STREETS:
+            crossing(ax, sy)
     for sy in STREETS:
         for a0, a1 in zip(AVENUES, AVENUES[1:]):
             x0, x1 = a0 + 29, a1 - 29
             for dy in (-0.25, 0.25):
                 paint((x0 + x1) / 2, sy + dy, x1 - x0, 0.18, True)
-    for ax in AVENUES:
-        for sy in STREETS:
-            for side in (-1, 1):
-                # Zebra bars run along the traffic.
-                for i in range(-11, 12):
-                    paint(ax + i * 1.25, sy + side * 12.7, 0.6, 3.4)
-                for i in range(-7, 8):
-                    paint(ax + side * 17.6, sy + i * 1.25, 3.4, 0.6)
-                paint(ax + side * 7.3, sy + side * 16.0, 14.0, 0.45)
-                paint(ax + side * 21.0, sy - side * 4.9, 0.45, 9.4)
 
 
 def furniture():
@@ -248,7 +267,7 @@ def furniture():
                     if i % 2 == (side > 0):
                         stand("Lamp", x, y, 90 * side)
                     elif kind != "L" or dice.random() < 0.35:
-                        stand(f"Tree_{dice.randint(1, 4)}", x, y + side * -0.8, dice.uniform(0, 360), dice.uniform(0.6, 0.85))
+                        tree(dice.randint(1, 4), x, y + side * -0.8, dice.uniform(0, 360), dice.uniform(0.6, 0.85))
                     if dice.random() < 0.4:
                         stand(dice.choice(("Hydrant", "Bin", "Mailbox", "Bin")), x + dice.uniform(4, 9), y, 90 * side)
             for side, x in ((-1, x0 - 4.2), (1, x1 + 4.2)):
@@ -309,28 +328,92 @@ def traffic():
 
 
 def park(cx, cy):
-    slab("Lawn", cx - 68, cy - 38, cx + 68, cy + 38, 0.3, 0.3, "MI_Ground_Grass")
-    slab("Path_X", cx - 70, cy - 2.6, cx + 70, cy + 2.6, 0.34, 0.3, "MI_Ground_Dirt")
-    slab("Path_Y", cx - 2.6, cy - 40, cx + 2.6, cy + 40, 0.345, 0.3, "MI_Ground_Dirt")
-    slab("Plaza", cx - 12, cy - 12, cx + 12, cy + 12, 0.36, 0.3, "MI_Ground_Cobble")
-    stand("Fountain", cx, cy, z=0.35)
-    thing("Rock", cx - 45, cy + 20, 0.2, 30)
-    thing("Rock", cx + 47, cy - 22, 0.0, 200)
+    """A lawn behind a low fence. MI_Lawn paints the lawn and the two gravel paths that cross at the fountain, by where the ground lies."""
+    ground, own = 0.3, random.Random(58)
+    slab("Lawn", cx - 68.6, cy - 38.6, cx + 68.6, cy + 38.6, ground, 0.3, "MI_Lawn")
+    slab("Plaza", cx - 12, cy - 12, cx + 12, cy + 12, ground + 0.02, 0.3, "MI_Ground_Cobble")
+    stand("Fountain", cx, cy, z=ground + 0.01)
+
+    def kerb(x, y, x1, y1, z=ground, wide=1.0):
+        """From one corner to the next, or to the edge of a path."""
+        n = round(math.hypot(x1 - x, y1 - y) / 5)
+        for i in range(n):
+            part = (i + 0.5) / n
+            fixed.add("Lawnkerb", cx + x + (x1 - x) * part, cy + y + (y1 - y) * part, z, 90 if y == y1 else 0, (wide, math.hypot(x1 - x, y1 - y) / n / 5, 1), use="FIXED")
+    for a in (-1, 1):
+        # Level with the gravel where the paths go out to the street.
+        kerb(-3.0, a * 38.6, 3.0, a * 38.6, ground - 0.06)
+        kerb(a * 68.6, -3.0, a * 68.6, 3.0, ground - 0.06)
+        for b in (-1, 1):
+            kerb(a * 3.0, b * 38.6, a * 68.75, b * 38.6)
+            kerb(a * 68.6, b * 3.0, a * 68.6, b * 38.45)
+            kerb(a * 2.6, b * 12, a * 12.15, b * 12)
+            kerb(a * 12, b * 2.6, a * 12, b * 11.85)
+            # A narrow one, nearly sunk in, along both sides of the paths.
+            kerb(a * 12.15, b * 2.6, a * 68.45, b * 2.6, ground - 0.03, 0.5)
+            kerb(a * 2.6, b * 12.15, a * 2.6, b * 38.45, ground - 0.03, 0.5)
+    thing("Rock", cx - 45, cy + 20, ground, 30)
+    thing("Rock", cx + 47, cy - 22, ground, 200)
+
+    def free(x, y):
+        return abs(x) > 5 and abs(y) > 5 and math.hypot(x, y) > 17 and math.hypot(x + 45, y - 20) > 10 and math.hypot(x - 47, y + 22) > 10
+    trees = []
     for i in range(58):
         x, y = dice.uniform(-65, 65), dice.uniform(-35, 35)
-        if abs(x) > 5 and abs(y) > 5 and math.hypot(x, y) > 17 and math.hypot(x + 45, y - 20) > 10 and math.hypot(x - 47, y + 22) > 10:
-            stand(f"Tree_{dice.randint(1, 4)}", cx + x, cy + y, dice.uniform(0, 360), dice.uniform(0.8, 1.25), 0.25)
+        if free(x, y):
+            trees.append([x, y, dice.randint(1, 4), dice.uniform(0, 360), dice.uniform(0.8, 1.25)])
+    # Crowns need light. Trees that stand too close push each other away, a little at a time, until each has room of its own.
+    for _ in range(200):
+        for i, a in enumerate(trees):
+            for b in trees[:i]:
+                dx, dy = a[0] - b[0], a[1] - b[1]
+                short = 0.8 * (CROWNS[a[2]] * a[4] + CROWNS[b[2]] * b[4]) - math.hypot(dx, dy)
+                if short > 0:
+                    push = short / math.hypot(dx, dy) / 2 + 0.01
+                    for one, way in ((a, push), (b, -push)):
+                        x, y = one[0] + dx * way, one[1] + dy * way
+                        if free(x, y) and abs(x) < 65 and abs(y) < 35:
+                            one[:2] = x, y
+    for x, y, kind, yaw, scale in trees:
+        tree(kind, cx + x, cy + y, yaw, scale, ground - 0.02)
+        # At the edge of the lawn a bed is smaller, or it would lie on the sidewalk.
+        fixed.add(f"Treebed_{kind}", cx + x, cy + y, ground, own.uniform(0, 360), min(scale, (68.4 - abs(x)) / BEDS[kind], (38.4 - abs(y)) / BEDS[kind]), use="FIXED")
+    unreal.log(f"KAIJU {len(trees)} trees in the park, trunks at least {min(math.dist(a[:2], b[:2]) for i, a in enumerate(trees) for b in trees[:i]):.1f} m apart")
+
+    # Uncut grass along the fence, where no mower gets to, and here and there along the paths.
+    def grass(x, y, yaw, scale):
+        fixed.add(f"Tufts_{own.randint(1, 2)}", cx + x, cy + y, ground, yaw + 180 * own.randint(0, 1), scale, use="FIXED")
     for i in range(28):
         for side in (-1, 1):
             if abs(i * 5 - 67.5) > 4:
-                stand("Lawnfence", cx - 67.5 + i * 5, cy + side * 38.6, 90)
+                stand("Lawnfence", cx - 67.5 + i * 5, cy + side * 38.6, 90, z=ground + 0.05)
+                grass(-67.5 + i * 5, side * 38.3, 90, 1.0)
     for i in range(15):
         for side in (-1, 1):
             if abs(i * 5 - 35) > 4:
-                stand("Lawnfence", cx + side * 68.6, cy - 35 + i * 5, 0)
-    for i in range(10):
-        a = math.radians(i * 36 + 18)
-        stand("Bench", cx + 13.5 * math.cos(a), cy + 13.5 * math.sin(a), math.degrees(a) + 180, z=0.35)
+                stand("Lawnfence", cx + side * 68.6, cy - 35 + i * 5, 0, z=ground + 0.05)
+                grass(side * 68.3, -35 + i * 5, 0, 1.0)
+    for i in range(44):
+        along, side = own.uniform(15, 64), own.choice((-1, 1))
+        if i % 3:
+            grass(own.choice((-1, 1)) * along, side * own.uniform(2.75, 3.0), 90 + own.uniform(-4, 4), (1.0, own.uniform(0.3, 0.8), 0.55))
+        else:
+            grass(side * own.uniform(2.75, 3.0), own.choice((-1, 1)) * (12 + (along - 15) * 0.5), own.uniform(-4, 4), (1.0, own.uniform(0.3, 0.8), 0.55))
+    # Shrubs stand together, a step inside the fence.
+    for i in range(17):
+        x, y = own.choice((-1, 1)) * own.uniform(8, 64), own.choice((-1, 1)) * own.uniform(35.4, 36.8)
+        if i % 3 == 0:
+            x, y = own.choice((-1, 1)) * own.uniform(65.2, 66.8), own.choice((-1, 1)) * own.uniform(6, 33)
+        kind = 1 + (own.random() < 0.3)
+        for _ in range(own.randint(2, 5)):
+            sx, sy = x + own.uniform(-3.2, 3.2) * (i % 3 > 0) + own.uniform(-0.7, 0.7), y + own.uniform(-3.2, 3.2) * (i % 3 == 0) + own.uniform(-0.7, 0.7)
+            if abs(sx) < 67.2 and abs(sy) < 37.3 and all(math.dist((sx, sy), one[:2]) > 1.6 for one in trees):
+                stand(f"Shrub_{kind}", cx + sx, cy + sy, own.uniform(0, 360), own.uniform(0.75, 1.2), ground - 0.02)
+    # Two benches on each side of the fountain, with the way to it between them.
+    for quarter in range(4):
+        a = math.radians(quarter * 90)
+        for side in (-1, 1):
+            stand("Bench", cx + 10.8 * math.cos(a) - side * 5.4 * math.sin(a), cy + 10.8 * math.sin(a) + side * 5.4 * math.cos(a), quarter * 90 + 180, z=ground + 0.02)
 
 
 def docks():
@@ -424,11 +507,27 @@ def beyond():
             slab(f"Walk_N{i}_{cx}", cx - 75, y0, cx + 75, y1, 0.18, 0.3, "MI_Ground_Sidewalk")
     for i, ax in enumerate(AVENUES):
         backdrop(prop(f"StreetEnd_{i % 3 + 1}"), ax + (-3 if i == 0 else 3 if i == 4 else 0), NORTH - 15, 90, label=f"StreetEnd_{ax}")
-    # Seen along the shore only
-    for y in range(NORTH - 235, FAR_NORTH, -46):
-        for x in (-330, -262, 270, 335):
-            name = dice.choice(MID + HIGH[:2])
-            fixed.add(name, x, y, 0, dice.choice((0, 180)), (1, 1, dice.uniform(0.8, 1.2)), mesh=house(name), use="FIXED")
+    # Over the wreckage one looks up the avenues as far as the skyline: more blocks, and cars nobody came back for.
+    streets = [NORTH - 101 - i * 120 for i in range(5)]
+    for sy in streets[1:]:
+        for cx in COLUMNS:
+            slab(f"Walk_N{sy}_{cx}", cx - 75, sy - 109, cx + 75, sy - 11, 0.18, 0.3, "MI_Ground_Sidewalk")
+            for side in (-1, 1):
+                for back in (35, 83):
+                    name = dice.choice(MID + HIGH[:2])
+                    fixed.add(name, cx + side * 33, sy - back, 0, dice.choice((0, 180)), (1, 1, dice.uniform(0.8, 1.2)), mesh=house(name), use="FIXED")
+    for ax in AVENUES:
+        lanes(ax, streets[0] + 24, NORTH - 38)
+        for sy in streets:
+            crossing(ax, sy)
+            lanes(ax, sy - 96, sy - 24)
+            for side in (-1, 1):
+                for i in range(4):
+                    fixed.add("Lamp", ax + side * 15.8, sy - 25 - i * 24, 0.18, 180 if side > 0 else 0, use="FIXED")
+            for lane in (-11.6, -4.0, 4.0, 11.6):
+                for i in range(7):
+                    if dice.random() < 0.3 and abs(ax + lane) < 372:
+                        fixed.add(dice.choice(CARS), ax + lane + dice.uniform(-0.4, 0.4), sy - 24 - i * 11.5, 0.05, (90 if lane < 0 else -90) + dice.uniform(-6, 6), use="FIXED")
     for y in range(NORTH - 10, FAR_NORTH, -20):
         fixed.add("Quay", EAST - 1.75, y, 0, -90, use="FIXED")
         fixed.add("Quay", WEST + 1.75, y, 0, 90, use="FIXED")

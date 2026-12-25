@@ -185,8 +185,10 @@ private:
 		FVector2D Normal = FVector2D(1.0, 0.0);
 		double In = 0.0;
 		double Off = 0.0;
+		/** Where she would stand then */
+		FVector At = FVector::ZeroVector;
 	};
-	bool FindStop(const FVector2D& Way, double Within, FStop& Out) const;
+	bool FindStop(const FVector& From, const FVector2D& Way, double Within, FStop& Out) const;
 	void DropFromGrip();
 	/** Where its holder wants it, in metres */
 	FVector HeldAt() const;
@@ -195,6 +197,8 @@ private:
 	void LeaveBuildings();
 	/** The visible body lies far beyond its capsule: small houses under it break, and it comes out of every wall that stands. In flight it comes round, to hit a wall with its flank. */
 	void LieClear(double Dt);
+	/** Which way it goes over when it is beaten, or nothing if it is lying already */
+	FVector2D Topples() const;
 	void PartFromMonsters();
 
 	TWeakObjectPtr<AMonsterCharacter> Rival;

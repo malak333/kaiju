@@ -23,6 +23,12 @@ struct FLyingBody
 	KAIJU_API TArray<FVector> Below(double Height) const;
 };
 
+namespace KaijuRules
+{
+	/** Where a blow lands: on the skin of a body, next to whatever of the attacker reaches furthest towards it. Thick is from its spine to its skin. */
+	KAIJU_API FVector LandsAt(const FLyingBody& Attacker, const FLyingBody& Body, double Thick);
+}
+
 /** The way out for a body that came down half inside of walls. */
 namespace KaijuRules
 {

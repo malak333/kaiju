@@ -28,6 +28,14 @@ namespace
 	constexpr double ArmsLength = 45.0;
 	/** Metres beyond the own monster within which something may still go for the sake of a rival further away */
 	constexpr double Beyond = 6.0;
+	/** A camera on the move already clears the view it will have in so many seconds, or half a wall is in the picture before it goes. */
+	constexpr double Foresight = 0.25;
+	/** m/s. Below this a wall has time enough. */
+	constexpr double Swings = 15.0;
+	/** How quickly its speed is believed. Shaking is not moving. */
+	constexpr double SpeedRate = 14.0;
+	/** Seconds. After a longer gap it was a cut. */
+	constexpr double LongestStep = 0.15;
 
 	void Show(int32 Viewer, AActor& Building, double Fade)
 	{
@@ -109,6 +117,21 @@ void FCameraFade::Update(const AMonsterCharacter& Monster, const FVector& Camera
 	for (const FVector& Target : Targets)
 	{
 		Look(World, Camera, ShortOf(Target, Camera, Height * 0.2), Height * 0.06, InTheWay, Around);
+	}
+	const bool bGoesOn = Last.IsSet() && Dt > 0.0 && Dt < LongestStep;
+	Speed = bGoesOn ? FMath::Lerp((Camera - *Last) / Dt, Speed, FMath::Exp(-SpeedRate * Dt)) : Dt > 0.0 ? FVector::ZeroVector : Speed;
+	Last = Camera;
+	if (Speed.Size() > Swings * Kaiju::Metre)
+	{
+		TSet<AActor*> NotYet;
+		for (const double Share : { 0.5, 1.0 })
+		{
+			const FVector Soon = Camera + Speed * Foresight * Share, Moves = Monster.GetVelocity() * Foresight * Share;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				Look(World, Soon, ShortOf(Targets[I] + Moves, Soon, Height * 0.2), Height * 0.06, InTheWay, NotYet);
+			}
+		}
 	}
 	if (Rival && Rival->GetData())
 	{
@@ -208,6 +231,8 @@ void FCameraFade::Clear()
 		}
 	}
 	Faded.Reset();
+	Last.Reset();
+	Speed = FVector::ZeroVector;
 }
 
 double FCameraFade::FadeOf(const AActor* Building) const

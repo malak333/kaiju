@@ -26,4 +26,7 @@ private:
 
 	TArray<FFaded> Faded;
 	int32 Player = 0;
+	/** Where the camera was, and how it moves, in centimetres a second */
+	TOptional<FVector> Last;
+	FVector Speed = FVector::ZeroVector;
 };

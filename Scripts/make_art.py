@@ -1,7 +1,7 @@
 """Brings the models, textures and sounds from Art/Generated into Unreal and hands them to the monsters and the effects.
 
 Run the scripts in Scripts/art first, and make_content.py. Needs a renderer: -AllowCommandletRendering and no -nullrhi.
-KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray,Cracks does only those parts. A part whose files are missing is skipped and said so.
+KAIJU_ART=Golem,Fenrir,Sounds,Dust,Spray,Fire,Cracks does only those parts. A part whose files are missing is skipped and said so.
 KAIJU_ART_FROM=<folder> takes the files from somewhere else.
 """
 import glob
@@ -12,7 +12,12 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kaiju_tools import *
 
-PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray,Cracks").split(",") if p]
+PARTS = [p for p in os.environ.get("KAIJU_ART", "Golem,Fenrir,Sounds,Dust,Spray,Fire,Cracks").split(",") if p]
+
+
+# A coat is no hard skin, and a low sun would make straw of it. Straight is what comes back of a light that falls straight in and gets lost between the
+# hairs, the gold of the evening first. Airy is what more it gets of the sky, which shines in from all sides. Shine is little, for hairs hide one another.
+COAT = dict(Fenrir=dict(Straight=(0.26, 0.38, 0.66), Airy=0.4, Shine=0.12))
 
 
 def body_material():
@@ -25,10 +30,20 @@ def body_material():
         if default:
             samples[name].set_editor_property("texture", unreal.load_asset(default))
         samples[name].set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, kind))
-    first = next(iter(glob.glob(f"{SOURCE}/T_*_ORM.png")))
-    name = os.path.basename(first).split("_")[1]
-    samples["ORM"].set_editor_property("texture", assets.load_asset(f"/Game/Monsters/{name}/T_{name}_ORM"))
-    g.finish(samples["Color"], "RGB", P.MP_BASE_COLOR)
+    own = [f"/Game/Monsters/{name}/T_{name}_ORM" for name in ("Golem", "Fenrir")]
+    samples["ORM"].set_editor_property("texture", assets.load_asset(next(path for path in own if assets.does_asset_exist(path))))
+    # Eyes, teeth and claws are no coat, and a nose and scars are half of one.
+    coat = g.code("return saturate((Rough - 0.6) / 0.15);", 1, Rough=(samples["ORM"], "G"))
+    color, skin = (samples["Color"], "RGB"), g.node("VertexNormalWS")
+    straight = g.node("VectorParameter", parameter_name="Straight", default_value=unreal.LinearColor(1, 1, 1, 1))
+    airy, shine = (g.node("ScalarParameter", parameter_name=name, default_value=value) for name, value in (("Airy", 0.0), ("Shine", 0.5)))
+    sky = g.node("SkyLightEnvMapSample")
+    g.join(skin, "", sky, "Direction")
+    g.join(g.node("Constant", r=1.0), "", sky, "Roughness")
+    g.finish(g.code("return Color * lerp(1.0, Straight.rgb, Coat * saturate(dot(Skin, Sun)));", 3, Color=color, Straight=straight, Coat=coat, Skin=skin,
+                    Sun=g.node("SkyAtmosphereLightDirection")), "", P.MP_BASE_COLOR)
+    g.finish(g.code("return Color * Sky * Airy * Coat;", 3, Color=color, Sky=sky, Airy=airy, Coat=coat), "", P.MP_EMISSIVE_COLOR)
+    g.finish(g.code("return lerp(0.5, Shine, Coat);", 1, Shine=shine, Coat=coat), "", P.MP_SPECULAR)
     g.finish(samples["Normal"], "RGB", P.MP_NORMAL)
     g.finish(samples["ORM"], "R", P.MP_AMBIENT_OCCLUSION)
     g.finish(samples["ORM"], "G", P.MP_ROUGHNESS)
@@ -61,6 +76,11 @@ def monster(name):
     lib.set_material_instance_parent(paint, body_material())
     for kind, image in maps.items():
         lib.set_material_instance_texture_parameter_value(paint, kind, image)
+    for key, value in COAT.get(name, {}).items():
+        if isinstance(value, tuple):
+            lib.set_material_instance_vector_parameter_value(paint, key, unreal.LinearColor(*value, 1.0))
+        else:
+            lib.set_material_instance_scalar_parameter_value(paint, key, value)
     # Both models are closed, and the fur has blades for either side.
     sides = paint.get_editor_property("base_property_overrides")
     sides.set_editor_property("override_two_sided", False)
@@ -120,8 +140,10 @@ def effects():
 def dust():
     image = texture("T_Dust.png", "/Game/Effects", "Dust")
 
+    # Lit out of the engine's light volume, which is soft. Pixel by pixel, a strip of sun between two houses cuts every puff like a
+    # knife, because it is flat, and the dust turns into slats of light.
     g = Graph("/Game/Effects/M_Dust", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True, tangent_space_normal=False,
-              translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING,
+              translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE,
               used_with_instanced_static_meshes=True, cast_dynamic_shadow_as_masked=False)
     age, seed, thick, size, shade = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.3, 0.2, 0.6, 1.0, 0.0)))
     uv = g.node("TextureCoordinate")
@@ -197,7 +219,8 @@ def dust():
 
 
 def spray():
-    """Water in the harbour: upright plumes that play a sequence of pictures, and foam that lies on the surface."""
+    """Water in the harbour: upright plumes that play a sequence of pictures, and foam that lies on the surface. Out of a blow the
+    same plumes shoot to every side, as stone dust."""
     if not os.path.exists(f"{SOURCE}/T_Spray.png"):
         unreal.log_warning("KAIJU skipped the spray: not made")
         return
@@ -207,21 +230,29 @@ def spray():
         one.set_editor_property("never_stream", True)
         save(one)
     g = Graph("/Game/Effects/M_Spray", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True, tangent_space_normal=False,
-              translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING, used_with_instanced_static_meshes=True)
-    age, seed, thick, wide, high, foam = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.3, 0.2, 0.8, 10.0, 10.0, 0.0)))
+              translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE, used_with_instanced_static_meshes=True)
+    # What it is: 1 is foam, 0 is water, -1 is stone dust. And where it shoots to.
+    age, seed, thick, wide, high, foam, ax, ay, az = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v)
+                                                      for i, v in enumerate((0.3, 0.2, 0.8, 10.0, 10.0, 0.0, 0.0, 0.0, 1.0)))
     uv = g.node("TextureCoordinate")
+    axis = g.code("return float3(X, Y, Z);", 3, X=ax, Y=ay, Z=az)
+    # Dust starts as fast as it will ever be, and never falls back: it plays the first nine pictures only.
+    age = g.code("return Foam < -0.5 ? (1.0 - (1.0 - Age) * (1.0 - Age)) * 0.6 : Age;", 1, Age=(clock := age), Foam=foam)
+    beside = "float3 Side = Foam < -0.5 ? normalize(cross(Axis, ResolvedView.ViewForward) + 0.0001) : normalize(float3(ResolvedView.ViewRight.xy, 0.0001));\n"
 
     # Plumes stand on the water and turn round to the camera. The instance is one and a half times as large as either side.
-    where = g.code("float3 Side = normalize(float3(ResolvedView.ViewRight.xy, 0.0001)); float S = sin(Seed * 41.0), C = cos(Seed * 41.0); float2 P = UV - 0.5;\n"
-                   "float3 Stands = Side * P.x * Wide + float3(0, 0, (1.0 - UV.y) * High); float3 Lies = float3(C * P.x - S * P.y, S * P.x + C * P.y, 0) * Wide;\n"
+    where = g.code(beside + "float S = sin(Seed * 41.0), C = cos(Seed * 41.0); float2 P = UV - 0.5;\n"
+                   "float3 Stands = Side * P.x * Wide + Axis * (1.0 - UV.y) * High; float3 Lies = float3(C * P.x - S * P.y, S * P.x + C * P.y, 0) * Wide;\n"
                    "return (Foam > 0.5 ? Lies : Stands) * 100.0 - Local * max(Wide, High) * 1.5;",
-                   3, UV=uv, Local=g.node("PreSkinnedPosition"), Seed=seed, Wide=wide, High=high, Foam=foam)
+                   3, UV=uv, Local=g.node("PreSkinnedPosition"), Seed=seed, Wide=wide, High=high, Foam=foam, Axis=axis)
     g.finish(where, "", P.MP_WORLD_POSITION_OFFSET)
 
     def shown(step):
         """One of the sixteen pictures, mirrored for every other plume"""
-        at = g.code(f"float N = min(floor(Age * 15.0) + {step}, 15.0); float2 P = clamp(float2(frac(Seed * 7.3) > 0.5 ? 1.0 - UV.x : UV.x, UV.y), 0.004, 0.996);\n"
-                    "return (P + float2(fmod(N, 4.0), floor(N / 4.0))) * 0.25;", 2, UV=uv, Seed=seed, Age=age)
+        at = g.code(f"float N = min(floor(Age * 15.0) + {step}, 15.0); float2 P = float2(frac(Seed * 7.3) > 0.5 ? 1.0 - UV.x : UV.x, UV.y);\n"
+                    "// A jet comes out of one spot.\n"
+                    "P.x = Foam < -0.5 ? 0.5 + (P.x - 0.5) / lerp(0.35, 1.0, 1.0 - UV.y) : P.x; P = clamp(P, 0.004, 0.996);\n"
+                    "return (P + float2(fmod(N, 4.0), floor(N / 4.0))) * 0.25;", 2, UV=uv, Seed=seed, Age=age, Foam=foam)
         one = g.node("TextureSample", texture=plume)
         one.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
         g.join(at, "", one, "UVs")
@@ -240,18 +271,19 @@ def spray():
                  "  float Lace = Fine.x * 0.6 + Coarse.x * 0.6 + smoothstep(Reach * 0.4, Reach * 0.8, R) * 0.32 * (1.0 - Age);\n"
                  "  return smoothstep(Reach, Reach * 0.7, R) * saturate((Lace - lerp(0.42, 1.1, Age)) * 2.4) * Thick * saturate(Age * 12.0);\n"
                  "}\n"
-                 "return pow(saturate(lerp(A, B, frac(Age * 15.0))), 1.35) * Thick * saturate((1.0 - Age) * 8.0) * saturate((Depth - 600.0) / 2500.0);",
-                 1, UV=uv, Age=age, Thick=thick, Foam=foam, A=(a, "A"), B=(b, "A"), Fine=(fine, "RGB"), Coarse=(coarse, "RGB"), Depth=g.node("PixelDepth"))
+                 "float Fades = Foam < -0.5 ? pow(1.0 - Clock, 1.3) * smoothstep(0.0, 0.07, 1.0 - UV.y) : saturate((1.0 - Age) * 8.0);\n"
+                 "return pow(saturate(lerp(A, B, frac(Age * 15.0))), 1.35) * Thick * Fades * saturate((Depth - 600.0) / 2500.0);",
+                 1, UV=uv, Age=age, Clock=clock, Thick=thick, Foam=foam, A=(a, "A"), B=(b, "A"), Fine=(fine, "RGB"), Coarse=(coarse, "RGB"), Depth=g.node("PixelDepth"))
     soft = g.node("DepthFade")
     g.join(see, "", soft, lib.get_material_expression_input_names(soft)[0])
     g.join(g.code("return Foam > 0.5 ? 0.5 : 180.0;", 1, Foam=foam), "", soft, lib.get_material_expression_input_names(soft)[1])
     g.finish(soft, "", P.MP_OPACITY)
 
-    normal = g.code("float2 T = lerp(A.xy, B.xy, frac(Age * 15.0)) * 2.0 - 1.0; T.x *= frac(Seed * 7.3) > 0.5 ? -1.0 : 1.0;\n"
-                    "return Foam > 0.5 ? float3(0, 0, 1) : normalize(ResolvedView.ViewRight * T.x + float3(0, 0, 0.9 - T.y) - ResolvedView.ViewForward * 0.35);",
-                    3, A=(a, "RGB"), B=(b, "RGB"), Age=age, Seed=seed, Foam=foam)
+    normal = g.code(beside + "float2 T = lerp(A.xy, B.xy, frac(Age * 15.0)) * 2.0 - 1.0; T.x *= frac(Seed * 7.3) > 0.5 ? -1.0 : 1.0;\n"
+                    "return Foam > 0.5 ? float3(0, 0, 1) : normalize(Side * T.x - Axis * T.y + float3(0, 0, 0.9) - ResolvedView.ViewForward * 0.35);",
+                    3, A=(a, "RGB"), B=(b, "RGB"), Age=age, Seed=seed, Foam=foam, Axis=axis)
     g.finish(normal, "", P.MP_NORMAL)
-    color = g.code("return Foam > 0.5 ? float3(0.62, 0.66, 0.66) : float3(0.84, 0.88, 0.90) * (0.45 + 0.6 * lerp(A.z, B.z, frac(Age * 15.0)));",
+    color = g.code("return Foam > 0.5 ? float3(0.62, 0.66, 0.66) : (Foam < -0.5 ? float3(0.33, 0.29, 0.24) : float3(0.84, 0.88, 0.90)) * (0.45 + 0.6 * lerp(A.z, B.z, frac(Age * 15.0)));",
                    3, A=(a, "RGB"), B=(b, "RGB"), Age=age, Foam=foam)
     g.finish(color, "", P.MP_BASE_COLOR)
     g.finish(g.node("Constant", r=0.8), "", P.MP_ROUGHNESS)
@@ -259,6 +291,49 @@ def spray():
     data = effects()
     data.set_editor_property("spray_material", g.save())
     save(data)
+
+
+def fire():
+    """Flames that stand upright, turn round to the camera and play a sequence of pictures. The thicker, the hotter."""
+    if not os.path.exists(f"{SOURCE}/T_Fire.png"):
+        unreal.log_warning("KAIJU skipped the fire: not made")
+        return
+    image = texture("T_Fire.png", "/Game/Effects", "Dust")
+    # It is seen the moment a wall breaks.
+    image.set_editor_property("never_stream", True)
+    save(image)
+    # Without the largest offset a flame would go out as soon as its foot is outside of the picture.
+    g = Graph("/Game/Effects/M_Fire", blend_mode=unreal.BlendMode.BLEND_ALPHA_COMPOSITE, shading_model=unreal.MaterialShadingModel.MSM_UNLIT,
+              two_sided=True, used_with_instanced_static_meshes=True, max_world_position_offset_displacement=1600.0)
+    seed, wide, high = (g.node("PerInstanceCustomData", data_index=i, const_default_value=v) for i, v in enumerate((0.2, 6.0, 9.0)))
+    uv, burns = g.node("TextureCoordinate"), g.node("ScalarParameter", parameter_name="Burns", default_value=1.0)
+    lean = g.node("VectorParameter", parameter_name="Lean", default_value=unreal.LinearColor(0, 0, 0, 0))
+
+    # The wind takes the tips more than the foot. The instance is as large as its longer side.
+    where = g.code("float Up = 1.0 - UV.y; float3 Side = normalize(float3(ResolvedView.ViewRight.xy, 0.0001));\n"
+                   "return (Side * (UV.x - 0.5) * Wide + (float3(0, 0, 1) + Lean.xyz * Up) * Up * High) * 100.0 - Local * max(Wide, High);",
+                   3, UV=uv, Local=g.node("PreSkinnedPosition"), Wide=wide, High=high, Lean=(lean, "RGB"))
+    g.finish(where, "", P.MP_WORLD_POSITION_OFFSET)
+
+    # Every flame is somewhere else in the sequence, burns a little faster or slower, and every other one is mirrored.
+    beat = g.code("return Time * lerp(26.0, 34.0, frac(Seed * 3.7)) + Seed * 64.0;", 1, Time=g.node("Time"), Seed=seed)
+
+    def shown(step):
+        at = g.code(f"float N = fmod(floor(Beat) + {step}, 64.0); float2 P = clamp(float2(frac(Seed * 7.3) > 0.5 ? 1.0 - UV.x : UV.x, UV.y), 0.004, 0.996);\n"
+                    "return (P + float2(fmod(N, 8.0), floor(N / 8.0))) * 0.125;", 2, UV=uv, Seed=seed, Beat=beat)
+        one = g.node("TextureSample", texture=image)
+        one.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        g.join(at, "", one, "UVs")
+        return one, "R"
+
+    thick = g.code("return max(0.0, lerp(A, B, frac(Beat)) * 1.8 - (1.0 - Burns)) * Burns;", 1, A=shown("0.0"), B=shown("1.0"), Beat=beat, Burns=burns)
+    soft = g.node("DepthFade", opacity_default=1.0, fade_distance_default=120.0)
+    seen = g.code("return Soft * saturate((Depth - 600.0) / 2500.0);", 1, Soft=soft, Depth=g.node("PixelDepth"))
+    # Thin flames are red, thick ones yellow, and the film makes the thickest white.
+    g.finish(g.code("return Thick * lerp(float3(1.0, 0.08, 0.005), float3(1.0, 0.38, 0.06), saturate(Thick * 0.7)) * Glow * Seen;", 3, Thick=thick, Seen=seen,
+                    Glow=g.node("ScalarParameter", parameter_name="Glow", default_value=2.2)), "", P.MP_EMISSIVE_COLOR)
+    g.finish(g.code("return (1.0 - exp(-1.6 * Thick)) * 0.9 * Seen;", 1, Thick=thick, Seen=seen), "", P.MP_OPACITY)
+    g.save()
 
 
 def cracks():
@@ -308,5 +383,5 @@ def cracks():
 
 
 for part in PARTS:
-    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray, "Cracks": cracks}[part]()
+    {"Golem": lambda: monster("Golem"), "Fenrir": lambda: monster("Fenrir"), "Sounds": sounds, "Dust": dust, "Spray": spray, "Fire": fire, "Cracks": cracks}[part]()
 unreal.log("KAIJU art ready")

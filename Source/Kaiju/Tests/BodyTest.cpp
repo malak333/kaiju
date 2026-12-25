@@ -2,6 +2,7 @@
 #include "Body/MonsterBodyComponent.h"
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Effects/KaijuEffects.h"
+#include "Effects/KaijuSpray.h"
 #include "Rules/MonsterRoster.h"
 #include "Tests/Arena.h"
 
@@ -144,8 +145,11 @@ bool FKaijuBodyFightTest::RunTest(const FString&)
 	TestTrue(TEXT("The arm goes back before it swings"), Fist() > 130.0);
 	const double Before = Fenrir->GetHealth();
 	double FistAtHit = 1000.0;
+	const UKaijuSpray& Spray = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuSpray>();
+	int32 Jets = 0;
 	Arena.Run(0.8, [&]
 	{
+		Jets = FMath::Max(Jets, Spray.Count());
 		if (Fenrir->GetHealth() < Before && FistAtHit > 999.0)
 		{
 			FistAtHit = Fist();
@@ -154,6 +158,7 @@ bool FKaijuBodyFightTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("The fist was at %.0f degrees when the blow landed"), FistAtHit));
 	TestTrue(TEXT("The fist is in front of him when the blow lands"), FMath::Abs(FistAtHit) < 50.0);
 	TestTrue(TEXT("The blow shook the camera"), Shakes > 0);
+	TestTrue(TEXT("And dust shot out of it"), Jets > 5);
 
 	bool bFlew = false;
 	double Slide = 0.0;
@@ -169,6 +174,7 @@ bool FKaijuBodyFightTest::RunTest(const FString&)
 	TestTrue(TEXT("Her legs come off the ground while she flies"), bFlew);
 	TestTrue(TEXT("The body stays in one piece"), Slide < 60.0);
 	TestEqual(TEXT("She stands on her own feet again"), Fenrir->GetBody()->GetMotion().GetOnFeet(), 1.0, 1e-6);
+	TestEqual(TEXT("And that dust is long gone"), Spray.Count(), 0);
 	return true;
 }
 

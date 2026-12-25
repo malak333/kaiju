@@ -1285,7 +1285,7 @@ def tenement(name, seed, n, H, floors, gf, P, houses, tanks, ghost, bites, cut):
         t = water_tank(g, x, y, h["roof"], r, th, leg, P, k)
         tiers.append([round(2.2 * r, 2), round(2.2 * r, 2), round(H, 2), round(h["roof"] + t, 2), round(x, 2), round(y, 2)])
     b.hull.build(g)
-    b.info = {"name": name, "type": "Tenement", "class": "Weak", "height": H, "size": [44, 34], "cut": cut, "tiers": tiers}
+    b.info = {"name": name, "type": "Tenement", "class": "Weak", "height": H, "size": [44, 34], "cut": cut, "tiers": tiers, "holes": [[*c, *r] for c, r, _ in bites]}
     b.bites, b.joists = bites, "wood"
     return b
 
@@ -1548,7 +1548,7 @@ def loft(name, seed, H, floors, gf, P, units, tanks, ghost, bites, cut):
         t = water_tank(g, x, y, units[i]["roof"], r, th, leg, P, seed + i)
         tiers.append([round(2.2 * r, 2), round(2.2 * r, 2), units[i]["roof"], round(units[i]["roof"] + t, 2), x, y])
     b.hull.build(g)
-    b.info = {"name": name, "type": "Loft", "class": "Weak", "height": H, "size": [44, 34], "cut": cut, "tiers": tiers}
+    b.info = {"name": name, "type": "Loft", "class": "Weak", "height": H, "size": [44, 34], "cut": cut, "tiers": tiers, "holes": [[*c, *r] for c, r, _ in bites]}
     b.bites, b.joists = bites, "steel"
     return b
 
@@ -1755,7 +1755,7 @@ def warehouse(name, seed, H, floors, gf, P, saw, tanks, ghost, signs, bites, cut
     for x, y, r, th, leg in tanks:
         t = water_tank(g, x, y, R, r, th, leg, P, seed)
         tiers.append([round(2.2 * r, 2), round(2.2 * r, 2), R, round(R + t, 2), x, y])
-    b.info = {"name": name, "type": "Warehouse", "class": "Weak", "height": H, "size": [44, 34], "cut": cut, "tiers": tiers}
+    b.info = {"name": name, "type": "Warehouse", "class": "Weak", "height": H, "size": [44, 34], "cut": cut, "tiers": tiers, "holes": [[*c, *r] for c, r, _ in bites]}
     b.bites, b.joists = bites, "steel"
     return b
 

@@ -16,6 +16,8 @@ namespace
 	constexpr double PicturedTime = 0.73;
 	/** Metres above the water, and a little more for every newer patch, so that they never fight over a pixel */
 	constexpr double FoamLies = 0.10;
+	/** Seconds a jet of dust can be seen, for each square root of a metre it reaches */
+	constexpr double JetTime = 0.2;
 }
 
 bool UKaijuSpray::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -72,6 +74,30 @@ void UKaijuSpray::Rise(const FWaterBurst& Water, const FVector& At, double Large
 	Sheets.RemoveAt(0, FMath::Max(0, Sheets.Num() - MostSheets));
 }
 
+void UKaijuSpray::Blast(const FVector& At, const FVector& Way, double Long, int32 Jets, const FVector& Drift)
+{
+	FVector Right, Up;
+	Way.FindBestAxisVectors(Right, Up);
+	const double Start = Random.FRand();
+	for (int32 I = 0; I < Jets; ++I)
+	{
+		const double Angle = (I + Start + Random.FRandRange(-0.6f, 0.6f)) / Jets * UE_DOUBLE_TWO_PI;
+		FSheet& One = Sheets.AddDefaulted_GetRef();
+		One.Axis = (Right * FMath::Cos(Angle) + Up * FMath::Sin(Angle) - Way * Random.FRandRange(0.05f, 0.8f)).GetSafeNormal();
+		One.High = Long * Random.FRandRange(0.4f, 1.25f) / PicturedTop;
+		One.Wide = One.High * Random.FRandRange(0.55f, 1.1f);
+		One.At = At;
+		One.Speed = One.Axis * One.High * 0.35 + Drift;
+		One.Age = 0.f;
+		One.Life = JetTime * FMath::Sqrt(One.High) * Random.FRandRange(0.8f, 1.25f);
+		One.Thickness = Random.FRandRange(0.6f, 0.95f);
+		One.Seed = Random.FRand();
+		One.bFoam = false;
+		One.bStone = true;
+	}
+	Sheets.RemoveAt(0, FMath::Max(0, Sheets.Num() - MostSheets));
+}
+
 void UKaijuSpray::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -100,11 +126,11 @@ void UKaijuSpray::Draw()
 		Actor->SetRootComponent(Layer);
 		Layer->SetStaticMesh(Look->DustMesh);
 		Layer->SetMaterial(0, Look->SprayMaterial);
-		Layer->NumCustomDataFloats = 6;
+		Layer->NumCustomDataFloats = 9;
 		Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Layer->SetGenerateOverlapEvents(false);
 		Layer->SetCastShadow(false);
-		// The material puts each square upright, which takes it outside its own bounds.
+		// The material turns each square to the camera, which takes it outside its own bounds.
 		Layer->SetBoundsScale(2.f);
 		Layer->RegisterComponent();
 	}
@@ -130,7 +156,8 @@ void UKaijuSpray::Draw()
 	for (int32 I = 0; I < Shown; ++I)
 	{
 		const FSheet& One = Sheets[I];
-		const float Numbers[] = { One.Age / One.Life, One.Seed, One.Thickness, One.Wide, One.High, One.bFoam ? 1.f : 0.f };
+		const float Numbers[] = { One.Age / One.Life, One.Seed, One.Thickness, One.Wide, One.High, One.bFoam ? 1.f : One.bStone ? -1.f : 0.f,
+			(float)One.Axis.X, (float)One.Axis.Y, (float)One.Axis.Z };
 		Layer->SetCustomData(I, Numbers, false);
 	}
 }

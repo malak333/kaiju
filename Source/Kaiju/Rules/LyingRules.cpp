@@ -109,6 +109,40 @@ TArray<FVector> FLyingBody::Below(double Height) const
 	return Low;
 }
 
+FVector KaijuRules::LandsAt(const FLyingBody& Attacker, const FLyingBody& Body, double Thick)
+{
+	const FVector2D Way = WayOf(Body.Middle - Attacker.Middle);
+	FVector Fist(Attacker.Middle, 0.0);
+	double Far = -1e9;
+	for (const FVector& Place : Attacker.Below(1e9))
+	{
+		if (const double Reaches = FVector2D(Place) - Attacker.Middle | Way; Reaches > Far)
+		{
+			Far = Reaches;
+			Fist = Place;
+		}
+	}
+	// It may be deep in there by now. It went in on the side it came from.
+	const FVector From = Fist - FVector(Way * Thick, 0.0);
+	FVector At = Fist;
+	double Least = 1e9;
+	const auto Try = [&](const TArray<FVector>& Places, double Skin)
+	{
+		for (const FVector& Place : Places)
+		{
+			if (const double Between = FVector::Dist(Place, Fist) - Skin; Between < Least)
+			{
+				Least = Between;
+				// Or it is not quite there yet, because blows reach a little further than they look.
+				At = Place + (From - Place).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector(-Way, 0.0)) * (Skin + FMath::Clamp(Between, 0.0, Thick * 0.4));
+			}
+		}
+	};
+	Try(Body.Trunk, Thick);
+	Try(Body.Arms, Thick * 0.6);
+	return At;
+}
+
 double KaijuRules::DeepIn(const FLyingBody& Body, TConstArrayView<FLyingWall> Walls)
 {
 	double Deep = 0.0;

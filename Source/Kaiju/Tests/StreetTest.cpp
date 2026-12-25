@@ -2,9 +2,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Camera/PlayerCameraManager.h"
+#include "City/StreetProps.h"
 #include "Combat/KaijuCombatSubsystem.h"
 #include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Effects/KaijuSmoke.h"
+#include "GameFramework/PlayerController.h"
 #include "UObject/UObjectIterator.h"
 
 using namespace KaijuTest;
@@ -96,6 +100,20 @@ bool FKaijuSmokeTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("Leans %.0f degrees, and %.0f in the storm; %.0f m high after 16 s"), Leans(0.0), Leans(1.0), UKaijuSmoke::Path(16.0, FVector2D(1, 0), 60.0, FVector2D::ZeroVector).Z));
 	TestTrue(TEXT("The storm bends it"), Leans(0.0) > 5.0 && Leans(0.0) < 25.0 && Leans(1.0) > 40.0);
 
+	UBuildingData* Torn = UBuildingData::MakeBlock(EBuildingClass::Medium, FVector2D(60.0, 34.0), 80.0, 12.0);
+	const FVector Blow30(-30.0, 2.0, 25.0);
+	const UKaijuSmoke::FHearth Whole = UKaijuSmoke::HearthOf(*Torn, Blow30, 5.0);
+	TestTrue(TEXT("Without a hole it burns above the blow"), Whole.Foot.Equals(FVector(-30.0, 2.0, 30.0), 0.01) && Whole.Out.Equals(FVector2D(-1.0, 0.0)) && Whole.Deep == 0.0);
+	for (const FVector& Middle : { FVector(-28.0, 14.0, 30.0), FVector(10.0, -16.0, 50.0) })
+	{
+		FBuildingHole& Hole = Torn->Holes.AddDefaulted_GetRef();
+		Hole.Middle = Middle;
+		Hole.Reach = FVector(10.0);
+	}
+	const UKaijuSmoke::FHearth Corner = UKaijuSmoke::HearthOf(*Torn, Blow30, 5.0), Side = UKaijuSmoke::HearthOf(*Torn, FVector(12.0, -17.0, 45.0), 5.0);
+	TestTrue(TEXT("A hole at the corner burns towards the blow"), Corner.Out.Equals(FVector2D(-1.0, 0.0)) && FMath::Abs(Corner.Foot.Y) < 14.1 && Corner.Foot.X == -30.0 && Corner.Deep > 1.0);
+	TestTrue(TEXT("And one in a long wall out of that wall"), Side.Out.Equals(FVector2D(0.0, -1.0)) && Side.Foot.Equals(FVector(10.0, -17.0, 47.2), 0.01));
+
 	FArena Arena;
 	if (!Arena.Start(*this)) { return false; }
 	const UKaijuSmoke& Smoke = *Arena.Wrapper.GetTestWorld()->GetSubsystem<UKaijuSmoke>();
@@ -113,11 +131,10 @@ bool FKaijuSmokeTest::RunTest(const FString&)
 	Arena.Run(0.5);
 	TestTrue(TEXT("Then it is back"), Smoke.CountPuffs() > 10);
 	City(Arena).Hit(*Tower, Blow(FVector2D(1, 0), 9999.0));
-	Arena.Run(3.0);
-	const int32 Drifts = Smoke.CountPuffs();
-	TestTrue(TEXT("Nothing burns in a tower that falls, and what has risen drifts off"), Drifts > 5);
-	Arena.Run(16.0);
-	TestEqual(TEXT("Until it is gone"), Smoke.CountColumns(), 0);
+	Arena.Run(1.0);
+	TestTrue(TEXT("Nothing burns in a tower that falls, and what has risen thins out"), Smoke.CountPuffs() > 5);
+	Arena.Run(4.0);
+	TestEqual(TEXT("Before single puffs hang in the sky"), Smoke.CountColumns(), 0);
 
 	for (int32 I = 0; I < 14; ++I)
 	{
@@ -125,6 +142,105 @@ bool FKaijuSmokeTest::RunTest(const FString&)
 	}
 	Arena.Run(20.0);
 	TestEqual(TEXT("Only so many at once"), Smoke.CountColumns(), 10);
+	return true;
+}
+
+KAIJU_WORLD_TEST(FKaijuLensTest, "Street.Lens")
+
+bool FKaijuLensTest::RunTest(const FString&)
+{
+	FArena Arena;
+	if (!Arena.Start(*this)) { return false; }
+	UWorld& World = *Arena.Wrapper.GetTestWorld();
+	AStreetProps* Street = World.SpawnActorDeferred<AStreetProps>(AStreetProps::StaticClass(), FTransform::Identity);
+	const auto Stand = [&](const TCHAR* Mesh, float Height, std::initializer_list<FVector2D> Places)
+	{
+		FStreetPropKind& Kind = Street->Kinds.AddDefaulted_GetRef();
+		Kind.Mesh = LoadObject<UStaticMesh>(nullptr, Mesh);
+		Kind.Height = Height;
+		for (const FVector2D& Place : Places)
+		{
+			Kind.Places.Add(FTransform(FRotator(0.0, 30.0, 0.0), FVector(Place, 0.0) * Kaiju::Metre));
+		}
+	};
+	enum { Lamp, Tree, Board };
+	Stand(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), 8.5f, { { -75, 4 }, { -60, 4 }, { 60, 4 }, { -75, 304 } });
+	Stand(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), 12.f, { { -74, -4 } });
+	Stand(TEXT("/Game/City/Props/SM_Billboard.SM_Billboard"), 13.f, { { -55, 3 }, { -55, 25 }, { -112, 0 }, { 20, 0 } });
+	Street->FinishSpawning(FTransform::Identity);
+	const TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Street);
+	const auto Where = [&](int32 Kind, int32 Index)
+	{
+		FTransform Out;
+		Parts[Kind]->GetInstanceTransform(Index, Out, true);
+		return Out;
+	};
+	const auto IsShown = [&](int32 Kind, int32 Index) { return Where(Kind, Index).GetScale3D().X > 0.5; };
+
+	// Two players, each with a camera that stays where the test puts it
+	APlayerController* Players[2];
+	const auto Look = [&](int32 Player, const FVector& From) { Players[Player]->PlayerCameraManager->ViewTarget.POV.Location = From * Kaiju::Metre; };
+	for (int32 I = 0; I < 2; ++I)
+	{
+		AMonsterCharacter* Mine = Arena.Add(I == 0 ? EMonsterKind::Golem : EMonsterKind::Fenrir, FVector(0, I * 300.0, 0));
+		Players[I] = World.SpawnActor<APlayerController>();
+		Players[I]->SetViewTarget(Mine);
+		Players[I]->PlayerCameraManager->CameraStyle = TEXT("Fixed");
+		// Nobody sits before this one.
+		Players[I]->PlayerCameraManager->bUseClientSideCameraUpdates = false;
+		Look(I, FVector(-180, I * 300.0, 12.5));
+	}
+	Arena.Run(0.1);
+	TestTrue(TEXT("Far from every lens everything stands"), IsShown(Lamp, 0) && IsShown(Lamp, 3) && IsShown(Board, 0));
+
+	Look(0, FVector(-80, 0, 12.5));
+	Arena.Run(Arena.Frame);
+	TestFalse(TEXT("A lamp in front of the lens is gone with the first picture"), IsShown(Lamp, 0));
+	TestTrue(TEXT("Those further on are not"), IsShown(Lamp, 1) && IsShown(Lamp, 2) && IsShown(Lamp, 3));
+	TestTrue(TEXT("Leaves dissolve by themselves"), IsShown(Tree, 0));
+	TestFalse(TEXT("A billboard is in the way from further off"), IsShown(Board, 0));
+	TestTrue(TEXT("But only between the lens and the monster"), IsShown(Board, 1) && IsShown(Board, 2) && IsShown(Board, 3));
+	Look(0, FVector(-80, 0, 40.0));
+	Arena.Run(Arena.Frame);
+	TestTrue(TEXT("From high above nothing is in the way"), IsShown(Lamp, 0) && IsShown(Board, 0));
+
+	int32 Changes = 0;
+	bool bWas = true;
+	for (int32 I = 0; I < 120; ++I)
+	{
+		Look(0, FVector(-86.0 + FMath::Sin(I * 0.7) * 1.4, 0, 12.5));
+		Arena.Run(Arena.Frame);
+		Changes += IsShown(Lamp, 0) != bWas ? 1 : 0;
+		bWas = IsShown(Lamp, 0);
+	}
+	TestTrue(TEXT("A lens that shakes at the border doesn't make it flicker"), Changes == 1 && !bWas);
+
+	Look(1, FVector(-80, 8, 12.5));
+	Look(0, FVector(-180, 0, 12.5));
+	Arena.Run(Arena.Frame);
+	TestFalse(TEXT("The other player's lens counts as well"), IsShown(Lamp, 0));
+	Look(1, FVector(-180, 300, 12.5));
+	Arena.Run(Arena.Frame);
+	TestTrue(TEXT("When both have moved on it stands there as before"), Where(Lamp, 0).Equals(Street->Kinds[Lamp].Places[0], 0.01) && Where(Board, 0).Equals(Street->Kinds[Board].Places[0], 0.01));
+
+	Look(0, FVector(-80, 0, 12.5));
+	Arena.Run(Arena.Frame);
+	World.GetSubsystem<UKaijuCombatSubsystem>()->OnWave.Broadcast(FVector(-78, 6, 0) * Kaiju::Metre, 16.0);
+	Arena.Run(3.0);
+	TestFalse(TEXT("One that is knocked over meanwhile stays away"), IsShown(Lamp, 0));
+	Look(0, FVector(-180, 0, 12.5));
+	Arena.Run(Arena.Frame);
+	TestTrue(TEXT("And lies there afterwards"), IsShown(Lamp, 0) && Where(Lamp, 0).GetUnitAxis(EAxis::Z).Z < 0.2);
+
+	Look(1, FVector(-80, 300, 12.5));
+	Arena.Run(Arena.Frame);
+	TestFalse(TEXT("The second player's lamp"), IsShown(Lamp, 3));
+	Players[1]->SetViewTarget(World.SpawnActor<AActor>());
+	Arena.Run(Arena.Frame);
+	TestTrue(TEXT("It is back when he looks elsewhere"), IsShown(Lamp, 3));
+	AStreetProps::ClearLens(World, FVector(-80, 300, 10.0), 12.0);
+	Arena.Run(0.2);
+	TestFalse(TEXT("What a scene takes away is gone for good"), IsShown(Lamp, 3));
 	return true;
 }
 

@@ -23,3 +23,5 @@
 *.ttf filter=lfs diff=lfs merge=lfs -text
 *.otf filter=lfs diff=lfs merge=lfs -text
 *.sh text eol=lf
+# Shown on the front page, so it is an ordinary file.
+Docs/*.jpg -filter -diff -merge -text

@@ -15,15 +15,22 @@
 			"LoadingPhase": "Default"
 		}
 	],
+	"DisableEnginePluginsByDefault": true,
 	"Plugins": [
 		{ "Name": "EnhancedInput", "Enabled": true },
+		{ "Name": "XInputDevice", "Enabled": true, "PlatformAllowList": [ "Win64" ] },
 		{ "Name": "GameInputWindows", "Enabled": true, "PlatformAllowList": [ "Win64" ] },
+		{ "Name": "WindowsDeviceProfileSelector", "Enabled": true, "PlatformAllowList": [ "Win64" ] },
 		{ "Name": "GeometryCollectionPlugin", "Enabled": true },
 		{ "Name": "Fracture", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "PlanarCut", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "EditorScriptingUtilities", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "ModelingToolsEditorMode", "Enabled": true, "TargetAllowList": [ "Editor" ] },
-		{ "Name": "AndroidFileServer", "Enabled": false }
+		{ "Name": "Interchange", "Enabled": true },
+		{ "Name": "InterchangeEditor", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "SkeletalReduction", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "AnimationData", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "ACLPlugin", "Enabled": true }
 	]
 }
